@@ -1420,10 +1420,10 @@ export default function Console() {
                         setCn0(null)
                         setGain(null)
                         setAtten(null)
-                        message.success('已恢复调试参数：C/N0 45 · gain 20 · 衰减 0')
+                        message.success('已恢复调试参数：C/N0 45 · gain 75 · 衰减 0')
                       }}
                     >
-                      恢复调试好的参数（45 / 20 / 0）
+                      恢复调试好的参数（45 / 75 / 0）
                     </Button>
                     <Text type="secondary" style={{ fontSize: 12 }}>
                       这些值只影响本次任务；长期默认值在「默认参数」里改。
