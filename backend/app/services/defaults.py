@@ -28,7 +28,7 @@ DEFAULT_DOC: dict = {
     # "ephemeris" -> middle of the uploaded nav file; "custom" -> use start
     "start_mode": "ephemeris",
     "start": "2026-11-22T12:00:00Z",
-    "loop": False,
+    "loop": True,
     "tx_after_generate": True,
 }
 

@@ -110,9 +110,9 @@ export default function Gnss() {
             duration: 30,
             fs: 5000000,
             freq: 1575420000,
-            lat: 31.2304,
-            lon: 121.4737,
-            alt: 10,
+            lat: -1.2864,
+            lon: 36.8172,
+            alt: 1795,
             cn0: 45,
             elev_mask: 5,
           }}

@@ -84,6 +84,11 @@ Options parse_options(int argc, char** argv) {
             if (opts.file.empty()) {
                 throw UsageError("--file must not be empty");
             }
+        } else if (name == "--follow-dir") {
+            opts.follow_dir = take_value("--follow-dir");
+            if (opts.follow_dir.empty()) {
+                throw UsageError("--follow-dir must not be empty");
+            }
         } else if (name == "--rate") {
             opts.rate = parse_number("--rate", take_value("--rate"));
         } else if (name == "--freq") {
@@ -126,8 +131,11 @@ Options parse_options(int argc, char** argv) {
 }
 
 void validate_options(const Options& opts) {
-    if (opts.file.empty()) {
-        throw UsageError("--file is required (IQ16 interleaved little-endian I/Q)");
+    if (opts.file.empty() == opts.follow_dir.empty()) {
+        throw UsageError("give exactly one of --file or --follow-dir");
+    }
+    if (!opts.follow_dir.empty() && opts.loop) {
+        throw UsageError("--loop is not valid with --follow-dir (the stream is continuous)");
     }
     if (!(opts.rate > 0.0)) {
         throw UsageError("--rate must be > 0");
@@ -208,10 +216,14 @@ std::string usage_text() {
         "  gnss-tx --args \"serial=2548123\" --file out/rf.iq --rate 5000000 \\\n"
         "          --freq 1575420000 --gain 0 --bandwidth 5000000 --duration 30 \\\n"
         "          [--tx] [--loop] [--start-delay 3] [--mcr 40000000]\n"
+        "  gnss-tx --follow-dir /path/stream --rate 5000000 --duration 28800 \\\n"
+        "          --freq 1575420000 --gain 0 --bandwidth 5000000 --tx\n"
         "\n"
         "Options:\n"
         "  --args <str>       UHD device args (default: serial=2548123)\n"
         "  --file <path>      IQ16 input: interleaved int16 little-endian I/Q\n"
+        "  --follow-dir <dir> Play chunk_000001.iq, chunk_000002.iq, ... as they appear;\n"
+        "                     chunks are deleted after playback (live mode)\n"
         "  --rate <hz>        TX sample rate (default: 5000000)\n"
         "  --freq <hz>        TX center frequency (default: 1575420000)\n"
         "  --gain <db>        TX gain, 0 .. 89.75 (default: 0)\n"

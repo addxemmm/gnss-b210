@@ -17,6 +17,7 @@ public:
 struct Options {
     std::string args = "serial=2548123";
     std::string file;
+    std::string follow_dir;
     double rate = 5'000'000.0;
     double freq = 1'575'420'000.0;
     double gain = 0.0;

@@ -13,7 +13,7 @@
 namespace gnss_tx {
 
 struct Options;
-class IqFile;
+class SampleSource;
 
 struct TxStats {
     std::uint64_t samples_sent = 0;
@@ -32,7 +32,8 @@ public:
     void configure();
 
     // Sends target_samples samples from src. Stops early when stop is set.
-    TxStats run(IqFile& src, std::uint64_t target_samples, const std::atomic<bool>& stop);
+    TxStats run(SampleSource& src, std::uint64_t target_samples,
+                const std::atomic<bool>& stop);
 
 private:
     const Options& opts_;

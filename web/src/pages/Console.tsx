@@ -48,11 +48,14 @@ import { DEFAULT_PROVIDER, MAP_PROVIDERS, providerById, type MapProviderId } fro
 import { fromWgs84, toWgs84, type LatLon } from '../lib/coords'
 import { useAppStore } from '../store/appStore'
 import {
+  getGnssCapabilities,
   getMotionPresets,
   getQuickStatus,
+  previewMotion,
   saveQuickDefaults,
   startQuickSim,
   stopQuickSim,
+  type GnssCapabilities,
   type MotionPreset,
   type QuickDefaults,
   type QuickSession,
@@ -86,6 +89,12 @@ const PRESET_META: Record<string, { label: string; emoji: string }> = {
 }
 
 const DURATIONS = [30, 60, 90, 180, 300]
+const DEFAULT_POINT = { lat: -1.2864, lon: 36.8172, alt: 1795 } // Nairobi
+const IMPLEMENTED_SIGNAL = 'GPS L1 C/A'
+
+function outsideChina(lat: number, lon: number): boolean {
+  return lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271
+}
 
 function routeModeForPreset(preset: string): 'driving' | 'walking' | 'cycling' {
   if (preset === 'walking') return 'walking'
@@ -171,13 +180,19 @@ function useClock(active: boolean) {
 export default function Console() {
   const [status, setStatus] = useState<QuickStatus | null>(null)
   const [presets, setPresets] = useState<MotionPreset[]>([])
+  const [caps, setCaps] = useState<GnssCapabilities | null>(null)
   const [mode, setMode] = useState<SceneMode>('static')
-  const [providerId, setProviderId] = useState<MapProviderId>(DEFAULT_PROVIDER.id)
+  const [providerId, setProviderId] = useState<MapProviderId>(
+    outsideChina(DEFAULT_POINT.lat, DEFAULT_POINT.lon) ? 'esri-imagery' : DEFAULT_PROVIDER.id,
+  )
   const [waypoints, setWaypoints] = useState<Waypoint[]>([])
   const [plan, setPlan] = useState<RoutePlan | null>(null)
   const [planning, setPlanning] = useState(false)
   const [preset, setPreset] = useState('car_city')
+  const [signal, setSignal] = useState(IMPLEMENTED_SIGNAL)
   const [duration, setDuration] = useState<number | null>(null)
+  const [loop, setLoop] = useState<boolean | null>(null)
+  const [routeDuration, setRouteDuration] = useState<number | null>(null)
   const [cn0, setCn0] = useState<number | null>(null)
   const [gain, setGain] = useState<number | null>(null)
   const [txAfterGenerate, setTxAfterGenerate] = useState(true)
@@ -192,7 +207,7 @@ export default function Console() {
 
   const staticPoint = useAppStore((s) => s.staticPoint)
   const setStaticPoint = useAppStore((s) => s.setStaticPoint)
-  const point = staticPoint ?? { lat: 31.2304, lon: 121.4737, alt: 10 }
+  const point = staticPoint ?? DEFAULT_POINT
 
   const session: QuickSession | null = status?.session ?? null
   const sessionState = session?.state
@@ -230,6 +245,7 @@ export default function Console() {
   const effDuration = duration ?? defaults?.defaults.duration_s ?? 90
   const effCn0 = cn0 ?? defaults?.defaults.cn0 ?? 45
   const effGain = gain ?? defaults?.defaults.gain ?? 0
+  const effLoop = loop ?? defaults?.defaults.loop ?? true
   const defaultEph = defaults?.ephemeris
   const signalStart = defaults?.start
 
@@ -249,7 +265,49 @@ export default function Console() {
 
   useEffect(() => {
     getMotionPresets().then(setPresets).catch(() => setPresets([]))
+    getGnssCapabilities().then(setCaps).catch(() => setCaps(null))
   }, [])
+
+  // Expected motion duration for the current route + preset.
+  useEffect(() => {
+    if (!plan || plan.geometry.coordinates.length < 2) {
+      setRouteDuration(null)
+      return
+    }
+    let cancelled = false
+    previewMotion({
+      geometry: plan.geometry,
+      profile: { preset },
+      altitude_m: point.alt,
+      rate_hz: 10,
+    })
+      .then((r) => {
+        if (!cancelled) setRouteDuration(r.duration_s > 0 ? r.duration_s : null)
+      })
+      .catch(() => {
+        if (!cancelled) setRouteDuration(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [plan, preset, point.alt])
+
+  const signalOptions = useMemo(() => {
+    const signals = caps?.signals ?? []
+    const order = ['GPS', 'Galileo', 'BeiDou', 'GLONASS', 'SBAS', 'QZSS', 'NavIC']
+    return order
+      .map((system) => ({
+        label: system,
+        options: signals
+          .filter((s) => s.system === system)
+          .map((s) => ({
+            value: `${s.system} ${s.signal}`,
+            label: `${s.signal} · ${s.freq_mhz} MHz${s.status === 'implemented' ? '' : '（规划中）'}`,
+            disabled: s.status !== 'implemented',
+          })),
+      }))
+      .filter((g) => g.options.length > 0)
+  }, [caps])
 
   const planRoute = async (pts: Waypoint[]) => {
     if (pts.length < 2) {
@@ -318,6 +376,7 @@ export default function Console() {
         : overridePoint ?? point
     const payload = {
       mode: payloadMode,
+      signal,
       lat: target.lat,
       lon: target.lon,
       alt: target.alt ?? point.alt ?? 10,
@@ -326,6 +385,7 @@ export default function Console() {
       cn0: effCn0,
       gain: effGain,
       tx: txAfterGenerate,
+      loop: payloadMode === 'static' || payloadMode === 'route' ? effLoop : false,
       geometry:
         payloadMode === 'route'
           ? plan?.geometry ?? straightGeometry(waypoints)
@@ -386,6 +446,14 @@ export default function Console() {
       : 0
   const txDuration = session?.tx_duration_s ?? effDuration
   const txPct = Math.min(100, Math.round((txElapsed / Math.max(1, txDuration)) * 100))
+  const genStart = session?.generated_started_at
+    ? new Date(session.generated_started_at).getTime()
+    : null
+  const genEnd = session?.generated_ended_at
+    ? new Date(session.generated_ended_at).getTime()
+    : clock
+  const genElapsed = genStart ? Math.max(0, (genEnd - genStart) / 1000) : 0
+  const isLive = !!session?.live
 
   const routeDistance = plan?.distance_m ?? 0
 
@@ -529,7 +597,8 @@ export default function Console() {
                   startSim(p)
                 }}
               >
-                🎯 在此启动静态模拟（{effDuration}s）
+                🎯 在此启动静态{effLoop ? '持续' : ''}模拟（
+                {effLoop ? '直到停止' : `${effDuration}s`}）
               </button>
               <button
                 onClick={() => {
@@ -569,7 +638,9 @@ export default function Console() {
               <Text>航点 {waypoints.length}</Text>
               <Text type="secondary">
                 {plan
-                  ? `${(routeDistance / 1000).toFixed(2)} km · ${Math.round(plan.duration_s / 60)} min · ${plan.provider}`
+                  ? `${(routeDistance / 1000).toFixed(2)} km · ${Math.round(plan.duration_s / 60)} min · ${plan.provider}${
+                      routeDuration ? ` · 预计运动 ${Math.round(routeDuration)} s` : ''
+                    }`
                   : '至少添加 2 个点'}
               </Text>
               {waypoints.length > 0 && (
@@ -594,10 +665,22 @@ export default function Console() {
               <ExperimentOutlined style={{ color: '#1677ff' }} />
               <Text strong>{mode === 'static' ? '静态定位模拟' : '路径运动模拟'}</Text>
             </Space>
-            <Tag color="blue">GPS L1 C/A</Tag>
+            <Tag color={signal === IMPLEMENTED_SIGNAL ? 'blue' : 'orange'}>{signal}</Tag>
           </Space>
           <Divider style={{ margin: '10px 0' }} />
           <Space direction="vertical" size={6} style={{ width: '100%' }}>
+            <div className="kv">
+              <span>GNSS 方式</span>
+              <Select
+                size="small"
+                value={signal}
+                onChange={(v) => setSignal(v)}
+                options={signalOptions}
+                style={{ width: 196 }}
+                popupMatchSelectWidth={false}
+                title="目前仅 GPS L1 C/A 已实现，其余为规划中"
+              />
+            </div>
             <div className="kv">
               <span>信号</span>
               <b>1575.42 MHz · 5 Msps · BPSK(1)</b>
@@ -611,10 +694,13 @@ export default function Console() {
               <b>{defaultEph ? defaultEph.filename : '未上传'}</b>
             </div>
             <div className="kv">
-              <span>默认时长</span>
-              <b>{effDuration} s · C/N0 {effCn0} dB-Hz · gain {effGain} dB</b>
+              <span>默认参数</span>
+              <b>{effLoop ? '持续发射' : `${effDuration} s`} · C/N0 {effCn0} · gain {effGain} dB</b>
             </div>
           </Space>
+          <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
+            已实现：GPS L1 C/A；Galileo / BeiDou / GLONASS / QZSS / NavIC 规划中。
+          </Text>
           <Button
             block
             size="small"
@@ -633,7 +719,7 @@ export default function Console() {
               <Button
                 size="small"
                 icon={<AimOutlined />}
-                onClick={() => setStaticPoint({ lat: 31.2304, lon: 121.4737, alt: 10 })}
+                onClick={() => setStaticPoint({ ...DEFAULT_POINT })}
               >
                 默认点
               </Button>
@@ -721,13 +807,49 @@ export default function Console() {
 
         <Card size="small" className="console-card console-launch" styles={{ body: { padding: 14 } }}>
           <Space direction="vertical" size={10} style={{ width: '100%' }}>
-            <Text strong>发射时长</Text>
-            <Segmented
-              block
-              value={effDuration}
-              onChange={(v) => setDuration(Number(v))}
-              options={DURATIONS.map((d) => ({ label: `${d}s`, value: d }))}
-            />
+            <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+              <Space>
+                <Text strong>持续发射</Text>
+                <Tag color={effLoop ? 'green' : 'default'}>{effLoop ? '直到停止' : '定时'}</Tag>
+              </Space>
+              <Switch checked={effLoop} onChange={setLoop} size="small" />
+            </Space>
+            {effLoop ? (
+              <div className="live-note">
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {mode === 'route' && routeDuration
+                    ? `路线运动约 ${Math.round(routeDuration)} s；到终点后原地保持，继续发射，直到点「停止」。`
+                    : '每 20 s 流式生成一段并接续发射，GPS 时间连续；点「停止」结束。'}
+                </Text>
+              </div>
+            ) : (
+              <>
+                <Text strong>发射时长</Text>
+                <Segmented
+                  block
+                  value={effDuration}
+                  onChange={(v) => setDuration(Number(v))}
+                  options={DURATIONS.map((d) => ({ label: `${d}s`, value: d }))}
+                />
+                {mode === 'route' && routeDuration ? (
+                  <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      按路线/运动方式约需 {Math.round(routeDuration)} s
+                    </Text>
+                    <Button
+                      size="small"
+                      onClick={() =>
+                        setDuration(
+                          Math.min(600, Math.max(10, Math.ceil(routeDuration / 10) * 10)),
+                        )
+                      }
+                    >
+                      设为路线时长
+                    </Button>
+                  </Space>
+                ) : null}
+              </>
+            )}
             <Space style={{ width: '100%', justifyContent: 'space-between' }}>
               <Text type="secondary">生成后立即发射</Text>
               <Switch checked={txAfterGenerate} onChange={setTxAfterGenerate} size="small" />
@@ -743,17 +865,29 @@ export default function Console() {
                   </Space>
                 </div>
                 {sessionState === 'transmitting' ? (
-                  <>
-                    <Progress percent={txPct} status="active" strokeColor="#52c41a" />
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      已发射 {txElapsed.toFixed(1)} s / {txDuration} s · 任务 {session?.job_id}
-                    </Text>
-                  </>
+                  isLive ? (
+                    <>
+                      <Progress percent={100} showInfo={false} status="active" strokeColor="#52c41a" />
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        持续发射 {txElapsed.toFixed(1)} s · 已生成 {session?.chunks_generated ?? 0} 段
+                        {genElapsed > 0 ? ` · 首段生成 ${genElapsed.toFixed(0)} s` : ''}
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Progress percent={txPct} status="active" strokeColor="#52c41a" />
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        已发射 {txElapsed.toFixed(1)} s / {txDuration} s
+                        {genElapsed > 0 ? ` · 生成用时 ${genElapsed.toFixed(0)} s` : ''}
+                      </Text>
+                    </>
+                  )
                 ) : (
                   <>
                     <Progress percent={progressPct} status="active" />
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      生成 IQ · 任务 {session?.job_id}
+                      生成 IQ{genElapsed > 0 ? ` · 已用 ${genElapsed.toFixed(0)} s` : ''}
+                      （生成完成后才开始发射）
                     </Text>
                   </>
                 )}
@@ -772,7 +906,7 @@ export default function Console() {
                 onClick={() => startSim()}
                 disabled={mode === 'route' && waypoints.length < 2}
               >
-                开始模拟
+                {effLoop ? '开始持续模拟' : '开始模拟'}
               </Button>
             )}
 
@@ -784,8 +918,12 @@ export default function Console() {
                     <Tag color={st.color}>{st.text}</Tag>
                   </Space>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    任务 {session.job_id} · 模式 {session.mode === 'static' ? '静态定位' : '路径运动'}
+                    {session.live
+                      ? `持续任务 · 共 ${session.chunks_generated ?? 0} 段`
+                      : `任务 ${session.job_id}`}{' '}
+                    · 模式 {session.mode === 'static' ? '静态定位' : '路径运动'}
                     {session.artifacts?.length ? ` · ${session.artifacts.length} 个产物` : ''}
+                    {genElapsed > 0 ? ` · 生成 ${genElapsed.toFixed(0)} s` : ''}
                   </Text>
                   {session.job_error && <Text type="danger">{session.job_error}</Text>}
                 </Space>
@@ -931,6 +1069,9 @@ export default function Console() {
             }
           </Form.Item>
           <Form.Item name="tx_after_generate" label="生成后立即发射" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+          <Form.Item name="loop" label="默认持续发射（直到手动停止）" valuePropName="checked">
             <Switch />
           </Form.Item>
         </Form>

@@ -6,12 +6,13 @@ transmitter.  The console only has to send a location and a motion type.
 
 from __future__ import annotations
 
+import csv
 import os
 import shutil
 import subprocess
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,12 @@ from . import defaults, health, jobs, trajectory
 _lock = threading.Lock()
 _session: dict[str, Any] | None = None
 _health_cache: tuple[float, dict] | None = None
+
+# Live (continuous) mode: generate fixed chunks while the TX plays them.
+LIVE_CHUNK_S = 20.0
+LIVE_PREBUFFER = 2
+LIVE_MAX_AHEAD = 4
+LIVE_TX_CAP_S = 8 * 3600.0
 
 
 def _now() -> str:
@@ -52,7 +59,7 @@ def _public(session: dict[str, Any]) -> dict[str, Any]:
     out = {
         k: v
         for k, v in session.items()
-        if k not in ("tx_proc", "created_ts", "lock")
+        if k not in ("tx_proc", "created_ts", "lock", "stop_event", "stream_dir")
     }
     job = jobs.get_job(session["job_id"]) if session.get("job_id") else None
     if job:
@@ -125,6 +132,18 @@ def _cleanup_quick_jobs(keep: int = 6) -> None:
         return
     for job in items[keep:]:
         shutil.rmtree(jobs.job_dir(job["id"]), ignore_errors=True)
+    try:
+        active = _session.get("stream_dir") if _session else None
+        live = sorted(
+            jobs.jobs_dir().glob("live_*"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for old in live[4:]:
+            if str(old) != active:
+                shutil.rmtree(old, ignore_errors=True)
+    except Exception:
+        return
 
 
 def start(req: dict[str, Any]) -> dict:
@@ -151,6 +170,9 @@ def start(req: dict[str, Any]) -> dict:
             "job_id": None,
             "tx_proc": None,
             "tx_running": False,
+            "stop_event": threading.Event(),
+            "live": False,
+            "chunks_generated": 0,
             "message": "准备任务",
             "progress": 0.0,
             "log_tail": "",
@@ -218,11 +240,25 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         if warnings:
             params["warnings"] = warnings
 
+    if params["loop"]:
+        tx_wanted = req.get("tx")
+        if tx_wanted is None:
+            tx_wanted = bool(doc.get("tx_after_generate", True))
+        if tx_wanted and settings.allow_tx:
+            _run_live(session, params, gain)
+            return
+
     _set_state(session, message="创建生成任务", state="queued")
     job = jobs.create_job(params)
     session["job_id"] = job["id"]
     jobs.start_job(job["id"])
-    _set_state(session, state="generating", message="生成 IQ 信号")
+    _set_state(
+        session,
+        state="generating",
+        message="生成 IQ 信号",
+        generated_started_at=_now(),
+        generated_started_ts=time.time(),
+    )
 
     job_state = "running"
     while True:
@@ -244,6 +280,13 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         )
         return
 
+    _set_state(
+        session,
+        generated_ended_at=_now(),
+        generated_ended_ts=time.time(),
+        progress=1.0,
+    )
+
     tx_wanted = req.get("tx")
     if tx_wanted is None:
         tx_wanted = bool(doc.get("tx_after_generate", True))
@@ -263,6 +306,326 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         return
 
     _launch_tx(session, job, params, duration, gain)
+
+
+def _sim_bin() -> Path:
+    env = os.environ.get("GNSS_SIM_BIN")
+    if env:
+        return Path(env)
+    return settings.root / "app" / "target" / "release" / "gnss-sim"
+
+
+def _parse_iso(value: str) -> datetime:
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _add_seconds(value: str, seconds: float) -> str:
+    dt = _parse_iso(value) + timedelta(seconds=seconds)
+    return dt.isoformat().replace("+00:00", "Z")
+
+
+def _traj_rows(path: Path) -> list[tuple[float, float, float, float]]:
+    rows: list[tuple[float, float, float, float]] = []
+    with path.open(newline="", encoding="utf-8") as f:
+        for row in csv.reader(f):
+            if not row or row[0].strip().lower().startswith("t"):
+                continue
+            rows.append((float(row[0]), float(row[1]), float(row[2]), float(row[3])))
+    rows.sort(key=lambda r: r[0])
+    return rows
+
+
+def _lerp(rows: list[tuple[float, float, float, float]], t: float) -> tuple[float, float, float]:
+    if t <= rows[0][0]:
+        return rows[0][1], rows[0][2], rows[0][3]
+    if t >= rows[-1][0]:
+        return rows[-1][1], rows[-1][2], rows[-1][3]
+    lo, hi = 0, len(rows) - 1
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if rows[mid][0] <= t:
+            lo = mid
+        else:
+            hi = mid
+    a, b = rows[lo], rows[hi]
+    f = (t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0.0
+    return (
+        a[1] + (b[1] - a[1]) * f,
+        a[2] + (b[2] - a[2]) * f,
+        a[3] + (b[3] - a[3]) * f,
+    )
+
+
+def _write_slice(
+    rows: list[tuple[float, float, float, float]],
+    offset: float,
+    duration: float,
+    path: Path,
+) -> None:
+    end = offset + duration
+    pts: list[tuple[float, float, float, float]] = [(0.0, *_lerp(rows, offset))]
+    for row in rows:
+        if offset < row[0] < end:
+            pts.append((row[0] - offset, row[1], row[2], row[3]))
+    pts.append((duration, *_lerp(rows, end)))
+    with path.open("w", encoding="utf-8") as f:
+        f.write("t,lat,lon,alt\n")
+        for t, lat, lon, alt in pts:
+            f.write(f"{t:.6f},{lat:.9f},{lon:.9f},{alt:.3f}\n")
+
+
+def _count_chunks(stream_dir: Path) -> int:
+    return len(list(stream_dir.glob("chunk_*.iq")))
+
+
+def _plan_chunk(
+    rows: list[tuple[float, float, float, float]] | None,
+    stream_dir: Path,
+    index: int,
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    offset = index * LIVE_CHUNK_S
+    if rows:
+        if offset < rows[-1][0]:
+            traj = stream_dir / f"traj_{index:06d}.csv"
+            _write_slice(rows, offset, LIVE_CHUNK_S, traj)
+            lat, lon, alt = _lerp(rows, offset)
+            return {"trajectory": traj, "lat": lat, "lon": lon, "alt": alt}
+        lat, lon, alt = rows[-1][1], rows[-1][2], rows[-1][3]
+        return {"lat": lat, "lon": lon, "alt": alt}
+    return {"lat": params["lat"], "lon": params["lon"], "alt": params["alt"]}
+
+
+def _generate_live_chunk(
+    params: dict[str, Any],
+    plan: dict[str, Any],
+    stream_dir: Path,
+    index: int,
+    stop: threading.Event,
+) -> bool:
+    build = stream_dir / "build"
+    shutil.rmtree(build, ignore_errors=True)
+    build.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        str(_sim_bin()),
+        "--rinex",
+        str(params["rinex"]),
+        "--start",
+        _add_seconds(str(params["start"]), index * LIVE_CHUNK_S),
+        "--duration",
+        str(LIVE_CHUNK_S),
+        "--fs",
+        str(params["fs"]),
+        "--freq",
+        str(params["freq"]),
+        "--out",
+        str(build),
+        "--cn0",
+        str(params["cn0"]),
+        "--elev-mask",
+        str(params["elev_mask"]),
+        "--lat",
+        str(plan["lat"]),
+        "--lon",
+        str(plan["lon"]),
+        "--alt",
+        str(plan["alt"]),
+        "--max-sat",
+        str(int(params["max_sat"])),
+    ]
+    if plan.get("trajectory"):
+        cmd += ["--trajectory", str(plan["trajectory"])]
+    with (stream_dir / "generate.log").open("a", encoding="utf-8") as log:
+        log.write(f"=== chunk {index + 1} @ {_now()} ===\n")
+        log.write("$ " + " ".join(cmd) + "\n")
+        log.flush()
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(settings.root / "app"),
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        while proc.poll() is None:
+            if stop.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                return False
+            time.sleep(0.2)
+        if proc.returncode != 0:
+            raise RuntimeError(f"chunk {index + 1} generation failed (rc={proc.returncode})")
+
+    iq = build / "rf.iq"
+    if not iq.exists():
+        raise RuntimeError(f"chunk {index + 1} produced no rf.iq")
+    target = stream_dir / f"chunk_{index + 1:06d}.iq"
+    os.replace(iq, target.with_suffix(".iq.tmp"))
+    os.replace(target.with_suffix(".iq.tmp"), target)
+    for name in ("truth.csv", "manifest.json", "rf.sigmf-meta"):
+        src = build / name
+        if src.exists():
+            os.replace(src, stream_dir / name)
+    shutil.rmtree(build, ignore_errors=True)
+    return True
+
+
+def _spawn_live_tx(
+    session: dict[str, Any],
+    params: dict[str, Any],
+    gain: float,
+    stream_dir: Path,
+) -> subprocess.Popen[str]:
+    tx_bin = _tx_bin()
+    if not tx_bin.exists():
+        raise RuntimeError(f"gnss-tx 未编译：{tx_bin}")
+    fs = float(params["fs"])
+    mcr = min(61_440_000, int(fs * 8))
+    cmd = [
+        str(tx_bin),
+        "--follow-dir",
+        str(stream_dir),
+        "--rate",
+        str(fs),
+        "--freq",
+        str(params["freq"]),
+        "--gain",
+        str(gain),
+        "--bandwidth",
+        str(min(56_000_000, max(200_000, int(fs)))),
+        "--duration",
+        str(LIVE_TX_CAP_S),
+        "--mcr",
+        str(mcr),
+        "--start-delay",
+        "2",
+        "--tx",
+    ]
+    env = os.environ.copy()
+    env["GNSS_ALLOW_TX"] = "1"
+    log = (stream_dir / "tx.log").open("w", encoding="utf-8")
+    log.write("$ " + " ".join(cmd) + "\n")
+    log.flush()
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(settings.root / "app"),
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        text=True,
+        env=env,
+    )
+    log.close()
+    with _lock:
+        session["tx_proc"] = proc
+        session["state"] = "transmitting"
+        session["message"] = "持续发射（流式生成）"
+        session["progress"] = 1.0
+        session["tx_started_ts"] = time.time()
+        session["tx_started_at"] = _now()
+        session["tx_running"] = True
+    return proc
+
+
+def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> None:
+    """Generate time-continuous chunks and stream them until stopped."""
+    stream_dir = jobs.jobs_dir() / f"live_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
+    shutil.rmtree(stream_dir, ignore_errors=True)
+    stream_dir.mkdir(parents=True, exist_ok=True)
+    session["stream_dir"] = str(stream_dir)
+    _set_state(
+        session,
+        state="generating",
+        live=True,
+        message="预生成持续信号",
+        generated_started_at=_now(),
+        generated_started_ts=time.time(),
+        progress=0.0,
+    )
+
+    rows = None
+    if params.get("trajectory"):
+        rows = _traj_rows(Path(params["trajectory"]))
+
+    stop: threading.Event = session["stop_event"]
+    tx_proc: subprocess.Popen[str] | None = None
+    index = 0
+    error: str | None = None
+    stopped_early = False
+
+    try:
+        while not stop.is_set() and index * LIVE_CHUNK_S < LIVE_TX_CAP_S:
+            while _count_chunks(stream_dir) >= LIVE_MAX_AHEAD and not stop.is_set():
+                time.sleep(0.25)
+            if stop.is_set():
+                stopped_early = True
+                break
+
+            plan = _plan_chunk(rows, stream_dir, index, params)
+            if not _generate_live_chunk(params, plan, stream_dir, index, stop):
+                stopped_early = True
+                break
+            index += 1
+            _set_state(
+                session,
+                chunks_generated=index,
+                progress=min(1.0, index / float(LIVE_PREBUFFER)),
+                message=f"预生成持续信号（{index} 段）"
+                if tx_proc is None
+                else "持续发射（流式生成）",
+            )
+
+            if tx_proc is None and index >= LIVE_PREBUFFER:
+                tx_proc = _spawn_live_tx(session, params, gain, stream_dir)
+
+            if tx_proc is not None and tx_proc.poll() is not None:
+                break
+    except Exception as exc:  # surfaced through /quick/status
+        error = str(exc)
+    finally:
+        rc: int | None = None
+        if tx_proc is not None:
+            rc = tx_proc.poll()
+            if rc is None:
+                tx_proc.terminate()
+                try:
+                    rc = tx_proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    tx_proc.kill()
+                    rc = -9
+        _set_state(
+            session,
+            tx_running=False,
+            tx_exit_code=rc,
+            generated_ended_at=_now(),
+            generated_ended_ts=time.time(),
+            artifacts=[
+                name
+                for name in ("truth.csv", "manifest.json", "tx.log")
+                if (stream_dir / name).exists()
+            ],
+        )
+        if error:
+            _set_state(session, state="failed", message=error)
+        elif tx_proc is None:
+            if stopped_early or stop.is_set():
+                _set_state(session, state="stopped", message="已停止")
+        elif stopped_early or stop.is_set():
+            _set_state(session, state="stopped", message="已停止持续发射")
+        elif rc == 0:
+            _set_state(session, state="done", message="持续发射完成（达到上限）")
+        else:
+            _set_state(session, state="failed", message=f"发射器退出码 {rc}")
+
+        # Keep the small truth/log files, drop any chunks the TX did not consume.
+        for chunk in stream_dir.glob("chunk_*.iq*"):
+            chunk.unlink(missing_ok=True)
+        shutil.rmtree(stream_dir / "build", ignore_errors=True)
+        _cleanup_quick_jobs()
 
 
 def _launch_tx(
@@ -356,6 +719,9 @@ def stop() -> dict:
             return {"stopped": False, "reason": "no session"}
         proc = session.get("tx_proc")
         job_id = session.get("job_id")
+        stop_event = session.get("stop_event")
+    if stop_event is not None:
+        stop_event.set()
     if proc and proc.poll() is None:
         proc.terminate()
         try:

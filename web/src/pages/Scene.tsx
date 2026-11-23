@@ -61,7 +61,7 @@ type RoutePlan = {
   warning?: string
 }
 
-const DEFAULT_POINT = { lat: 31.2304, lon: 121.4737, alt: 10 }
+const DEFAULT_POINT = { lat: -1.2864, lon: 36.8172, alt: 1795 } // Nairobi
 
 function ClickHandler({
   crs,
@@ -88,7 +88,11 @@ function FlyTo({ lat, lon }: { lat: number; lon: number }) {
 }
 
 export default function Scene() {
-  const [providerId, setProviderId] = useState<MapProviderId>(DEFAULT_PROVIDER.id)
+  const [providerId, setProviderId] = useState<MapProviderId>(
+    (DEFAULT_POINT.lon < 72.004 || DEFAULT_POINT.lon > 137.8347 || DEFAULT_POINT.lat < 0.8293 || DEFAULT_POINT.lat > 55.8271)
+      ? 'esri-imagery'
+      : DEFAULT_PROVIDER.id,
+  )
   const [sceneMode, setSceneMode] = useState<SceneMode>('static')
   const [mode, setMode] = useState<'driving' | 'walking' | 'cycling'>('driving')
   const [waypoints, setWaypoints] = useState<Waypoint[]>([DEFAULT_POINT])

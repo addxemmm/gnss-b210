@@ -1,5 +1,11 @@
 //! Sample-rate synthesis: per-sample NCO, C/A code, data bits, noise, AGC and
 //! int16 quantization.
+//!
+//! The ms grid is independent: every millisecond carries its own code phase,
+//! carrier phase and data bit in [`MsStep`].  We therefore render blocks of
+//! milliseconds in parallel on all available cores and write them in order.
+//! Noise is seeded per millisecond so the output does not depend on thread
+//! scheduling.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -20,6 +26,109 @@ pub struct SynthStats {
     pub signal_rms_lsb: f64,
     pub max_abs: i64,
     pub clipped_samples: u64,
+}
+
+/// Milliseconds rendered per work unit.  100 ms at 5 Msps is a 2 MB block.
+const BLOCK_MS: usize = 100;
+/// Cap the worker count so a live TX still has CPU headroom.
+const MAX_WORKERS: usize = 12;
+
+struct BlockStats {
+    bytes: Vec<u8>,
+    samples: u64,
+    max_abs: i64,
+    clipped: u64,
+}
+
+/// Render one block of milliseconds into its own byte buffer.
+fn render_block(
+    channels: &[Channel],
+    block_index: usize,
+    samples_per_ms: usize,
+    total_samples: u64,
+    seed: u64,
+    scale: f64,
+) -> Result<BlockStats> {
+    let block_samples_total = (BLOCK_MS * samples_per_ms) as u64;
+    let first_sample = block_index as u64 * block_samples_total;
+    if first_sample >= total_samples {
+        return Ok(BlockStats {
+            bytes: Vec::new(),
+            samples: 0,
+            max_abs: 0,
+            clipped: 0,
+        });
+    }
+    let n_block = (total_samples - first_sample).min(block_samples_total) as usize;
+    let mut bytes = vec![0u8; n_block * 4];
+    let mut ibuf = vec![0f64; samples_per_ms];
+    let mut qbuf = vec![0f64; samples_per_ms];
+
+    let first_ms = block_index * BLOCK_MS;
+    let block_ms_count = n_block.div_ceil(samples_per_ms);
+    let inv_spm = 1.0 / samples_per_ms as f64;
+    let mut clipped_samples = 0u64;
+    let mut max_abs = 0i64;
+    let mut produced = 0usize;
+
+    for local_ms in 0..block_ms_count {
+        let k = first_ms + local_ms;
+        let n = (n_block - produced).min(samples_per_ms);
+        let ib = &mut ibuf[..n];
+        let qb = &mut qbuf[..n];
+        ib.fill(0.0);
+        qb.fill(0.0);
+
+        for ch in channels {
+            let Some(step) = ch.steps.get(k) else {
+                continue;
+            };
+            let amp = ch.amplitude * step.bit_sign;
+            // Per-sample phase increment.  Only the fractional part matters
+            // for the phasor, but the full increment was built from the
+            // light-time difference, so the Doppler is preserved.
+            let delta = (step.dphase / samples_per_ms as f64).rem_euclid(std::f64::consts::TAU);
+            let (sd, cd) = delta.sin_cos();
+            let (si, co) = step.phase0.sin_cos();
+            let (mut zr, mut zi) = (co, si);
+            for s in 0..n {
+                let frac = s as f64 * inv_spm;
+                let code_phase = step.code0 + step.code_span * frac;
+                let idx = (code_phase.floor() as i64).rem_euclid(CA_CHIPS as i64) as usize;
+                let v = amp * ch.code[idx] as f64;
+                ib[s] += v * zr;
+                qb[s] += v * zi;
+                let nr = zr * cd - zi * sd;
+                zi = zr * sd + zi * cd;
+                zr = nr;
+            }
+        }
+
+        // Independent noise stream per millisecond keeps blocks reproducible.
+        let mut rng = Rng::new(seed ^ (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        for s in 0..n {
+            let (ni, nq) = rng.gaussian_pair();
+            let raw_i = (ib[s] + ni) * scale;
+            let raw_q = (qb[s] + nq) * scale;
+            let vi = raw_i.round().clamp(i16::MIN as f64, i16::MAX as f64) as i64;
+            let vq = raw_q.round().clamp(i16::MIN as f64, i16::MAX as f64) as i64;
+            if (raw_i.round() as i64) != vi || (raw_q.round() as i64) != vq {
+                clipped_samples += 1;
+            }
+            max_abs = max_abs.max(vi.abs()).max(vq.abs());
+            let o = produced * 4 + s * 4;
+            bytes[o..o + 2].copy_from_slice(&(vi as i16).to_le_bytes());
+            bytes[o + 2..o + 4].copy_from_slice(&(vq as i16).to_le_bytes());
+        }
+        produced += n;
+    }
+
+    Ok(BlockStats {
+        bytes,
+        samples: n_block as u64,
+        max_abs,
+        clipped: clipped_samples,
+    })
 }
 
 /// Generate interleaved little-endian int16 I/Q into `path`.
@@ -48,68 +157,47 @@ pub fn generate_iq(
 
     let file =
         File::create(path).with_context(|| format!("cannot create IQ file {}", path.display()))?;
-    let mut out = BufWriter::with_capacity(1 << 20, file);
-    let mut rng = Rng::new(seed);
+    let mut out = BufWriter::with_capacity(8 << 20, file);
 
-    let mut ibuf = vec![0f64; samples_per_ms];
-    let mut qbuf = vec![0f64; samples_per_ms];
-    let mut bytes = vec![0u8; samples_per_ms * 4];
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, MAX_WORKERS);
+    let n_blocks = n_ms.div_ceil(BLOCK_MS);
+
+    let mut written = 0u64;
     let mut clipped_samples = 0u64;
     let mut max_abs = 0i64;
-    let mut written = 0u64;
 
-    for k in 0..n_ms {
-        let n = (total_samples - written).min(samples_per_ms as u64) as usize;
-        let ib = &mut ibuf[..n];
-        let qb = &mut qbuf[..n];
-        ib.fill(0.0);
-        qb.fill(0.0);
+    for batch_start in (0..n_blocks).step_by(workers) {
+        let batch_end = (batch_start + workers).min(n_blocks);
+        let results: Vec<Result<BlockStats>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (batch_start..batch_end)
+                .map(|block| {
+                    scope.spawn(move || {
+                        render_block(channels, block, samples_per_ms, total_samples, seed, scale)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| match handle.join() {
+                    Ok(result) => result,
+                    Err(_) => anyhow::bail!("synthesis worker panicked"),
+                })
+                .collect()
+        });
 
-        for ch in channels {
-            let step = &ch.steps[k];
-            let amp = ch.amplitude * step.bit_sign;
-            // Per-sample phase increment.  Only the fractional part matters
-            // for the phasor, but the full increment was built from the
-            // light-time difference, so the Doppler is preserved.
-            let delta = (step.dphase / samples_per_ms as f64).rem_euclid(std::f64::consts::TAU);
-            let (sd, cd) = delta.sin_cos();
-            let (si, co) = step.phase0.sin_cos();
-            let (mut zr, mut zi) = (co, si);
-            let inv_spm = 1.0 / samples_per_ms as f64;
-            for s in 0..n {
-                let frac = s as f64 * inv_spm;
-                let code_phase = step.code0 + step.code_span * frac;
-                let idx = (code_phase.floor() as i64).rem_euclid(CA_CHIPS as i64) as usize;
-                let v = amp * ch.code[idx] as f64;
-                ib[s] += v * zr;
-                qb[s] += v * zi;
-                let nr = zr * cd - zi * sd;
-                zi = zr * sd + zi * cd;
-                zr = nr;
-            }
+        for result in results {
+            let stats = result?;
+            out.write_all(&stats.bytes)?;
+            written += stats.samples;
+            clipped_samples += stats.clipped;
+            max_abs = max_abs.max(stats.max_abs);
         }
-
-        for s in 0..n {
-            let (ni, nq) = rng.gaussian_pair();
-            let raw_i = (ib[s] + ni) * scale;
-            let raw_q = (qb[s] + nq) * scale;
-            let vi = raw_i.round().clamp(i16::MIN as f64, i16::MAX as f64) as i64;
-            let vq = raw_q.round().clamp(i16::MIN as f64, i16::MAX as f64) as i64;
-            if (raw_i.round() as i64) != vi || (raw_q.round() as i64) != vq {
-                clipped_samples += 1;
-            }
-            max_abs = max_abs.max(vi.abs()).max(vq.abs());
-            let o = s * 4;
-            bytes[o..o + 2].copy_from_slice(&(vi as i16).to_le_bytes());
-            bytes[o + 2..o + 4].copy_from_slice(&(vq as i16).to_le_bytes());
-        }
-        out.write_all(&bytes[..n * 4])?;
-        written += n as u64;
-
-        if k % 50 == 0 || k + 1 == n_ms {
-            progress(written as f64 / total_samples as f64);
-        }
+        progress(written as f64 / total_samples as f64);
     }
+
     out.flush()?;
     Ok(SynthStats {
         samples: written,

@@ -263,6 +263,10 @@ export type QuickSession = {
   updated_at: string
   progress: number
   message: string
+  live?: boolean
+  chunks_generated?: number
+  generated_started_at?: string
+  generated_ended_at?: string
   job_id?: string | null
   job_state?: string
   artifacts?: string[]
@@ -293,6 +297,7 @@ export type QuickStatus = {
 
 export type QuickStartPayload = {
   mode: 'static' | 'route'
+  signal?: string
   lat: number
   lon: number
   alt: number

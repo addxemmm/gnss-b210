@@ -13,6 +13,7 @@ router = APIRouter(prefix="/api/v1/quick", tags=["quick"])
 
 class QuickStart(BaseModel):
     mode: Literal["static", "route"] = "static"
+    signal: str = "GPS L1 C/A"
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
     alt: float = Field(default=10, ge=-500, le=20000)
@@ -48,6 +49,8 @@ def status() -> dict:
 
 @router.post("/start")
 def start(req: QuickStart) -> dict:
+    if req.signal != "GPS L1 C/A":
+        raise HTTPException(status_code=400, detail=f"信号 {req.signal} 尚未实现，当前仅支持 GPS L1 C/A")
     if req.tx and not settings.allow_tx:
         raise HTTPException(status_code=403, detail="GNSS_ALLOW_TX=0，真实发射被禁用")
     try:

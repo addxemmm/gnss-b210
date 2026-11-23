@@ -17,6 +17,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -81,6 +82,26 @@ void print_common_plan(const gnss_tx::Options& opts, const gnss_tx::IqFileInfo& 
     }
 }
 
+void print_follow_plan(const gnss_tx::Options& opts, std::uint64_t requested_samples) {
+    std::cout << "input:\n";
+    std::cout << "  dir:       " << opts.follow_dir << "\n";
+    std::cout << "  chunks:    chunk_000001.iq, chunk_000002.iq, ... (deleted after playback)\n";
+
+    std::cout << "parameters:\n";
+    std::cout << "  args:      " << opts.args << "\n";
+    std::cout << "  rate:      " << gnss_tx::format_sps(opts.rate) << "\n";
+    std::cout << "  freq:      " << gnss_tx::format_hz(opts.freq) << "\n";
+    std::cout << "  gain:      " << std::fixed << std::setprecision(2) << opts.gain
+              << " dB\n";
+    std::cout << "  bandwidth: " << gnss_tx::format_hz(opts.bandwidth) << "\n";
+    std::cout << "  mcr:       "
+              << (opts.mcr > 0.0 ? gnss_tx::format_sps(opts.mcr) : std::string("auto (UHD default)"))
+              << "\n";
+    std::cout << "  mode:      continuous follow (until stopped or duration cap)\n";
+    std::cout << "  duration:  " << gnss_tx::format_seconds(opts.duration) << " cap -> "
+              << gnss_tx::format_count(requested_samples) << " samples\n";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -115,15 +136,7 @@ int main(int argc, char** argv) {
         std::cerr << "warning: " << warning << "\n";
     }
 
-    std::unique_ptr<IqFile> source;
-    try {
-        source = std::make_unique<IqFile>(opts.file);
-    } catch (const std::exception& error) {
-        std::cerr << "error: " << error.what() << "\n";
-        return 2;
-    }
-
-    const IqFileInfo& info = source->info();
+    const bool follow = !opts.follow_dir.empty();
 
     std::uint64_t requested_samples = 0;
     try {
@@ -132,19 +145,46 @@ int main(int argc, char** argv) {
         std::cerr << "error: " << error.what() << "\n";
         return 2;
     }
+
+    std::unique_ptr<SampleSource> source;
+    IqFileInfo info;
     std::uint64_t target_samples = requested_samples;
-    if (!opts.loop && info.samples < requested_samples) {
-        target_samples = info.samples;
+    if (follow) {
+        try {
+            source = std::make_unique<FollowDir>(opts.follow_dir, g_stop);
+        } catch (const std::exception& error) {
+            std::cerr << "error: " << error.what() << "\n";
+            return 2;
+        }
+    } else {
+        std::unique_ptr<IqFile> file;
+        try {
+            file = std::make_unique<IqFile>(opts.file, opts.loop);
+        } catch (const std::exception& error) {
+            std::cerr << "error: " << error.what() << "\n";
+            return 2;
+        }
+        info = file->info();
+        if (!opts.loop && info.samples < requested_samples) {
+            target_samples = info.samples;
+        }
+        source = std::move(file);
     }
 
     std::string serial;
     const bool has_serial = args_has_serial(opts.args, &serial);
 
-    std::cout << "gnss-tx: IQ16 file replay -> USRP B210 (UHD)\n";
+    std::cout << "gnss-tx: "
+              << (follow ? "live chunk directory" : "IQ16 file replay")
+              << " -> USRP B210 (UHD)\n";
     std::cout << "mode: "
               << (opts.tx ? "tx requested (gated)" : "dry-run (device will NOT be opened)")
               << "\n";
-    print_common_plan(opts, info, requested_samples, target_samples);
+    if (follow) {
+        print_follow_plan(opts, requested_samples);
+    } else {
+        print_common_plan(opts, info, requested_samples, target_samples);
+    }
 
     std::cout << "serial:    ";
     if (!has_serial) {

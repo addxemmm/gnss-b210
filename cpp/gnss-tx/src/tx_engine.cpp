@@ -101,7 +101,7 @@ void TxEngine::configure() {
               << format_seconds(opts_.start_delay) << "\n";
 }
 
-TxStats TxEngine::run(IqFile& src, std::uint64_t target_samples,
+TxStats TxEngine::run(SampleSource& src, std::uint64_t target_samples,
                       const std::atomic<bool>& stop) {
     if (!tx_stream_) {
         throw std::runtime_error("TX stream is not configured");
@@ -124,7 +124,7 @@ TxStats TxEngine::run(IqFile& src, std::uint64_t target_samples,
         const std::size_t want = static_cast<std::size_t>(
             std::min<std::uint64_t>(buffer_.size(), remaining));
 
-        const std::size_t got = src.read(buffer_.data(), want, opts_.loop);
+        const std::size_t got = src.read(buffer_.data(), want);
         if (got == 0) {
             break;  // end of file without --loop
         }

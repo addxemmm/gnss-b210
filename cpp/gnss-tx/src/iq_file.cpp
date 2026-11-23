@@ -1,7 +1,10 @@
 #include "iq_file.hpp"
 
+#include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <stdexcept>
+#include <thread>
 
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 #error "IQ16 input is little-endian; big-endian hosts are not supported"
@@ -20,9 +23,16 @@ std::string quoted(const std::string& path) {
     return "'" + path + "'";
 }
 
+std::string chunk_name(std::uint64_t seq) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "chunk_%06llu.iq",
+                  static_cast<unsigned long long>(seq));
+    return std::string(buffer);
+}
+
 }  // namespace
 
-IqFile::IqFile(const std::string& path) {
+IqFile::IqFile(const std::string& path, bool loop) : loop_(loop) {
     std::error_code ec;
     if (!std::filesystem::exists(path, ec) || ec) {
         throw std::runtime_error("input file does not exist: " + quoted(path));
@@ -78,7 +88,7 @@ void IqFile::rewind() {
     in_.seekg(0, std::ios::beg);
 }
 
-std::size_t IqFile::read(std::complex<std::int16_t>* dst, std::size_t max_samples, bool loop) {
+std::size_t IqFile::read(std::complex<std::int16_t>* dst, std::size_t max_samples) {
     if (max_samples == 0) {
         return 0;
     }
@@ -87,7 +97,7 @@ std::size_t IqFile::read(std::complex<std::int16_t>* dst, std::size_t max_sample
     in_.read(reinterpret_cast<char*>(dst), static_cast<std::streamsize>(bytes));
     std::streamsize got = in_.gcount();
 
-    if (got <= 0 && loop) {
+    if (got <= 0 && loop_) {
         rewind();
         in_.read(reinterpret_cast<char*>(dst), static_cast<std::streamsize>(bytes));
         got = in_.gcount();
@@ -98,6 +108,70 @@ std::size_t IqFile::read(std::complex<std::int16_t>* dst, std::size_t max_sample
         return 0;
     }
     return static_cast<std::size_t>(got) / sizeof(std::complex<std::int16_t>);
+}
+
+FollowDir::FollowDir(std::string dir, const std::atomic<bool>& stop)
+    : dir_(std::move(dir)), stop_(stop) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir_, ec) || ec) {
+        throw std::runtime_error("follow directory does not exist: " + quoted(dir_));
+    }
+}
+
+std::size_t FollowDir::read(std::complex<std::int16_t>* dst, std::size_t max_samples) {
+    if (max_samples == 0) {
+        return 0;
+    }
+
+    const std::size_t bytes = max_samples * sizeof(std::complex<std::int16_t>);
+    while (!stop_.load()) {
+        if (!in_.is_open()) {
+            const std::filesystem::path path =
+                std::filesystem::path(dir_) / chunk_name(next_seq_);
+            std::error_code ec;
+            if (!std::filesystem::exists(path, ec) || ec) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                continue;
+            }
+            in_.open(path, std::ios::binary);
+            if (!in_) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                continue;
+            }
+            current_ = path.string();
+        }
+
+        in_.read(reinterpret_cast<char*>(dst), static_cast<std::streamsize>(bytes));
+        const std::streamsize got = in_.gcount();
+        if (got > 0) {
+            const std::size_t whole =
+                static_cast<std::size_t>(got) / sizeof(std::complex<std::int16_t>);
+            const std::size_t leftover =
+                static_cast<std::size_t>(got) % sizeof(std::complex<std::int16_t>);
+            if (leftover != 0) {
+                // A chunk was being appended; leave the partial sample for the
+                // next read so I/Q alignment is never lost.
+                in_.clear();
+                in_.seekg(-static_cast<std::streamoff>(leftover), std::ios::cur);
+            }
+            if (whole > 0) {
+                return whole;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            continue;
+        }
+
+        // End of the current chunk: retire it and wait for the next one.
+        in_.close();
+        in_.clear();
+        if (!current_.empty()) {
+            std::error_code ec;
+            std::filesystem::remove(current_, ec);
+            current_.clear();
+        }
+        ++next_seq_;
+    }
+    return 0;
 }
 
 }  // namespace gnss_tx

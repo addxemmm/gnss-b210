@@ -370,3 +370,10 @@ body,
     overflow: visible;
   }
 }
+
+.live-note {
+  background: #f6ffed;
+  border: 1px solid #d9f7be;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
