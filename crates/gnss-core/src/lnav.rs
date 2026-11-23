@@ -505,7 +505,7 @@ mod tests {
         assert!((af0 - eph.af0).abs() < 2f64.powi(-31));
         let af1 = sx(bits_of(w[8], 8, 16), 16) as f64 * 2f64.powi(-43);
         assert!((af1 - eph.af1).abs() < 2f64.powi(-43));
-        let tgd = sx(bits_of(w[6], 16, 8), 8) as f64 * 2f64.powi(-31);
+        let tgd = sx(bits_of(w[6], 0, 8), 8) as f64 * 2f64.powi(-31);
         assert!((tgd - eph.tgd).abs() < 2f64.powi(-31));
     }
 
