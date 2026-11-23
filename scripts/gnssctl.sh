@@ -20,7 +20,7 @@ start_fallback() {
     echo "already running pid $(cat "$PIDFILE")"; return 0
   fi
   cd "$APP/backend"
-  nohup .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080 \
+  nohup .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080 \
     >"$LOG" 2>&1 &
   echo $! >"$PIDFILE"
   echo "started pid $(cat "$PIDFILE"), log $LOG"

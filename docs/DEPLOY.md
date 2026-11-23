@@ -113,10 +113,10 @@ After=network.target
 Type=simple
 User=emba
 WorkingDirectory=/home/emba/workspace/gnss/app/backend
-Environment=HOST=127.0.0.1
+Environment=HOST=0.0.0.0
 Environment=PORT=8080
 Environment=GNSS_ROOT=/home/emba/workspace/gnss
-ExecStart=/home/emba/workspace/gnss/app/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080
+ExecStart=/home/emba/workspace/gnss/app/backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080
 Restart=always
 RestartSec=3
 [Install]
@@ -192,7 +192,7 @@ CMD ["uvicorn","app.main:app","--host","0.0.0.0","--port","8080"]
 services:
   web:
     build: { context: ., dockerfile: deploy/docker/Dockerfile }
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["8080:8080"]
     volumes:
       - ./data:/data
       - ./jobs:/jobs
@@ -217,7 +217,7 @@ TX 若必须容器化：
 
 ## 6. 端口与反代
 
-- 应用：`127.0.0.1:8080`（uvicorn）；
+- 应用：`0.0.0.0:8080`（uvicorn，局域网直连）；如加 Caddy 反代则改为 `127.0.0.1:8080`；
 - Caddy/Nginx：80/443 → 8080；
 - 局域网直连：`0.0.0.0:8080` + 防火墙限制 + token；
 - 不要暴露到公网；3389/28000/27000/5201 等按需限制。

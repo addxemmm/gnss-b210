@@ -8,7 +8,7 @@
 
 - 服务器：`/home/emba/workspace/gnss`，`gnss-web` 已运行。
 - B210：serial `2548123`，FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`。
-- 浏览器：Windows 运行 `scripts/connect.ps1`，打开 `http://127.0.0.1:8080`。
+- 浏览器：直接打开 `http://192.168.100.247:8080`（Windows 可运行 `scripts/connect.ps1`）。
 
 ## 2. 上传星历
 

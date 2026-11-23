@@ -9,7 +9,7 @@ class Settings:
 
     def __init__(self) -> None:
         self.root = Path(os.environ.get("GNSS_ROOT", "/home/emba/workspace/gnss"))
-        self.host = os.environ.get("HOST", "127.0.0.1")
+        self.host = os.environ.get("HOST", "0.0.0.0")
         self.port = int(os.environ.get("PORT", "8080"))
         self.token = os.environ.get("GNSS_TOKEN", "")
         self.fpga_expected_md5 = os.environ.get(

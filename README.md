@@ -40,15 +40,15 @@ gnss-b210/
 ## 快速开始（服务器已部署）
 
 ```powershell
-# Windows：建立 SSH 隧道并打开浏览器
+# Windows：直接打开局域网 Web 控制台
 .\scripts\connect.ps1
-# 停止隧道
-.\scripts\disconnect.ps1
 
 # 远程启动/停止 Web 服务
 .\scripts\remote-start.ps1
 .\scripts\remote-stop.ps1
 ```
+
+局域网地址：`http://192.168.100.247:8080`（服务器监听 `0.0.0.0:8080`，无反向代理）。
 
 服务器上：
 

@@ -15,7 +15,7 @@
 - 远程 bare 仓库：`/home/emba/workspace/gnss/repo/app.git`
 - 部署目录：`/home/emba/workspace/gnss/app`（post-receive 自动 checkout）
 - SSH：`~/.ssh/id_ed25519_gnss_b210` + `~/.ssh/config` 的 `gnss-b210` 别名
-- systemd：`gnss-web.service`（enabled + active，127.0.0.1:8080）
+- systemd：`gnss-web.service`（enabled + active，0.0.0.0:8080）
 - sudoers：`/etc/sudoers.d/gnssctl`，允许 `emba` 免密 `systemctl`/`journalctl gnss-web`
 - 前端：React + Vite + Ant Design，已构建并由后端托管
 - 后端：FastAPI `/api/v1/version`、`/api/v1/health`、`/api/v1/devices`、`/api/v1/settings`
@@ -26,7 +26,7 @@
 
 - `doctor.sh` 全绿（FPGA/device/UHD/USB/disk/port/toolchain）。
 - `/api/v1/health` 返回 `ok=true`，FPGA/设备/USB/磁盘全通过。
-- 页面 `http://127.0.0.1:8080`（SSH 隧道）可打开 Dashboard。
+- 页面 `http://192.168.100.247:8080`（局域网直连）可打开 Dashboard。
 - `gnssctl status/restart` 免密可用。
 - 地图页可用：Leaflet + OSM/Esri/Carto/高德栅格（GCJ-02）切换；点击加点；OSRM 路线规划（实测 1.99 km / 206 s / 7 步）。
 - **未发射任何 RF**；`uhd_usrp_probe` 只加载 FPGA 并读取传感器。

@@ -265,7 +265,7 @@ Linux 服务器 192.168.100.247
    ├─ bare repo: ~/workspace/gnss/repo/app.git
    ├─ release:   ~/workspace/gnss/app（post-receive checkout）
    ├─ data/jobs/logs/cal/fpga
-   ├─ systemd: gnss-web.service（uvicorn 127.0.0.1:8080）
+   ├─ systemd: gnss-web.service（uvicorn 0.0.0.0:8080）
    ├─ Caddy/Nginx: 80/443 → 8080（可选）
    └─ B210 USB3
 ```
