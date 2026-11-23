@@ -12,7 +12,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use gnss_core::galileo::{E1_ALPHA, E1_BETA, E1_SUB_A, E1_SUB_B};
+use gnss_core::galileo::{E1_ALPHA, E1_BETA};
 
 use crate::plan::{Channel, Subcarrier};
 use crate::rng::Rng;
@@ -38,6 +38,16 @@ struct BlockStats {
     samples: u64,
     max_abs: i64,
     clipped: u64,
+}
+
+/// Sign of `sin(2*pi*ratio*code_phase)`: one BOC sub-carrier half-period is
+/// positive, the next is negative.  `ratio` is the sub-carrier rate divided by
+/// the code chip rate (1 for BOC(1,1), 6 for BOC(6,1)).
+#[inline]
+fn boc_sign(code_phase_chips: f64, ratio: f64) -> f64 {
+    let x = code_phase_chips * ratio;
+    let frac = x - x.floor();
+    if frac < 0.5 { 1.0 } else { -1.0 }
 }
 
 /// Render one block of milliseconds into its own byte buffer.
@@ -71,38 +81,6 @@ fn render_block(
     let mut max_abs = 0i64;
     let mut produced = 0usize;
 
-    // CBOC sub-carriers repeat every millisecond (1.023 and 6.138 MHz are
-    // integer multiples of 1 kHz), so one table serves all Galileo channels.
-    let tau = |s: usize| s as f64 * inv_spm * 1e-3;
-    let sc_b: Vec<f64> = (0..samples_per_ms)
-        .map(|s| {
-            let t = tau(s);
-            let a = (std::f64::consts::TAU * E1_SUB_A * t).sin();
-            let b = (std::f64::consts::TAU * E1_SUB_B * t).sin();
-            E1_ALPHA * if a >= 0.0 { 1.0 } else { -1.0 }
-                + E1_BETA * if b >= 0.0 { 1.0 } else { -1.0 }
-        })
-        .collect();
-    let sc_c: Vec<f64> = (0..samples_per_ms)
-        .map(|s| {
-            let t = tau(s);
-            let a = (std::f64::consts::TAU * E1_SUB_A * t).sin();
-            let b = (std::f64::consts::TAU * E1_SUB_B * t).sin();
-            E1_ALPHA * if a >= 0.0 { 1.0 } else { -1.0 }
-                - E1_BETA * if b >= 0.0 { 1.0 } else { -1.0 }
-        })
-        .collect();
-    let sc_boc11: Vec<f64> = (0..samples_per_ms)
-        .map(|s| {
-            let t = tau(s);
-            if (std::f64::consts::TAU * E1_SUB_A * t).sin() >= 0.0 {
-                1.0
-            } else {
-                -1.0
-            }
-        })
-        .collect();
-
     for local_ms in 0..block_ms_count {
         let k = first_ms + local_ms;
         let n = (n_block - produced).min(samples_per_ms);
@@ -123,20 +101,26 @@ fn render_block(
             let (sd, cd) = delta.sin_cos();
             let (si, co) = step.phase0.sin_cos();
             let (mut zr, mut zi) = (co, si);
-            let sub = match ch.subcarrier {
-                Subcarrier::None => None,
-                Subcarrier::Boc11 => Some(&sc_boc11),
-                Subcarrier::CbocB => Some(&sc_b),
-                Subcarrier::CbocC => Some(&sc_c),
-            };
             for s in 0..n {
                 let frac = s as f64 * inv_spm;
                 let code_phase = step.code0 + step.code_span * frac;
                 let idx =
                     (code_phase.floor() as i64).rem_euclid(ch.code_len as i64) as usize;
                 let mut v = amp * ch.code[idx] as f64;
-                if let Some(table) = sub {
-                    v *= table[s];
+                // The sub-carrier is locked to the code chip grid, not to the
+                // millisecond grid; using the continuous code phase keeps the
+                // BOC/CBOC waveform aligned as the code phase drifts.
+                match ch.subcarrier {
+                    Subcarrier::None => {}
+                    Subcarrier::Boc11 => v *= boc_sign(code_phase, 1.0),
+                    Subcarrier::CbocB => {
+                        v *= E1_ALPHA * boc_sign(code_phase, 1.0)
+                            + E1_BETA * boc_sign(code_phase, 6.0)
+                    }
+                    Subcarrier::CbocC => {
+                        v *= E1_ALPHA * boc_sign(code_phase, 1.0)
+                            - E1_BETA * boc_sign(code_phase, 6.0)
+                    }
                 }
                 ib[s] += v * zr;
                 qb[s] += v * zi;
