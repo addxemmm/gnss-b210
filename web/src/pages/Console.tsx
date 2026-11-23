@@ -1394,10 +1394,22 @@ export default function Console() {
                     </div>
                     <div>
                       <Text type="secondary">
-                        数字衰减（{effAtten} dB，手机贴近测试建议 40–60）
+                        数字衰减（{effAtten} dB；先用 0，手机饱和/过近时再增加）
                       </Text>
                       <Slider min={0} max={80} value={effAtten} onChange={(v) => setAtten(v)} />
                     </div>
+                    <Button
+                      block
+                      size="small"
+                      onClick={() => {
+                        setCn0(null)
+                        setGain(null)
+                        setAtten(null)
+                        message.success('已恢复调试参数：C/N0 45 · gain 20 · 衰减 0')
+                      }}
+                    >
+                      恢复调试好的参数（45 / 20 / 0）
+                    </Button>
                     <Text type="secondary" style={{ fontSize: 12 }}>
                       这些值只影响本次任务；长期默认值在「默认参数」里改。
                     </Text>
