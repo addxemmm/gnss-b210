@@ -890,14 +890,45 @@ export default function Console() {
                 📍 仅设为静态点
               </button>
               {mode === 'route' && (
-                <button
-                  onClick={() => {
-                    addWaypoint({ lat: ctxMenu.lat, lon: ctxMenu.lon })
-                    setCtxMenu(null)
-                  }}
-                >
-                  ➕ 添加为路径点
-                </button>
+                <>
+                  <button
+                    onClick={() => {
+                      setWaypoints([{ lat: ctxMenu.lat, lon: ctxMenu.lon }])
+                      setPlan(null)
+                      setCtxMenu(null)
+                      message.success('已设为路径起点，再点地图添加终点')
+                    }}
+                  >
+                    🟢 设为起点
+                  </button>
+                  <button
+                    onClick={() => {
+                      const p = { lat: ctxMenu.lat, lon: ctxMenu.lon }
+                      const start = waypoints[0]
+                      if (!start) {
+                        setWaypoints([p])
+                        setPlan(null)
+                        setCtxMenu(null)
+                        message.success('已设为起点，再点地图添加终点')
+                        return
+                      }
+                      const next = [start, p]
+                      setWaypoints(next)
+                      setCtxMenu(null)
+                      planRoute(next)
+                    }}
+                  >
+                    🔴 设为终点
+                  </button>
+                  <button
+                    onClick={() => {
+                      addWaypoint({ lat: ctxMenu.lat, lon: ctxMenu.lon })
+                      setCtxMenu(null)
+                    }}
+                  >
+                    ➕ 添加为路径点
+                  </button>
+                </>
               )}
             </div>
           )}
