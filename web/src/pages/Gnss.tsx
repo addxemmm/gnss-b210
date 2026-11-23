@@ -17,19 +17,23 @@ import { PlayCircleOutlined } from '@ant-design/icons'
 import {
   createJob,
   getEphemeris,
+  getTrajectories,
   startJob,
   type EphemerisMeta,
+  type TrajectoryMeta,
 } from '../lib/api'
 
 const { Text } = Typography
 
 export default function Gnss() {
   const [eph, setEph] = useState<EphemerisMeta[]>([])
+  const [trajectories, setTrajectories] = useState<TrajectoryMeta[]>([])
   const [form] = Form.useForm()
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     getEphemeris().then(setEph).catch(() => setEph([]))
+    getTrajectories().then(setTrajectories).catch(() => setTrajectories([]))
   }, [])
 
   const submit = async () => {
@@ -48,6 +52,7 @@ export default function Gnss() {
         alt: v.alt,
         cn0: v.cn0,
         elev_mask: v.elev_mask,
+        trajectory: v.trajectory ?? null,
       })
       await startJob(job.id)
       message.success(`任务已启动：${job.id}，去“任务 / 发射”查看进度`)
@@ -102,6 +107,20 @@ export default function Gnss() {
             <Col xs={24} md={12} xl={8}>
               <Form.Item name="start" label="开始时间（UTC）" rules={[{ required: true }]}>
                 <Input placeholder="2022-01-01T00:00:00Z" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col xs={24} md={12} xl={8}>
+              <Form.Item name="trajectory" label="轨迹（可选）">
+                <Select
+                  allowClear
+                  placeholder="静态点；或选择“运动剖面”保存的轨迹"
+                  options={trajectories.map((t) => ({
+                    value: t.path,
+                    label: `${t.id} · ${t.points} 点 · ${(t.distance_m / 1000).toFixed(2)} km`,
+                  }))}
+                />
               </Form.Item>
             </Col>
           </Row>

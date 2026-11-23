@@ -21,8 +21,10 @@ import {
   getMotionPresets,
   getRoutes,
   previewMotion,
+  saveTrajectory,
   type MotionPreset,
   type RouteItem,
+  type TrajectoryRequest,
   type TrajectoryResponse,
 } from '../lib/api'
 
@@ -38,6 +40,8 @@ export default function Motion() {
   const [decel, setDecel] = useState(2.0)
   const [stopAtEnd, setStopAtEnd] = useState(0)
   const [preview, setPreview] = useState<TrajectoryResponse | null>(null)
+  const [lastRequest, setLastRequest] = useState<TrajectoryRequest | null>(null)
+  const [savedPath, setSavedPath] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -69,8 +73,9 @@ export default function Motion() {
     }
     setLoading(true)
     setError(null)
+    setSavedPath(null)
     try {
-      const res = await previewMotion({
+      const req: TrajectoryRequest = {
         geometry: route.geometry,
         altitude_m: 10,
         rate_hz: 10,
@@ -82,12 +87,24 @@ export default function Motion() {
           decel_mps2: decel,
           stop_at_end_s: stopAtEnd,
         },
-      })
-      setPreview(res)
+      }
+      setLastRequest(req)
+      setPreview(await previewMotion(req))
     } catch (e) {
       setError(String(e))
     } finally {
       setLoading(false)
+    }
+  }
+
+  const saveTrajectory = async () => {
+    if (!lastRequest) return
+    try {
+      const meta = await saveTrajectory(lastRequest)
+      setSavedPath(meta.path)
+      message.success(`轨迹已保存：${meta.path}`)
+    } catch (e) {
+      message.error(String(e))
     }
   }
 
@@ -165,6 +182,9 @@ export default function Motion() {
           <Space>
             <Button type="primary" icon={<PlayCircleOutlined />} loading={loading} onClick={runPreview}>
               预览轨迹
+            </Button>
+            <Button icon={<SaveOutlined />} disabled={!preview} onClick={saveTrajectory}>
+              保存轨迹 CSV
             </Button>
             <Button icon={<SaveOutlined />} onClick={saveProfile}>
               保存剖面

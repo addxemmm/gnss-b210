@@ -157,6 +157,31 @@ export type TrajectoryResponse = {
   warnings?: string[]
 }
 
+export type TrajectoryMeta = {
+  id: string
+  path: string
+  points: number
+  distance_m: number
+  duration_s: number
+  warnings?: string[]
+  created_at: string
+}
+
+export async function saveTrajectory(req: TrajectoryRequest): Promise<TrajectoryMeta> {
+  return json(
+    await fetch('/api/v1/trajectories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    }),
+  )
+}
+
+export async function getTrajectories(): Promise<TrajectoryMeta[]> {
+  const r = await json<{ items: TrajectoryMeta[] }>(await fetch('/api/v1/trajectories'))
+  return r.items
+}
+
 export async function previewMotion(req: TrajectoryRequest): Promise<TrajectoryResponse> {
   return json(
     await fetch('/api/v1/motion/preview', {
