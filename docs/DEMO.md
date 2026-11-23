@@ -6,7 +6,7 @@
 > 不使用 gps-sdr-sim / SignalSim 作为后端；它们只作为数值对照。
 
 > **2026-11-23 手机 3D Fix 成功**：2.5 Msps / MCR 40 MHz / gain 20 / 数字衰减 0 / C/N0 45 / 最新星历 / 当前时间 → In Use 9，3D Fix；GNSS-SDR 独立验证位置 -1.2864, 36.8172, 1794 m。
-> **2026-11-23 Galileo E1**：自研 E1-B/E1-C、CBOC/BOC(1,1)、I/NAV、CRC 均已打通；GPS+Galileo 双系统在 GNSS-SDR 下 2.5/5 Msps 定位成功。
+> **2026-11-23 Galileo E1**：自研 E1-B/E1-C、CBOC/BOC(1,1)、I/NAV、CRC 均已打通；GPS+Galileo 双系统在 GNSS-SDR 下 2.5/5 Msps 定位成功。手机实测可见 12 GPS + 4 Galileo，In Use 12。
 
 ## 1. 前置
 

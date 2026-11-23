@@ -72,6 +72,7 @@
 - 真实 TX：5 s / 30 s / 60 s / 90 s / 1575.42 MHz / gain 0，underflows=0，已实际发射。
 - **2026-11-23 手机 3D Fix 成功**：In Use 9，模拟位置 Nairobi；参数 2.5 Msps / MCR 40 MHz / gain 20 / 数字衰减 0 / CN0 45 / 最新星历。GNSS-SDR 独立验证位置 -1.2864, 36.8172, 1794 m。
 - 定位关键修复：伪距钟差符号 `range/c - clock_bias`、GPS 奇偶链跨子帧（word10）、Cuc/Cus 16 位、TGD 高字节、page18/25 每帧、MCR 40、最新星历。
+- **2026-11-23 手机双系统实测**：可见 12 颗 GPS + 4 颗 Galileo，**In Use = 12**（GPS 与 Galileo 同时参与），3D Fix 保持；当前发射 2.5 Msps / gain 20 / 衰减 0 / CN0 45。
 - **2026-11-23 Galileo E1 自研链路打通**：E1-B/E1-C 4092 碼、CBOC(6,1,1/11)（窄带退化为 BOC(1,1)）、I/NAV 字 1-6、CRC-24Q、卷积码/交织均按 OS SIS ICD 实现并通过 ICD FEC 向量测试。GNSS-SDR 解码出 Galileo E1 星历、IONO/UTC，CRC 正确；GPS+Galileo 双系统在 2.5/5 Msps 均定位成功（Lat -1.2864, Lon 36.8172，高度约 1805 m）。
 - **关键修复**：BOC/CBOC 子载波必须锁定到码片网格（用连续码相位计算），不能按 ms 边界重置，否则跟踪立即失锁。
 - 一键任务台实测：静态 10 s、路径 20 s（0.95 km，car_city）均生成成功；30 s 静态任务经任务台完成生成 + 真实发射，退出码 0。
