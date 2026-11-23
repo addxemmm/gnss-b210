@@ -1,0 +1,52 @@
+// gnss-tx command line options, validation and small formatting helpers.
+#pragma once
+
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace gnss_tx {
+
+// Thrown for malformed command lines (exit code 2).
+class UsageError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+struct Options {
+    std::string args = "serial=2548123";
+    std::string file;
+    double rate = 5'000'000.0;
+    double freq = 1'575'420'000.0;
+    double gain = 0.0;
+    double bandwidth = 5'000'000.0;
+    double duration = 30.0;
+    double start_delay = 3.0;
+    double mcr = 0.0;  // 0 = leave the UHD default master clock rate
+    bool tx = false;
+    bool loop = false;
+    bool dry_run = true;
+    bool help = false;
+};
+
+Options parse_options(int argc, char** argv);
+
+// Static checks that do not require a device. Throws UsageError.
+void validate_options(const Options& opts);
+
+// Non-fatal advice (e.g. gain above the local 10 dB guideline).
+std::vector<std::string> option_warnings(const Options& opts);
+
+// Parses "serial=2548123,type=b200" style UHD args.
+bool args_has_serial(const std::string& args, std::string* serial);
+bool serial_is_whitelisted(const std::string& serial);
+
+std::string usage_text();
+
+std::string format_count(std::uint64_t value);
+std::string format_hz(double hz);
+std::string format_sps(double sps);
+std::string format_seconds(double seconds);
+
+}  // namespace gnss_tx
