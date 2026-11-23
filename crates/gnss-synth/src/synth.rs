@@ -92,6 +92,16 @@ fn render_block(
                 - E1_BETA * if b >= 0.0 { 1.0 } else { -1.0 }
         })
         .collect();
+    let sc_boc11: Vec<f64> = (0..samples_per_ms)
+        .map(|s| {
+            let t = tau(s);
+            if (std::f64::consts::TAU * E1_SUB_A * t).sin() >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            }
+        })
+        .collect();
 
     for local_ms in 0..block_ms_count {
         let k = first_ms + local_ms;
@@ -115,6 +125,7 @@ fn render_block(
             let (mut zr, mut zi) = (co, si);
             let sub = match ch.subcarrier {
                 Subcarrier::None => None,
+                Subcarrier::Boc11 => Some(&sc_boc11),
                 Subcarrier::CbocB => Some(&sc_b),
                 Subcarrier::CbocC => Some(&sc_c),
             };

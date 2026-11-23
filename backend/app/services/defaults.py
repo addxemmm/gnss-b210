@@ -24,6 +24,7 @@ DEFAULT_DOC: dict = {
     "cn0": 45.0,
     "elev_mask": 5.0,
     "max_sat": 12,
+    "gal_max_sat": 8,
     "gain": 20.0,
     "atten_db": 0.0,
     # "now" -> current UTC; "ephemeris" -> middle of the nav file
@@ -43,7 +44,6 @@ def defaults_path() -> Path:
 def load() -> dict:
     doc = read_json(defaults_path(), {}) or {}
     merged = {**DEFAULT_DOC, **{k: v for k, v in doc.items() if k in EDITABLE}}
-    merged["signal"] = "GPS L1 C/A"
     merged["freq"] = 1_575_420_000.0
     return merged
 

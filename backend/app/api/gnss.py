@@ -22,8 +22,11 @@ SIGNALS = [
      "note": "I5/Q5 + NH20 + CNAV"},
     # Galileo
     {"system": "Galileo", "signal": "E1", "band": "E1", "freq_mhz": 1575.42,
-     "modulation": "CBOC(6,1,1/11)", "min_fs_msps": 14.32, "status": "planned",
-     "note": "I/NAV"},
+     "modulation": "CBOC(6,1,1/11)", "min_fs_msps": 2.5, "status": "implemented",
+     "note": "I/NAV；2.5 Msps 时退化为 BOC(1,1)，≥12.5 Msps 为完整 CBOC"},
+    {"system": "GPS+Galileo", "signal": "L1 C/A + E1", "band": "L1/E1", "freq_mhz": 1575.42,
+     "modulation": "BPSK(1) + CBOC(6,1,1/11)", "min_fs_msps": 2.5, "status": "implemented",
+     "note": "GPS 与 Galileo 同频叠加，手机可同时使用两星座"},
     {"system": "Galileo", "signal": "E5a", "band": "E5a", "freq_mhz": 1176.45,
      "modulation": "BPSK(10)", "min_fs_msps": 20.46, "status": "planned",
      "note": "F/NAV"},

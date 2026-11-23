@@ -47,6 +47,8 @@ pub enum NavSource {
 pub enum Subcarrier {
     /// Plain BPSK (GPS L1 C/A).
     None,
+    /// Galileo E1 at narrow sample rates: BOC(1,1) only.
+    Boc11,
     /// Galileo E1-B: alpha*sc(1.023 MHz) + beta*sc(6.138 MHz).
     CbocB,
     /// Galileo E1-C: alpha*sc(1.023 MHz) - beta*sc(6.138 MHz).
@@ -291,6 +293,13 @@ pub fn build_galileo_channels(
             dt_lsf: leap_seconds.clamp(0, 127) as i8,
         };
         let inav = InavMessage::new(gal.clone(), utc, nav.gal_iono, week);
+        // The BOC(6,1) lobe extends to 6.138 MHz.  At narrow sample rates it
+        // would alias into the band, so fall back to BOC(1,1) only.
+        let (sub_b, sub_c) = if sample_rate >= 12_300_000.0 {
+            (Subcarrier::CbocB, Subcarrier::CbocC)
+        } else {
+            (Subcarrier::Boc11, Subcarrier::Boc11)
+        };
 
         let mut data = Channel {
             setup: setup.clone(),
@@ -301,7 +310,7 @@ pub fn build_galileo_channels(
             code: b_code.to_vec(),
             code_len: E1_CHIPS,
             chip_rate: E1_CHIP_RATE,
-            subcarrier: Subcarrier::CbocB,
+            subcarrier: sub_b,
             amplitude,
             steps: Vec::with_capacity(n_ms),
         };
@@ -317,7 +326,7 @@ pub fn build_galileo_channels(
             code: c_code.to_vec(),
             code_len: E1_CHIPS,
             chip_rate: E1_CHIP_RATE,
-            subcarrier: Subcarrier::CbocC,
+            subcarrier: sub_c,
             amplitude,
             steps: Vec::with_capacity(n_ms),
         };

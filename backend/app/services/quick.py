@@ -247,6 +247,8 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "cn0": cn0,
         "elev_mask": float(doc["elev_mask"]),
         "max_sat": int(doc["max_sat"]),
+        "gal_max_sat": int(doc.get("gal_max_sat", 8)),
+        "galileo": "Galileo" in (req.get("signal") or doc["signal"]),
         "atten_db": atten,
         "quick": True,
         "mode": req["mode"],
@@ -470,6 +472,8 @@ def _generate_live_chunk(
         "--tx-backoff-db",
         str(params.get("atten_db", 0.0)),
     ]
+    if params.get("galileo"):
+        cmd += ["--galileo", "--gal-max-sat", str(int(params.get("gal_max_sat", 8)))]
     if plan.get("trajectory"):
         cmd += ["--trajectory", str(plan["trajectory"])]
     with (stream_dir / "generate.log").open("a", encoding="utf-8") as log:

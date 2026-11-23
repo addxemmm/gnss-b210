@@ -37,6 +37,7 @@ class DefaultsPatch(BaseModel):
     cn0: float | None = Field(default=None, ge=20, le=60)
     elev_mask: float | None = Field(default=None, ge=0, le=90)
     max_sat: int | None = Field(default=None, ge=1, le=32)
+    gal_max_sat: int | None = Field(default=None, ge=0, le=32)
     gain: float | None = Field(default=None, ge=0, le=89.75)
     atten_db: float | None = Field(default=None, ge=0, le=90)
     start_mode: Literal["now", "ephemeris", "custom"] | None = None
@@ -50,10 +51,16 @@ def status() -> dict:
     return quick.status()
 
 
+SUPPORTED_SIGNALS = {"GPS L1 C/A", "GPS L1 C/A + Galileo E1"}
+
+
 @router.post("/start")
 def start(req: QuickStart) -> dict:
-    if req.signal != "GPS L1 C/A":
-        raise HTTPException(status_code=400, detail=f"信号 {req.signal} 尚未实现，当前仅支持 GPS L1 C/A")
+    if req.signal not in SUPPORTED_SIGNALS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"信号 {req.signal} 尚未实现，当前支持 GPS L1 C/A 与 GPS+Galileo E1",
+        )
     if req.tx and not settings.allow_tx:
         raise HTTPException(status_code=403, detail="GNSS_ALLOW_TX=0，真实发射被禁用")
     try:
