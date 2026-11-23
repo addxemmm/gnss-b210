@@ -1,3 +1,25 @@
+export type GnssSignal = {
+  system: string
+  signal: string
+  band: string
+  freq_mhz: number
+  modulation: string
+  min_fs_msps: number
+  status: 'implemented' | 'planned'
+  note: string
+}
+
+export type GnssCapabilities = {
+  systems: string[]
+  implemented: string[]
+  signals: GnssSignal[]
+  note: string
+}
+
+export async function getGnssCapabilities(): Promise<GnssCapabilities> {
+  return json(await fetch('/api/v1/gnss/capabilities'))
+}
+
 export type Health = {
   ok: boolean
   warnings?: string[]

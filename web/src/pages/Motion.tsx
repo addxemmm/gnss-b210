@@ -11,11 +11,12 @@ import {
   Select,
   Space,
   Statistic,
+  Table,
   Tag,
   Typography,
   message,
 } from 'antd'
-import { PlayCircleOutlined, SaveOutlined } from '@ant-design/icons'
+import { DeleteOutlined, PlusOutlined, PlayCircleOutlined, SaveOutlined } from '@ant-design/icons'
 import SpeedChart from '../components/SpeedChart'
 import {
   getMotionPresets,
@@ -30,11 +31,98 @@ import {
 
 const { Text } = Typography
 
+type PhaseType = 'idle' | 'launch' | 'accel' | 'cruise' | 'decel' | 'brake' | 'stop' | 'turn'
+
+type PhaseDraft = {
+  type: PhaseType
+  duration_s?: number
+  target_speed_mps?: number
+  accel_mps2?: number
+  decel_mps2?: number
+  stop_s?: number
+}
+
+const PHASE_OPTIONS: { value: PhaseType; label: string }[] = [
+  { value: 'idle', label: '怠速/等待' },
+  { value: 'launch', label: '起步反应' },
+  { value: 'accel', label: '加速' },
+  { value: 'cruise', label: '巡航' },
+  { value: 'decel', label: '减速' },
+  { value: 'brake', label: '刹车' },
+  { value: 'stop', label: '停止' },
+  { value: 'turn', label: '转弯' },
+]
+
+const PHASE_TEMPLATES: Record<string, { label: string; phases: PhaseDraft[] }> = {
+  auto: { label: '自动（梯形曲线）', phases: [] },
+  city_stop_go: {
+    label: '城市走走停停',
+    phases: [
+      { type: 'accel', target_speed_mps: 12, accel_mps2: 1.2 },
+      { type: 'cruise', target_speed_mps: 12 },
+      { type: 'decel', target_speed_mps: 0, decel_mps2: 2.0 },
+      { type: 'stop', stop_s: 3 },
+      { type: 'accel', target_speed_mps: 12, accel_mps2: 1.2 },
+      { type: 'cruise', target_speed_mps: 12 },
+      { type: 'decel', target_speed_mps: 0, decel_mps2: 2.0 },
+      { type: 'stop', stop_s: 2 },
+    ],
+  },
+  highway: {
+    label: '高速巡航',
+    phases: [
+      { type: 'accel', target_speed_mps: 28, accel_mps2: 1.0 },
+      { type: 'cruise', target_speed_mps: 28 },
+      { type: 'decel', target_speed_mps: 0, decel_mps2: 1.8 },
+    ],
+  },
+  walk: {
+    label: '步行（起步/停）',
+    phases: [
+      { type: 'idle', duration_s: 0.8 },
+      { type: 'accel', target_speed_mps: 1.4, accel_mps2: 0.8 },
+      { type: 'cruise', target_speed_mps: 1.4 },
+      { type: 'decel', target_speed_mps: 0, decel_mps2: 1.0 },
+      { type: 'stop', stop_s: 2 },
+    ],
+  },
+  bike: {
+    label: '骑行',
+    phases: [
+      { type: 'accel', target_speed_mps: 5, accel_mps2: 1.0 },
+      { type: 'cruise', target_speed_mps: 5 },
+      { type: 'decel', target_speed_mps: 0, decel_mps2: 1.2 },
+    ],
+  },
+  motorcycle: {
+    label: '摩托车',
+    phases: [
+      { type: 'idle', duration_s: 1.0 },
+      { type: 'accel', target_speed_mps: 20, accel_mps2: 2.5 },
+      { type: 'cruise', target_speed_mps: 20 },
+      { type: 'decel', target_speed_mps: 0, decel_mps2: 4.0 },
+    ],
+  },
+  stop_turn: {
+    label: '停车 + 转弯',
+    phases: [
+      { type: 'accel', target_speed_mps: 8, accel_mps2: 1.2 },
+      { type: 'cruise', target_speed_mps: 8 },
+      { type: 'decel', target_speed_mps: 0, decel_mps2: 2.0 },
+      { type: 'stop', stop_s: 2 },
+      { type: 'turn', target_speed_mps: 6 },
+      { type: 'decel', target_speed_mps: 0, decel_mps2: 1.5 },
+    ],
+  },
+}
+
 export default function Motion() {
   const [routes, setRoutes] = useState<RouteItem[]>([])
   const [presets, setPresets] = useState<MotionPreset[]>([])
   const [routeId, setRouteId] = useState<string>()
-  const [presetId, setPresetId] = useState<string>()
+  const [presetId, setPresetId] = useState<string>('car_city')
+  const [templateId, setTemplateId] = useState<string>('auto')
+  const [phases, setPhases] = useState<PhaseDraft[]>([])
   const [targetSpeed, setTargetSpeed] = useState(12)
   const [accel, setAccel] = useState(1.2)
   const [decel, setDecel] = useState(2.0)
@@ -45,8 +133,10 @@ export default function Motion() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const loadRoutes = () => getRoutes().then(setRoutes).catch(() => setRoutes([]))
+
   useEffect(() => {
-    getRoutes().then(setRoutes).catch(() => setRoutes([]))
+    loadRoutes()
     getMotionPresets()
       .then((p) => {
         setPresets(p)
@@ -66,9 +156,58 @@ export default function Motion() {
 
   const route = useMemo(() => routes.find((r) => r.id === routeId), [routes, routeId])
 
+  const applyTemplate = (id: string) => {
+    setTemplateId(id)
+    setPhases((PHASE_TEMPLATES[id]?.phases ?? []).map((p) => ({ ...p })))
+    setPreview(null)
+  }
+
+  const updatePhase = (idx: number, patch: Partial<PhaseDraft>) => {
+    setPhases((prev) => prev.map((p, i) => (i === idx ? { ...p, ...patch } : p)))
+  }
+
+  const addPhase = () => {
+    setPhases((prev) => [...prev, { type: 'accel', target_speed_mps: targetSpeed, accel_mps2: accel }])
+  }
+
+  const createSampleRoute = async () => {
+    try {
+      const r = await fetch('/api/v1/routes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: '示例路线 1km',
+          mode: 'driving',
+          provider: 'manual',
+          geometry: {
+            type: 'LineString',
+            coordinates: [
+              [121.4737, 31.2304],
+              [121.4842055, 31.2304],
+            ],
+          },
+          distance_m: 1000.9,
+          duration_s: 91.4,
+          steps: [],
+          waypoints: [
+            { lat: 31.2304, lon: 121.4737 },
+            { lat: 31.2304, lon: 121.4842055 },
+          ],
+        }),
+      })
+      if (!r.ok) throw new Error(await r.text())
+      const doc = await r.json()
+      await loadRoutes()
+      setRouteId(doc.id)
+      message.success('已创建示例路线')
+    } catch (e) {
+      message.error(String(e))
+    }
+  }
+
   const runPreview = async () => {
     if (!route) {
-      message.warning('先选择一条已保存路线')
+      message.warning('先选择一条已保存路线（或点“示例路线”）')
       return
     }
     setLoading(true)
@@ -80,12 +219,13 @@ export default function Motion() {
         altitude_m: 10,
         rate_hz: 10,
         profile: {
-          name: `preview-${presetId ?? 'custom'}`,
-          preset: presetId ?? 'car_city',
+          name: `preview-${presetId}`,
+          preset: presetId,
           target_speed_mps: targetSpeed,
           accel_mps2: accel,
           decel_mps2: decel,
           stop_at_end_s: stopAtEnd,
+          phases,
         },
       }
       setLastRequest(req)
@@ -114,12 +254,13 @@ export default function Motion() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: `profile-${presetId ?? 'custom'}`,
-          preset: presetId ?? 'car_city',
+          name: `profile-${presetId}-${templateId}`,
+          preset: presetId,
           target_speed_mps: targetSpeed,
           accel_mps2: accel,
           decel_mps2: decel,
           stop_at_end_s: stopAtEnd,
+          phases,
         }),
       })
       if (!r.ok) throw new Error(await r.text())
@@ -136,25 +277,41 @@ export default function Motion() {
       <Card title="运动配置">
         <Form layout="vertical">
           <Row gutter={16}>
-            <Col xs={24} md={12} xl={6}>
+            <Col xs={24} md={12} xl={5}>
               <Form.Item label="路线">
-                <Select
-                  placeholder="选择已保存路线"
-                  value={routeId}
-                  onChange={setRouteId}
-                  options={routes.map((r) => ({
-                    value: r.id,
-                    label: `${r.name ?? r.id} (${(r.distance_m / 1000).toFixed(2)} km)`,
-                  }))}
-                />
+                <Space.Compact style={{ width: '100%' }}>
+                  <Select
+                    style={{ width: '100%' }}
+                    placeholder="选择已保存路线"
+                    value={routeId}
+                    onChange={setRouteId}
+                    options={routes.map((r) => ({
+                      value: r.id,
+                      label: `${r.name ?? r.id} (${(r.distance_m / 1000).toFixed(2)} km)`,
+                    }))}
+                  />
+                  <Button onClick={createSampleRoute}>示例</Button>
+                </Space.Compact>
               </Form.Item>
             </Col>
-            <Col xs={24} md={12} xl={6}>
+            <Col xs={24} md={12} xl={4}>
               <Form.Item label="预设">
                 <Select
                   value={presetId}
                   onChange={setPresetId}
                   options={presets.map((p) => ({ value: p.id, label: p.name }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12} xl={4}>
+              <Form.Item label="阶段模板">
+                <Select
+                  value={templateId}
+                  onChange={applyTemplate}
+                  options={Object.entries(PHASE_TEMPLATES).map(([id, v]) => ({
+                    value: id,
+                    label: v.label,
+                  }))}
                 />
               </Form.Item>
             </Col>
@@ -173,7 +330,7 @@ export default function Motion() {
                 <InputNumber min={0.1} max={5} step={0.1} value={decel} onChange={(v) => setDecel(v ?? 0)} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col xs={12} md={6} xl={3}>
+            <Col xs={12} md={6} xl={2}>
               <Form.Item label="终点停止 s">
                 <InputNumber min={0} max={120} step={1} value={stopAtEnd} onChange={(v) => setStopAtEnd(v ?? 0)} style={{ width: '100%' }} />
               </Form.Item>
@@ -190,8 +347,103 @@ export default function Motion() {
               保存剖面
             </Button>
           </Space>
+          {savedPath && (
+            <div style={{ marginTop: 8 }}>
+              <Text type="secondary">轨迹文件：{savedPath}</Text>
+            </div>
+          )}
         </Form>
       </Card>
+
+      {templateId !== 'auto' && (
+        <Card
+          title="分阶段参数"
+          extra={
+            <Button icon={<PlusOutlined />} onClick={addPhase}>
+              添加阶段
+            </Button>
+          }
+        >
+          <Table
+            rowKey={(_, i) => String(i)}
+            size="small"
+            pagination={false}
+            dataSource={phases}
+            columns={[
+              {
+                title: '阶段',
+                dataIndex: 'type',
+                width: 120,
+                render: (v: PhaseType, _r, i) => (
+                  <Select
+                    value={v}
+                    style={{ width: 100 }}
+                    options={PHASE_OPTIONS}
+                    onChange={(nv) => updatePhase(i, { type: nv })}
+                  />
+                ),
+              },
+              {
+                title: '时长 s',
+                dataIndex: 'duration_s',
+                width: 100,
+                render: (v: number | undefined, _r, i) => (
+                  <InputNumber min={0} step={0.5} value={v} placeholder="自动"
+                    onChange={(nv) => updatePhase(i, { duration_s: nv ?? undefined })} style={{ width: '100%' }} />
+                ),
+              },
+              {
+                title: '目标速度 m/s',
+                dataIndex: 'target_speed_mps',
+                width: 120,
+                render: (v: number | undefined, _r, i) => (
+                  <InputNumber min={0} step={0.5} value={v}
+                    onChange={(nv) => updatePhase(i, { target_speed_mps: nv ?? undefined })} style={{ width: '100%' }} />
+                ),
+              },
+              {
+                title: '加速度',
+                dataIndex: 'accel_mps2',
+                width: 90,
+                render: (v: number | undefined, _r, i) => (
+                  <InputNumber min={0.1} step={0.1} value={v}
+                    onChange={(nv) => updatePhase(i, { accel_mps2: nv ?? undefined })} style={{ width: '100%' }} />
+                ),
+              },
+              {
+                title: '减速度',
+                dataIndex: 'decel_mps2',
+                width: 90,
+                render: (v: number | undefined, _r, i) => (
+                  <InputNumber min={0.1} step={0.1} value={v}
+                    onChange={(nv) => updatePhase(i, { decel_mps2: nv ?? undefined })} style={{ width: '100%' }} />
+                ),
+              },
+              {
+                title: '停止 s',
+                dataIndex: 'stop_s',
+                width: 90,
+                render: (v: number | undefined, _r, i) => (
+                  <InputNumber min={0} step={0.5} value={v}
+                    onChange={(nv) => updatePhase(i, { stop_s: nv ?? undefined })} style={{ width: '100%' }} />
+                ),
+              },
+              {
+                title: '',
+                width: 50,
+                render: (_v, _r, i) => (
+                  <Button
+                    type="text"
+                    danger
+                    icon={<DeleteOutlined />}
+                    onClick={() => setPhases((prev) => prev.filter((_, j) => j !== i))}
+                  />
+                ),
+              },
+            ]}
+          />
+        </Card>
+      )}
 
       <Card title="速度曲线">
         {preview ? (

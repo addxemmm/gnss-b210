@@ -72,7 +72,7 @@ export const MAP_PROVIDERS: MapProvider[] = [
   },
 ]
 
-export const DEFAULT_PROVIDER = MAP_PROVIDERS[0]
+export const DEFAULT_PROVIDER = MAP_PROVIDERS.find((p) => p.id === 'amap-vector') ?? MAP_PROVIDERS[0]
 
 export function providerById(id: MapProviderId): MapProvider {
   return MAP_PROVIDERS.find((p) => p.id === id) ?? DEFAULT_PROVIDER

@@ -10,6 +10,8 @@ import {
   Row,
   Select,
   Space,
+  Table,
+  Tag,
   Typography,
   message,
 } from 'antd'
@@ -17,9 +19,11 @@ import { PlayCircleOutlined } from '@ant-design/icons'
 import {
   createJob,
   getEphemeris,
+  getGnssCapabilities,
   getTrajectories,
   startJob,
   type EphemerisMeta,
+  type GnssCapabilities,
   type TrajectoryMeta,
 } from '../lib/api'
 
@@ -28,12 +32,14 @@ const { Text } = Typography
 export default function Gnss() {
   const [eph, setEph] = useState<EphemerisMeta[]>([])
   const [trajectories, setTrajectories] = useState<TrajectoryMeta[]>([])
+  const [caps, setCaps] = useState<GnssCapabilities | null>(null)
   const [form] = Form.useForm()
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     getEphemeris().then(setEph).catch(() => setEph([]))
     getTrajectories().then(setTrajectories).catch(() => setTrajectories([]))
+    getGnssCapabilities().then(setCaps).catch(() => setCaps(null))
   }, [])
 
   const submit = async () => {
@@ -88,12 +94,23 @@ export default function Gnss() {
           }}
         >
           <Row gutter={16}>
-            <Col xs={24} md={12} xl={6}>
+            <Col xs={24} md={12} xl={4}>
               <Form.Item name="name" label="任务名" rules={[{ required: true }]}>
                 <Input />
               </Form.Item>
             </Col>
-            <Col xs={24} md={12} xl={10}>
+            <Col xs={24} md={12} xl={5}>
+              <Form.Item name="signal" label="信号" initialValue="GPS L1 C/A">
+                <Select
+                  options={(caps?.signals ?? []).map((s) => ({
+                    value: `${s.system} ${s.signal}`,
+                    label: `${s.system} ${s.signal}${s.status === 'implemented' ? '（已实现）' : '（规划中）'}`,
+                    disabled: s.status !== 'implemented',
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12} xl={9}>
               <Form.Item name="rinex" label="星历（RINEX）" rules={[{ required: true }]}>
                 <Select
                   placeholder={eph.length ? '选择星历' : '先到“星历”页上传'}
@@ -104,7 +121,7 @@ export default function Gnss() {
                 />
               </Form.Item>
             </Col>
-            <Col xs={24} md={12} xl={8}>
+            <Col xs={24} md={12} xl={6}>
               <Form.Item name="start" label="开始时间（UTC）" rules={[{ required: true }]}>
                 <Input placeholder="2022-01-01T00:00:00Z" />
               </Form.Item>
@@ -175,6 +192,54 @@ export default function Gnss() {
             生成后到“任务 / 发射”启动/查看日志；发射默认 dry-run。
           </Text>
         </Form>
+      </Card>
+
+      <Card title="GNSS 系统支持矩阵">
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={caps?.note ?? '正在加载能力矩阵…'}
+        />
+        <Table
+          rowKey={(r) => `${r.system}-${r.signal}`}
+          size="small"
+          pagination={{ pageSize: 12, showSizeChanger: false }}
+          dataSource={caps?.signals ?? []}
+          columns={[
+            { title: '系统', dataIndex: 'system', key: 'system', width: 100 },
+            { title: '信号', dataIndex: 'signal', key: 'signal', width: 110 },
+            { title: '频段', dataIndex: 'band', key: 'band', width: 80 },
+            {
+              title: '频点 MHz',
+              dataIndex: 'freq_mhz',
+              key: 'freq',
+              width: 100,
+              render: (v: number) => v.toFixed(3),
+            },
+            { title: '调制', dataIndex: 'modulation', key: 'modulation' },
+            {
+              title: '最小 Fs',
+              dataIndex: 'min_fs_msps',
+              key: 'fs',
+              width: 90,
+              render: (v: number) => `${v} Msps`,
+            },
+            {
+              title: '状态',
+              dataIndex: 'status',
+              key: 'status',
+              width: 120,
+              render: (s: string) =>
+                s === 'implemented' ? (
+                  <Tag color="success">已实现（Demo）</Tag>
+                ) : (
+                  <Tag color="warning">规划中</Tag>
+                ),
+            },
+            { title: '备注', dataIndex: 'note', key: 'note' },
+          ]}
+        />
       </Card>
     </Space>
   )

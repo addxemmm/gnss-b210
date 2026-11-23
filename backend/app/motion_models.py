@@ -9,9 +9,14 @@ from pydantic import BaseModel, Field, field_validator
 PresetName = Literal[
     "walking",
     "cycling",
+    "ebike",
     "motorcycle",
     "car_city",
     "car_highway",
+    "truck",
+    "train",
+    "drone",
+    "boat",
     "custom",
 ]
 
@@ -142,6 +147,15 @@ PRESETS: dict[str, MotionPreset] = {
         max_lat_accel=3.0,
         max_yaw_rate_dps=45.0,
     ),
+    "ebike": MotionPreset(
+        id="ebike",
+        name="E-bike",
+        target_speed_mps=6.5,
+        accel_mps2=1.0,
+        decel_mps2=1.5,
+        max_lat_accel=2.2,
+        max_yaw_rate_dps=35.0,
+    ),
     "motorcycle": MotionPreset(
         id="motorcycle",
         name="Motorcycle",
@@ -168,6 +182,42 @@ PRESETS: dict[str, MotionPreset] = {
         decel_mps2=1.8,
         max_lat_accel=2.5,
         max_yaw_rate_dps=15.0,
+    ),
+    "truck": MotionPreset(
+        id="truck",
+        name="Truck / bus",
+        target_speed_mps=18.0,
+        accel_mps2=0.7,
+        decel_mps2=1.3,
+        max_lat_accel=1.8,
+        max_yaw_rate_dps=12.0,
+    ),
+    "train": MotionPreset(
+        id="train",
+        name="Train",
+        target_speed_mps=30.0,
+        accel_mps2=0.6,
+        decel_mps2=0.8,
+        max_lat_accel=1.0,
+        max_yaw_rate_dps=4.0,
+    ),
+    "drone": MotionPreset(
+        id="drone",
+        name="Drone",
+        target_speed_mps=12.0,
+        accel_mps2=2.0,
+        decel_mps2=2.0,
+        max_lat_accel=5.0,
+        max_yaw_rate_dps=60.0,
+    ),
+    "boat": MotionPreset(
+        id="boat",
+        name="Boat",
+        target_speed_mps=6.0,
+        accel_mps2=0.4,
+        decel_mps2=0.5,
+        max_lat_accel=1.5,
+        max_yaw_rate_dps=10.0,
     ),
 }
 
