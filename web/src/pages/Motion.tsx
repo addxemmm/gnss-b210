@@ -134,7 +134,13 @@ export default function Motion() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const loadRoutes = () => getRoutes().then(setRoutes).catch(() => setRoutes([]))
+  const loadRoutes = () =>
+    getRoutes()
+      .then((rs) => {
+        setRoutes(rs)
+        setRouteId((cur) => cur ?? rs[0]?.id)
+      })
+      .catch(() => setRoutes([]))
 
   useEffect(() => {
     loadRoutes()
