@@ -305,7 +305,6 @@ export default function Console() {
   }
 
   const startSim = async (overridePoint?: { lat: number; lon: number; alt?: number }) => {
-    const target = overridePoint ?? point
     const payloadMode: SceneMode = overridePoint ? 'static' : mode
     if (payloadMode === 'route') {
       if (waypoints.length < 2) {
@@ -313,6 +312,10 @@ export default function Console() {
         return
       }
     }
+    const target =
+      payloadMode === 'route'
+        ? { lat: waypoints[0].lat, lon: waypoints[0].lon, alt: waypoints[0].alt ?? point.alt }
+        : overridePoint ?? point
     const payload = {
       mode: payloadMode,
       lat: target.lat,
