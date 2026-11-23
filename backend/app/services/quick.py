@@ -170,6 +170,11 @@ def _cleanup_quick_jobs(keep: int = 6) -> None:
         for old in live[4:]:
             if str(old) != active:
                 shutil.rmtree(old, ignore_errors=True)
+        shm = Path("/dev/shm")
+        if shm.is_dir():
+            for old in shm.glob("gnss_live_*"):
+                if str(old) != active:
+                    shutil.rmtree(old, ignore_errors=True)
     except Exception:
         return
 
@@ -558,7 +563,15 @@ def _spawn_live_tx(
 
 def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> None:
     """Generate time-continuous chunks and stream them until stopped."""
-    stream_dir = jobs.jobs_dir() / f"live_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    meta_dir = jobs.jobs_dir() / f"live_{stamp}"
+    meta_dir.mkdir(parents=True, exist_ok=True)
+    shm = Path("/dev/shm")
+    try:
+        shm_ok = shm.is_dir() and shutil.disk_usage(shm).free > 6 * 1024**3
+    except OSError:
+        shm_ok = False
+    stream_dir = (shm if shm_ok else jobs.jobs_dir()) / f"gnss_live_{stamp}"
     shutil.rmtree(stream_dir, ignore_errors=True)
     stream_dir.mkdir(parents=True, exist_ok=True)
     session["stream_dir"] = str(stream_dir)
@@ -646,10 +659,23 @@ def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> N
         else:
             _set_state(session, state="failed", message=f"发射器退出码 {rc}")
 
-        # Keep the small truth/log files, drop any chunks the TX did not consume.
+        # Keep the small truth/log files on disk, drop the chunk stream.
         for chunk in stream_dir.glob("chunk_*.iq*"):
             chunk.unlink(missing_ok=True)
-        shutil.rmtree(stream_dir / "build", ignore_errors=True)
+        for name in ("truth.csv", "tx.log", "generate.log", "manifest.json", "rf.sigmf-meta"):
+            src = stream_dir / name
+            if src.exists():
+                shutil.copy2(src, meta_dir / name)
+        shutil.rmtree(stream_dir, ignore_errors=True)
+        session["stream_dir"] = str(meta_dir)
+        _set_state(
+            session,
+            artifacts=[
+                name
+                for name in ("truth.csv", "tx.log", "generate.log", "manifest.json")
+                if (meta_dir / name).exists()
+            ],
+        )
         _cleanup_quick_jobs()
 
 
