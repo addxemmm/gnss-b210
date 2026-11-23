@@ -38,6 +38,7 @@ class DefaultsPatch(BaseModel):
     elev_mask: float | None = Field(default=None, ge=0, le=90)
     max_sat: int | None = Field(default=None, ge=1, le=32)
     gal_max_sat: int | None = Field(default=None, ge=0, le=32)
+    route_hold_s: float | None = Field(default=None, ge=0, le=300)
     gain: float | None = Field(default=None, ge=0, le=89.75)
     atten_db: float | None = Field(default=None, ge=0, le=90)
     start_mode: Literal["now", "ephemeris", "custom"] | None = None

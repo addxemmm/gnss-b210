@@ -25,21 +25,33 @@ def list_trajectories() -> list[dict]:
     return items
 
 
-def save_trajectory(req: TrajectoryRequest) -> dict:
+def save_trajectory(req: TrajectoryRequest, hold_s: float = 0.0) -> dict:
     resp = generate_trajectory(req)
     traj_dir().mkdir(parents=True, exist_ok=True)
     tid = "tr_" + uuid.uuid4().hex[:10]
     path = traj_dir() / f"{tid}.csv"
+    hold_s = max(0.0, float(hold_s))
     with path.open("w", encoding="utf-8") as f:
         f.write("t,lat,lon,alt\n")
-        for p in resp.points:
-            f.write(f"{p.t:.6f},{p.lat:.9f},{p.lon:.9f},{p.alt:.3f}\n")
+        if hold_s > 0 and resp.points:
+            first = resp.points[0]
+            steps = int(round(hold_s / 0.1))
+            for k in range(steps):
+                f.write(f"{k * 0.1:.6f},{first.lat:.9f},{first.lon:.9f},{first.alt:.3f}\n")
+            for p in resp.points[1:]:
+                f.write(
+                    f"{p.t + hold_s:.6f},{p.lat:.9f},{p.lon:.9f},{p.alt:.3f}\n"
+                )
+        else:
+            for p in resp.points:
+                f.write(f"{p.t:.6f},{p.lat:.9f},{p.lon:.9f},{p.alt:.3f}\n")
     meta = {
         "id": tid,
         "path": str(path),
-        "points": len(resp.points),
+        "points": len(resp.points) + (int(round(hold_s / 0.1)) if hold_s > 0 else 0),
         "distance_m": resp.distance_m,
-        "duration_s": resp.duration_s,
+        "duration_s": resp.duration_s + hold_s,
+        "hold_s": hold_s,
         "warnings": resp.warnings,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "profile": req.profile.model_dump(),

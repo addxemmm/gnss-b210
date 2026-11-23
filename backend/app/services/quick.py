@@ -268,7 +268,9 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
             altitude_m=float(req["alt"]),
             rate_hz=10.0,
         )
-        meta_traj = trajectory.save_trajectory(treq)
+        meta_traj = trajectory.save_trajectory(
+            treq, hold_s=float(doc.get("route_hold_s", 20.0))
+        )
         params["trajectory"] = meta_traj["path"]
         params["trajectory_id"] = meta_traj["id"]
         params["preset"] = preset
