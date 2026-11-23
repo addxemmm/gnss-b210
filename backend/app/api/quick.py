@@ -72,6 +72,6 @@ def get_defaults() -> dict:
 
 
 @router.put("/defaults")
-def put_defaults(patch: DefaultsPatch) -> dict:
-    defaults.save({k: v for k, v in patch.model_dump().items() if v is not None})
+def put_defaults(req: DefaultsPatch) -> dict:
+    defaults.save(req.model_dump(exclude_unset=True))
     return defaults.resolved()

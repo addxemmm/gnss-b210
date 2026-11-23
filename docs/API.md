@@ -97,6 +97,61 @@ Base：`/api/v1`；所有响应 `application/json`；错误 `{code,message,detai
 
 `type`：`state`、`progress`、`log`、`device`、`error`、`artifact`。
 
+## 4.1 一键任务台（实际实现）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/quick/status` | 设备/FPGA/TX 门禁 + 当前会话状态 + 已解析默认参数 |
+| POST | `/quick/start` | 一键生成并发射；立即返回会话，后台线程执行 |
+| POST | `/quick/stop` | 停止当前生成/发射进程 |
+| GET | `/quick/log?lines=60` | 发射器日志尾部 |
+| GET | `/quick/defaults` | 默认参数 + 星历 + 解析出的起始时间 |
+| PUT | `/quick/defaults` | 保存默认参数（只需配置一次） |
+
+`POST /quick/start`：
+
+```json
+{
+  "mode": "static",
+  "lat": 31.2304,
+  "lon": 121.4737,
+  "alt": 10,
+  "preset": "car_city",
+  "duration_s": 30,
+  "tx": true,
+  "geometry": {"type": "LineString", "coordinates": [[121.4737,31.2304],[121.4837,31.2304]]}
+}
+```
+
+- `mode=static` 时忽略 `geometry`；`mode=route` 时必需 `geometry` 和 `preset`。
+- `duration_s/cn0/gain` 省略则用默认参数；`start` 省略则用星历有效期中点。
+- `tx=true` 且 `GNSS_ALLOW_TX=0` 返回 `403`；已有任务运行时返回 `409`。
+
+`GET /quick/status` 会话字段：
+
+```json
+{
+  "session": {
+    "id": "s_050412",
+    "state": "transmitting",
+    "mode": "static",
+    "progress": 1.0,
+    "job_id": "j_42a6385a29",
+    "job_state": "finished",
+    "tx_running": true,
+    "tx_started_at": "2026-11-23T05:04:58Z",
+    "tx_duration_s": 30,
+    "artifacts": ["manifest.json","rf.iq","rf.sigmf-meta","truth.csv"],
+    "message": "正在发射 GPS L1 C/A"
+  },
+  "device": {"found": true, "serial": "2548123", "usb": "5000M", "fpga_ok": true, "gpsdo": false},
+  "tx_allowed": true,
+  "defaults": {"defaults": {}, "ephemeris": {}, "start": "2026-11-22T11:59:50Z", "available_ephemeris": []}
+}
+```
+
+`state`：`queued → generating → starting_tx → transmitting → done`（失败 `failed`，仅生成 `ready`，中止 `stopped`）。
+
 ## 5. 设置/校准
 
 | 方法 | 路径 | 说明 |
@@ -107,7 +162,7 @@ Base：`/api/v1`；所有响应 `application/json`；错误 `{code,message,detai
 
 ## 6. 安全
 
-- 所有写操作要求 token；
-- `POST /jobs/{id}/start` 必须带 `tx_mode`（`dry_run|conducted`）和 `safety_ack=true`；
-- `tx_mode=antenna` 在 v1 直接拒绝；
+- 所有写操作要求 token（当前局域网部署未启用 token）。
+- 真实发射：`GNSS_ALLOW_TX=1` + `POST /jobs/{id}/tx` 的 `{"mode":"tx","confirm":true}`；`/quick/start` 的 `{"tx":true}` 同样受 `GNSS_ALLOW_TX` 门禁。
+- `antenna` 空口发射在 v1 不支持；只允许传导/屏蔽。
 - 请求体/响应日志脱敏（token、密码、key）。

@@ -29,12 +29,15 @@
 - 页面 `http://192.168.100.247:8080`（局域网直连）可打开 Dashboard。
 - `gnssctl status/restart` 免密可用。
 - 地图页可用：Leaflet + OSM/Esri/Carto/高德栅格（GCJ-02）切换；点击加点；OSRM 路线规划（实测 1.99 km / 206 s / 7 步）。
-- **未发射任何 RF**；`uhd_usrp_probe` 只加载 FPGA 并读取传感器。
+- 一键任务台：设备/信号状态条 + 全屏地图 + 运动类型 + 一键生成并发射；地图右键可直接启动静态模拟。
+- 快速 API：`POST /api/v1/quick/start` 后台完成“轨迹 → IQ → 发射”，`GET /api/v1/quick/status` 返回进度/发射状态；默认参数落盘复用。
+- 真实 B210 发射已完成多次：5 s / 30 s / 60 s / 90 s，underflows=0；最近一次 30 s 经一键任务台全链路发射，`send_timeouts=2`、`async_errors=0`。
 
 ## 当前界面
 
+- **任务台（默认首页）**：顶部设备/FPGA/USB/TX/GPSDO 状态与任务状态；左侧全屏地图（静态点/路径切换、底图切换、右键菜单）；右侧信号摘要、默认参数、运动类型 10 选 1、发射时长、一键「开始模拟」、生成/发射进度、停止按钮；默认参数只需配置一次（星历、时长、C/N0、增益、星数、仰角、起始时间、生成后发射）。
 - Dashboard：设备/FPGA/UHD/USB/磁盘/GPSDO/安全状态。
-- 场景/地图：Leaflet、国内/国外免 key 底图切换、航点、OSRM 路线、保存路线。
+- 场景/地图（高级）：Leaflet、国内/国外免 key 底图切换、航点、OSRM 路线、保存路线。
 - 运动剖面：10 个预设（步行/骑行/电助力/摩托/城市/高速/卡车公交/火车/无人机/船）、阶段模板（城市走走停停/高速/步行/骑行/摩托/停车转弯）、分阶段参数表、10 Hz 轨迹预览、速度曲线、保存轨迹 CSV。
 - GNSS 配置：支持矩阵（GPS/Galileo/BeiDou/GLONASS/SBAS/QZSS/NavIC，已实现仅 GPS L1 C/A）、星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建任务。
 - 地图：默认高德（GCJ-02），国外可切 OSM/Esri/Carto；Leaflet subdomains 白屏已修复。
@@ -48,6 +51,7 @@
 - 自研 C++/UHD 发射器：IQ16 流式、定时首包、underrun 统计、dry-run、serial/`GNSS_ALLOW_TX` 门禁。
 - 运动引擎（Python）：WGS84/ECEF/ENU、折线弧长、梯形/三角形速度、显式阶段、10 Hz 采样、校验、7 个测试通过。
 - 星历/任务/轨迹 API：上传、列表、任务状态机、轨迹 CSV、TX dry-run。
+- 一键编排（`services/quick.py`）：路径模式自动生成轨迹并落盘，任务完成后自动启动 `gnss-tx`，状态/进度/日志/停止全部有接口；持久化默认参数（`data/config/defaults.json`）。
 - 自研 L1 验证器 `python/verify_l1.py`。
 
 ## 实测结果
@@ -58,17 +62,19 @@
 - Web 任务：静态 5 s、路线 5 s 均 finished；产物 `rf.iq`/`truth.csv`/SigMF/manifest。
 - 路线任务 truth：ECEF/经度/速度随时间变化（0→6 m/s）。
 - TX dry-run：真实 IQ 5 s/5 Msps/MCR 40 MHz，未打开设备、未发射。
-- 真实 TX：5 s / 5 Msps / 1575.42 MHz / gain 0，underflows=0，已实际发射；手机 GNSS 观测待反馈。
-- 静态点模式：地图点选 → GNSS 配置预填 → 生成静态任务。
+- 真实 TX：5 s / 30 s / 60 s / 90 s / 1575.42 MHz / gain 0，underflows=0，已实际发射；手机 GNSS 观测待反馈。
+- 一键任务台实测：静态 10 s、路径 20 s（0.95 km，car_city）均生成成功；30 s 静态任务经任务台完成生成 + 真实发射，退出码 0。
+- 默认参数：星历自动取 `brdc3260.26n` 的有效期中点 `2026-11-22T11:59:50Z`；右键菜单可一键启动静态模拟。
 
 ## 下一步
 
-1. 真实 B210 发射（需接 ≥40 dB 衰减/假负载/屏蔽箱并人工确认）。
-2. 多星座/L5 扩展。
+1. 手机侧完整验证：打开 GPS Test Plus，记录可见卫星、CN0、首次定位时间；必要时提高 gain / 延长发射。
+2. 多星座/L5 扩展（GPS L1C、Galileo E1、BeiDou B1C、L5/E5a）。
 3. 电离层/对流层、多径、动态选星、校准。
+4. 任务台继续打磨：地图搜索/逆地理、常用位置收藏、发射历史回放。
 
 ## 需要确认
 
 - 地图 provider：高德栅格（境内，GCJ-02）/ OSM/Esri/Carto（境外，WGS84）；当前免 key，后续可加高德/百度/Google key。
 - 路径规划：OSRM 公共已接入；后续可自托管 OSRM/Valhalla 或接高德 key。
-- 下一步优先：运动剖面（Stage B）还是任务流水线（Stage C）。
+- 下一步优先：多星座扩展（GPS L1C / Galileo E1 / BDS B1C / L5）。

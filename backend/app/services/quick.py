@@ -71,8 +71,27 @@ def _public(session: dict[str, Any]) -> dict[str, Any]:
 
 def status() -> dict:
     with _lock:
-        session = _public(_session) if _session else None
-    h = _cached_health()
+        session_obj = _session
+        session = _public(session_obj) if session_obj else None
+    active = session_obj is not None and session_obj.get("state") in {
+        "queued",
+        "generating",
+        "starting_tx",
+        "transmitting",
+    }
+    if active:
+        # uhd_find_devices cannot see a device that the TX process has claimed,
+        # so reuse the last good probe instead of reporting "not found".
+        h = _health_cache[1] if _health_cache else {}
+        if session_obj and session_obj.get("state") in {"starting_tx", "transmitting"}:
+            device_now = {
+                **h.get("device", {}),
+                "found": True,
+                "serial_expected": settings.device_serial,
+            }
+            h = {**h, "device": device_now}
+    else:
+        h = _cached_health()
     device = h.get("device", {})
     return {
         "session": session,

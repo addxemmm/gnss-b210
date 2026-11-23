@@ -37,8 +37,9 @@
 - **只允许传导/屏蔽**：TX → 衰减器（≥40 dB）→ 被测设备/屏蔽箱；
 - 默认 `tx_mode=conducted`；
 - `tx_mode=antenna` 在 v1 **直接拒绝**；
-- 默认 `--dry-run`；页面默认「发射 dry-run」；真实发射需二次确认（Popconfirm），后端要求 `GNSS_ALLOW_TX=1`；
-- 当前 systemd 已设置 `GNSS_ALLOW_TX=1`，但 Web 仍默认 dry-run，只有点「真实发射」并确认才会发；
+- 默认 `--dry-run`；任务台的「生成后立即发射」开关默认开启，可随时关闭；高级任务页默认「发射 dry-run」，真实发射需 Popconfirm 二次确认；
+- 后端要求 `GNSS_ALLOW_TX=1` 且 `confirm=true`（`/quick/start` 的 `tx=true` 同样受门禁）；
+- 当前 systemd 已设置 `GNSS_ALLOW_TX=1`，因此任务台点「开始模拟」会真实发射；不需要发射时关闭右侧开关或停服务；
 
 ### 功率
 
@@ -54,17 +55,14 @@
 - 使用 DC Block 保护接收机；
 - 不要空口辐射 GNSS 频段（违法且可能干扰航空/授时）。
 
-## 4. 软件门禁
+## 4. 软件门禁（当前实现）
 
-`services/safety.py` 必须实现：
-
-1. FPGA MD5 校验；
-2. 设备序列号校验；
-3. `tx_mode` 校验（只允许 `dry_run`/`conducted`）；
-4. `safety_ack` 必须为 true；
-5. 增益/时长上限（如 gain ≤ 10 dB、duration ≤ 30 s，可配置）；
-6. 发射进程 watchdog：后端心跳丢失 15 s → 停止；
-7. 审计日志：时间、用户、场景、设备、增益、衰减、时长、结果。
+- `services/health.py`：FPGA MD5 校验、serial `2548123`、USB3、磁盘；
+- `api/quick.py` + `services/quick.py`：`GNSS_ALLOW_TX=0` 时 `tx=true` 直接 403；同一时间只允许一个任务；停止按钮 terminate 发射进程；
+- `api/jobs.py`：`mode=tx` 需 `confirm=true`；
+- `cpp/gnss-tx`：`--tx` 需 `GNSS_ALLOW_TX=1`，校验 serial，默认 dry-run；
+- 发射状态（underflow/async_errors/退出码）写入 `jobs/<id>/tx.log`。
+- 待补：独立 `services/safety.py` 审计日志、增益/时长硬上限、后端心跳 watchdog。
 
 ## 5. 误操作恢复
 

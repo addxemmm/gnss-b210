@@ -49,9 +49,12 @@ def load() -> dict:
 
 def save(patch: dict) -> dict:
     doc = load()
-    for key in EDITABLE:
-        if key in patch and patch[key] is not None:
-            doc[key] = patch[key]
+    for key, value in patch.items():
+        if key not in EDITABLE:
+            continue
+        if value is None and key != "ephemeris_id":
+            continue
+        doc[key] = value
     atomic_write_json(defaults_path(), doc)
     return doc
 
