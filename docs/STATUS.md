@@ -43,17 +43,26 @@
 
 ## 已完成的模块
 
+- 自研 Rust GPS L1 C/A 核心：RINEX 2、广播星历、Sagnac、C/A、LNAV 子帧 1/2/3/4-18、每毫秒相位插值、IQ16、truth、SigMF、manifest；42 个测试通过。
+- 自研 C++/UHD 发射器：IQ16 流式、定时首包、underrun 统计、dry-run、serial/`GNSS_ALLOW_TX` 门禁。
 - 运动引擎（Python）：WGS84/ECEF/ENU、折线弧长、梯形/三角形速度、显式阶段、10 Hz 采样、校验、7 个测试通过。
-- C++/UHD 发射器：IQ16 流式、定时首包、underrun 统计、dry-run、serial/`GNSS_ALLOW_TX` 门禁；编译通过，dry-run 实测不打开设备。
-- 星历/任务/轨迹 API：上传、列表、任务状态机、轨迹 CSV。
-- 自研 L1 验证器 `python/verify_l1.py`：已在参考 IQ 上验证（z≈29）。
+- 星历/任务/轨迹 API：上传、列表、任务状态机、轨迹 CSV、TX dry-run。
+- 自研 L1 验证器 `python/verify_l1.py`。
+
+## 实测结果
+
+- 10 s / 5 Msps：`rf.iq` 200 MB；truth 808 行；8 颗星；AGC 2926.9；clipping 0。
+- 自研 verifier：PRN 24 z=27.5 @750 Hz；PRN 15 z=28.5 @-1750 Hz；PRN 5 z=29.0 @-2500 Hz；与 truth Doppler 一致。
+- LNAV：子帧 1 解出 TOW/WN/health/af0，10 个 word 奇偶通过。
+- Web 任务：静态 5 s、路线 5 s 均 finished；产物 `rf.iq`/`truth.csv`/SigMF/manifest。
+- 路线任务 truth：ECEF/经度/速度随时间变化（0→6 m/s）。
+- TX dry-run：真实 IQ 5 s/5 Msps/MCR 40 MHz，未打开设备、未发射。
 
 ## 下一步
 
-1. 接入自研 Rust `gnss-sim`（子 agent 进行中），跑 `scripts/demo_l1.sh`。
-2. 运动轨迹 CSV → 任务 → IQ/truth → `gnss-tx` dry-run。
-3. 真实 B210 发射（需确认衰减/屏蔽）。
-4. 多星座/L5（后续）。
+1. 真实 B210 发射（需接 ≥40 dB 衰减/假负载/屏蔽箱并人工确认）。
+2. 多星座/L5 扩展。
+3. 电离层/对流层、多径、动态选星、校准。
 
 ## 需要确认
 
