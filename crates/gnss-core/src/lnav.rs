@@ -88,6 +88,9 @@ pub fn build_subframe_prev(
     }
     // Word 10 has only 22 information bits; solve the other two.
     words[9] = encode_zero_parity(w10_info, prev29, prev30);
+    // The parity chain continues from the *transmitted* last word, not word 9.
+    prev29 = ((words[9] >> 1) & 1) as u8;
+    prev30 = (words[9] & 1) as u8;
 
     let mut bits = [0u8; BITS_PER_SUBFRAME];
     for (i, word) in words.iter().enumerate() {
