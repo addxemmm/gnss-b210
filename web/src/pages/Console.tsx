@@ -382,6 +382,18 @@ export default function Console() {
     if (configured) setSignal(configured)
   }, [status?.defaults?.defaults?.signal])
 
+  // If the saved defaults change, drop stale per-task overrides so the
+  // sliders (and the next start request) really use the new defaults.
+  useEffect(() => {
+    setCn0(null)
+    setGain(null)
+    setAtten(null)
+  }, [
+    status?.defaults?.defaults?.cn0,
+    status?.defaults?.defaults?.gain,
+    status?.defaults?.defaults?.atten_db,
+  ])
+
   // Expected motion duration for the queued route + preset.
   useEffect(() => {
     if (!hasRoute) {
@@ -1299,6 +1311,9 @@ export default function Console() {
                       <Progress percent={100} showInfo={false} status="active" strokeColor="#52c41a" />
                       <Text type="secondary" style={{ fontSize: 12 }}>
                         持续发射 {txElapsed.toFixed(1)} s · 已生成 {session?.chunks_generated ?? 0} 段
+                        {session?.cn0 != null ? ` · C/N0 ${session.cn0}` : ''}
+                        {session?.gain != null ? ` · gain ${session.gain} dB` : ''}
+                        {session?.atten_db != null ? ` · 衰减 ${session.atten_db} dB` : ''}
                         {prebufferElapsed > 0 ? ` · 首段预生成 ${prebufferElapsed.toFixed(0)} s` : ''}
                       </Text>
                     </>

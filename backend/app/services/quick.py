@@ -233,6 +233,10 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     gain = float(req.get("gain") if req.get("gain") is not None else doc["gain"])
     atten = float(req.get("atten_db") if req.get("atten_db") is not None else doc["atten_db"])
     cn0 = float(req.get("cn0") or doc["cn0"])
+    session["cn0"] = cn0
+    session["gain"] = gain
+    session["atten_db"] = atten
+    session["ephemeris_id"] = meta.get("id")
 
     params: dict[str, Any] = {
         "name": req.get("name") or f"{req['mode']}-{req['lat']:.4f},{req['lon']:.4f}",

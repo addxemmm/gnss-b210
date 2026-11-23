@@ -281,6 +281,10 @@ export type QuickSession = {
   tx_started_at?: string
   tx_sent_s?: number
   tx_duration_s?: number
+  cn0?: number
+  gain?: number
+  atten_db?: number
+  ephemeris_id?: string
   age_s?: number
   error?: string | null
   job_error?: string | null
