@@ -114,18 +114,22 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         .with_context(|| format!("cannot create output directory {}", cfg.out_dir.display()))?;
 
     progress("selecting satellites", 0.0);
-    let setups = select_channels(
+    let gps_setups = match select_channels(
         &cfg.nav,
         cfg.start,
         &cfg.rx,
         cfg.elevation_mask_deg,
         cfg.max_satellites,
         cfg.cn0_dbhz,
-    )?;
+    ) {
+        Ok(setups) => setups,
+        Err(_) if cfg.galileo => Vec::new(),
+        Err(err) => return Err(err),
+    };
 
     progress("planning per-ms signal phases", 0.02);
     let mut channels = build_channels(
-        setups,
+        gps_setups,
         &cfg.nav,
         cfg.start,
         &cfg.rx,
