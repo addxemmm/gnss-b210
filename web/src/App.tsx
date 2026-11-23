@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import {
   ApiOutlined,
   DashboardOutlined,
@@ -15,18 +15,10 @@ import Gnss from './pages/Gnss'
 import Ephemeris from './pages/Ephemeris'
 import Jobs from './pages/Jobs'
 import Settings from './pages/Settings'
+import { useAppStore, type PageKey } from './store/appStore'
 
 const { Header, Sider, Content } = Layout
 const { Text } = Typography
-
-type PageKey =
-  | 'dashboard'
-  | 'scene'
-  | 'motion'
-  | 'gnss'
-  | 'ephemeris'
-  | 'jobs'
-  | 'settings'
 
 const items = [
   { key: 'dashboard', icon: <DashboardOutlined />, label: '总览' },
@@ -39,7 +31,8 @@ const items = [
 ]
 
 export default function App() {
-  const [page, setPage] = useState<PageKey>('dashboard')
+  const page = useAppStore((s) => s.page)
+  const setPage = useAppStore((s) => s.setPage)
   const title = useMemo(
     () => items.find((i) => i.key === page)?.label ?? 'GNSS-B210',
     [page],

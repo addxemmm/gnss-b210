@@ -16,6 +16,7 @@ import {
   message,
 } from 'antd'
 import { PlayCircleOutlined } from '@ant-design/icons'
+import { useAppStore } from '../store/appStore'
 import {
   createJob,
   getEphemeris,
@@ -35,12 +36,23 @@ export default function Gnss() {
   const [caps, setCaps] = useState<GnssCapabilities | null>(null)
   const [form] = Form.useForm()
   const [loading, setLoading] = useState(false)
+  const staticPoint = useAppStore((s) => s.staticPoint)
 
   useEffect(() => {
     getEphemeris().then(setEph).catch(() => setEph([]))
     getTrajectories().then(setTrajectories).catch(() => setTrajectories([]))
     getGnssCapabilities().then(setCaps).catch(() => setCaps(null))
   }, [])
+
+  useEffect(() => {
+    if (staticPoint) {
+      form.setFieldsValue({
+        lat: staticPoint.lat,
+        lon: staticPoint.lon,
+        alt: staticPoint.alt,
+      })
+    }
+  }, [staticPoint, form])
 
   const submit = async () => {
     const v = await form.validateFields()
@@ -76,6 +88,13 @@ export default function Gnss() {
         showIcon
         message="Demo 范围：GPS L1 C/A、5 Msps、单频；信号由自研 Rust 核心生成，B210 回放由自研 C++ 发射器完成。"
       />
+      {staticPoint && (
+        <Alert
+          type="success"
+          showIcon
+          message={`已从地图静态点填入：${staticPoint.lat.toFixed(6)}, ${staticPoint.lon.toFixed(6)}, ${staticPoint.alt.toFixed(1)} m`}
+        />
+      )}
       <Card title="GNSS 场景参数">
         <Form
           form={form}
