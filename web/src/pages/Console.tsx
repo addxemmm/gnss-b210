@@ -377,6 +377,11 @@ export default function Console() {
     getRoutes().then(setRoutes).catch(() => setRoutes([]))
   }, [])
 
+  useEffect(() => {
+    const configured = status?.defaults?.signal
+    if (configured) setSignal(configured)
+  }, [status?.defaults?.signal])
+
   // Expected motion duration for the queued route + preset.
   useEffect(() => {
     if (!hasRoute) {
@@ -403,7 +408,7 @@ export default function Console() {
 
   const signalOptions = useMemo(() => {
     const signals = caps?.signals ?? []
-    const order = ['GPS', 'Galileo', 'BeiDou', 'GLONASS', 'SBAS', 'QZSS', 'NavIC']
+    const order = ['GPS', 'GPS+Galileo', 'Galileo', 'BeiDou', 'GLONASS', 'SBAS', 'QZSS', 'NavIC']
     return order
       .map((system) => ({
         label: system,
