@@ -364,16 +364,19 @@ pub fn crc24(even: &[u8], odd: &[u8]) -> [u8; 24] {
 }
 
 /// Rate-1/2, constraint-length-7 convolutional encoder (G1=171o, G2=133o).
+///
+/// ICD Figure 13: the input bit enters the register at the left (MSB), the
+/// six delay stages shift right, and the second branch is inverted.
 pub fn conv_encode(input: &[u8]) -> Vec<u8> {
     let mut state: u16 = 0;
     let mut out = Vec::with_capacity(input.len() * 2);
     for &b in input {
-        let reg = (state << 1) | (b as u16 & 1);
+        let reg = (state | ((b as u16 & 1) << 6)) & 0x7F;
         let g1 = (reg & 0o171).count_ones() & 1;
-        let g2 = (reg & 0o133).count_ones() & 1;
+        let g2 = ((reg & 0o133).count_ones() & 1) ^ 1;
         out.push(g1 as u8);
         out.push(g2 as u8);
-        state = reg & 0x3F;
+        state = (reg >> 1) & 0x3F;
     }
     out
 }
