@@ -176,7 +176,7 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                 code_span,
                 phase0,
                 dphase,
-                bit_sign: if bit == 0 { 1.0 } else { -1.0 },
+                bit_sign: if bit == 0 { -1.0 } else { 1.0 },
             });
         }
         prev = Some((g.delay, g.t_tx));
