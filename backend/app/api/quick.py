@@ -51,7 +51,7 @@ def status() -> dict:
     return quick.status()
 
 
-SUPPORTED_SIGNALS = {"GPS L1 C/A", "GPS L1 C/A + Galileo E1"}
+SUPPORTED_SIGNALS = {"GPS L1 C/A", "Galileo E1"}
 
 
 @router.post("/start")
@@ -59,7 +59,7 @@ def start(req: QuickStart) -> dict:
     if req.signal not in SUPPORTED_SIGNALS:
         raise HTTPException(
             status_code=400,
-            detail=f"信号 {req.signal} 尚未实现，当前支持 GPS L1 C/A 与 GPS+Galileo E1",
+            detail=f"信号 {req.signal} 尚未实现，当前支持 GPS L1 C/A 与 Galileo E1（单系统）",
         )
     if req.tx and not settings.allow_tx:
         raise HTTPException(status_code=403, detail="GNSS_ALLOW_TX=0，真实发射被禁用")

@@ -38,6 +38,8 @@ pub struct SimConfig {
     pub max_satellites: usize,
     /// Also transmit Galileo E1-B/E1-C.
     pub galileo: bool,
+    /// Suppress GPS L1 C/A (used for Galileo-only scenarios).
+    pub no_gps: bool,
     pub galileo_max_satellites: usize,
     pub seed: u64,
     pub agc_target_rms: f64,
@@ -114,17 +116,21 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         .with_context(|| format!("cannot create output directory {}", cfg.out_dir.display()))?;
 
     progress("selecting satellites", 0.0);
-    let gps_setups = match select_channels(
-        &cfg.nav,
-        cfg.start,
-        &cfg.rx,
-        cfg.elevation_mask_deg,
-        cfg.max_satellites,
-        cfg.cn0_dbhz,
-    ) {
-        Ok(setups) => setups,
-        Err(_) if cfg.galileo => Vec::new(),
-        Err(err) => return Err(err),
+    let gps_setups = if cfg.no_gps {
+        Vec::new()
+    } else {
+        match select_channels(
+            &cfg.nav,
+            cfg.start,
+            &cfg.rx,
+            cfg.elevation_mask_deg,
+            cfg.max_satellites,
+            cfg.cn0_dbhz,
+        ) {
+            Ok(setups) => setups,
+            Err(_) if cfg.galileo => Vec::new(),
+            Err(err) => return Err(err),
+        }
     };
 
     progress("planning per-ms signal phases", 0.02);
@@ -247,6 +253,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "max_satellites": cfg.max_satellites,
             "galileo": cfg.galileo,
             "galileo_max_satellites": cfg.galileo_max_satellites,
+            "no_gps": cfg.no_gps,
             "noise_seed": cfg.seed,
             "agc_target_rms_lsb": cfg.agc_target_rms,
             "digital_atten_db": cfg.digital_atten_db
@@ -616,6 +623,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             elevation_mask_deg: -90.0,
             max_satellites: 1,
             galileo: false,
+            no_gps: false,
             galileo_max_satellites: 0,
             seed: 1,
             agc_target_rms: 3000.0,

@@ -408,7 +408,7 @@ export default function Console() {
 
   const signalOptions = useMemo(() => {
     const signals = caps?.signals ?? []
-    const order = ['GPS', 'GPS+Galileo', 'Galileo', 'BeiDou', 'GLONASS', 'SBAS', 'QZSS', 'NavIC']
+    const order = ['GPS', 'Galileo', 'BeiDou', 'GLONASS', 'SBAS', 'QZSS', 'NavIC']
     return order
       .map((system) => ({
         label: system,
@@ -1009,7 +1009,7 @@ export default function Console() {
               <span>信号</span>
               <b>
                 {effFs / 1e6} Msps · 1575.42 MHz ·{' '}
-                {signal.includes('Galileo') ? 'BPSK(1) + BOC/CBOC' : 'BPSK(1)'}
+                {signal.startsWith('Galileo') ? 'BOC/CBOC' : 'BPSK(1)'}
               </b>
             </div>
             <div className="kv">

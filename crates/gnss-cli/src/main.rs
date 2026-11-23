@@ -76,6 +76,10 @@ struct Args {
     #[arg(long)]
     galileo: bool,
 
+    /// Suppress GPS L1 C/A (Galileo-only scenario)
+    #[arg(long)]
+    no_gps: bool,
+
     /// Maximum number of Galileo satellites when --galileo is set
     #[arg(long, default_value_t = 8)]
     gal_max_sat: usize,
@@ -172,6 +176,7 @@ fn main() -> Result<()> {
         elevation_mask_deg: args.elev_mask,
         max_satellites: args.max_sat,
         galileo: args.galileo,
+        no_gps: args.no_gps,
         galileo_max_satellites: args.gal_max_sat,
         seed: args.seed,
         agc_target_rms: args.agc_rms,
