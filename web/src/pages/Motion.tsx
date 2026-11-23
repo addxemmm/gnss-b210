@@ -59,13 +59,14 @@ const PHASE_TEMPLATES: Record<string, { label: string; phases: PhaseDraft[] }> =
     label: '城市走走停停',
     phases: [
       { type: 'accel', target_speed_mps: 12, accel_mps2: 1.2 },
-      { type: 'cruise', target_speed_mps: 12 },
+      { type: 'cruise', target_speed_mps: 12, duration_s: 12 },
       { type: 'decel', target_speed_mps: 0, decel_mps2: 2.0 },
       { type: 'stop', stop_s: 3 },
       { type: 'accel', target_speed_mps: 12, accel_mps2: 1.2 },
-      { type: 'cruise', target_speed_mps: 12 },
+      { type: 'cruise', target_speed_mps: 12, duration_s: 12 },
       { type: 'decel', target_speed_mps: 0, decel_mps2: 2.0 },
       { type: 'stop', stop_s: 2 },
+      { type: 'cruise', target_speed_mps: 12 },
     ],
   },
   highway: {
