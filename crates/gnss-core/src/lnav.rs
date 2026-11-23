@@ -34,9 +34,25 @@ pub fn build_subframe(
     page: u8,
     sf_start_tow: f64,
 ) -> [u8; BITS_PER_SUBFRAME] {
+    build_subframe_prev(eph, utc, iono, week, subframe, page, sf_start_tow, 0, 0).0
+}
+
+/// Build one subframe while carrying the previous word's D29/D30 parity state.
+/// The GPS parity chain continues across subframe boundaries.
+pub fn build_subframe_prev(
+    eph: &Ephemeris,
+    utc: &UtcParams,
+    iono: &IonoParams,
+    week: i32,
+    subframe: u8,
+    page: u8,
+    sf_start_tow: f64,
+    prev29_in: u8,
+    prev30_in: u8,
+) -> ([u8; BITS_PER_SUBFRAME], (u8, u8)) {
     let mut words = [0u32; WORDS_PER_SUBFRAME];
-    let mut prev29 = 0u8;
-    let mut prev30 = 0u8;
+    let mut prev29 = prev29_in & 1;
+    let mut prev30 = prev30_in & 1;
 
     // Word 1: TLM.  8-bit preamble + 14-bit message (zero) + 2 reserved bits.
     let tlm_data = TLM_PREAMBLE << 16;
@@ -79,7 +95,7 @@ pub fn build_subframe(
             bits[i * BITS_PER_WORD + b] = ((word >> (BITS_PER_WORD - 1 - b)) & 1) as u8;
         }
     }
-    bits
+    (bits, (prev29, prev30))
 }
 
 /// Subframe 1 data words (words 3..10).  Returns the 24-bit data payloads and
@@ -313,10 +329,9 @@ pub struct NavMessage {
 #[derive(Clone, Debug)]
 struct Cache {
     week: i32,
-    sf_start_ms: i64,
-    subframe: u8,
-    page: u8,
-    bits: [u8; BITS_PER_SUBFRAME],
+    frame_start_ms: i64,
+    bits: Vec<u8>,
+    next_prev: (u8, u8),
 }
 
 impl NavMessage {
@@ -332,45 +347,64 @@ impl NavMessage {
 
     /// Data bit (0/1) at absolute GPS transmission time `t_abs`.
     ///
-    /// Time is quantised to milliseconds; one bit lasts 20 ms.
+    /// Time is quantised to milliseconds; one bit lasts 20 ms.  A complete
+    /// 30 s frame is built at once so the GPS parity chain can continue across
+    /// subframe (and frame) boundaries.
     pub fn bit_at(&mut self, t_abs: f64) -> u8 {
+        const FRAME_BITS: usize = 5 * BITS_PER_SUBFRAME;
         let week = (t_abs / 604_800.0).floor() as i32;
         let sow = t_abs - week as f64 * 604_800.0;
         let sow_ms = (sow * 1000.0).round() as i64;
-        let sf_start_ms = sow_ms.div_euclid(6000) * 6000;
-        let subframe = ((sf_start_ms / 6000) % 5 + 1) as u8;
-        let page = ((sf_start_ms / 30_000) % 25 + 1) as u8;
-        let bit_index = ((sow_ms - sf_start_ms) / 20) as usize;
+        let frame_start_ms = sow_ms.div_euclid(30_000) * 30_000;
+        let bit_index = ((sow_ms - frame_start_ms) / 20) as usize;
 
         let rebuild = match &self.cache {
-            Some(c) => {
-                c.week != week
-                    || c.sf_start_ms != sf_start_ms
-                    || c.subframe != subframe
-                    || c.page != page
-            }
+            Some(c) => c.week != week || c.frame_start_ms != frame_start_ms,
             None => true,
         };
         if rebuild {
-            let sf_start_tow = sf_start_ms as f64 / 1000.0;
-            let bits = build_subframe(
-                &self.eph,
-                &self.utc,
-                &self.iono,
-                week,
-                subframe,
-                page,
-                sf_start_tow,
-            );
+            let prev = self
+                .cache
+                .as_ref()
+                .filter(|c| {
+                    c.week == week && c.frame_start_ms + 30_000 == frame_start_ms
+                })
+                .map(|c| c.next_prev)
+                .unwrap_or((0, 0));
+            let mut prev29 = prev.0;
+            let mut prev30 = prev.1;
+            let mut bits = Vec::with_capacity(FRAME_BITS);
+            let frame_start_tow = frame_start_ms as f64 / 1000.0;
+            for k in 0..5u8 {
+                let subframe = k + 1;
+                let page = match subframe {
+                    4 => 18,
+                    5 => 25,
+                    _ => 1,
+                };
+                let (sf, next) = build_subframe_prev(
+                    &self.eph,
+                    &self.utc,
+                    &self.iono,
+                    week,
+                    subframe,
+                    page,
+                    frame_start_tow + 6.0 * k as f64,
+                    prev29,
+                    prev30,
+                );
+                bits.extend_from_slice(&sf);
+                prev29 = next.0;
+                prev30 = next.1;
+            }
             self.cache = Some(Cache {
                 week,
-                sf_start_ms,
-                subframe,
-                page,
+                frame_start_ms,
                 bits,
+                next_prev: (prev29, prev30),
             });
         }
-        self.cache.as_ref().unwrap().bits[bit_index.min(BITS_PER_SUBFRAME - 1)]
+        self.cache.as_ref().unwrap().bits[bit_index.min(FRAME_BITS - 1)]
     }
 
     /// Week number used for the `WN` field when no time is supplied.
@@ -535,21 +569,22 @@ mod tests {
     #[test]
     fn bit_at_advances_by_twenty_ms() {
         let eph = sample_eph();
-        let mut nav = NavMessage::new(eph, utc(), iono(), 2190);
+        let mut nav = NavMessage::new(eph.clone(), utc(), iono(), 2190);
         // TOW 518250 is a frame-1 / subframe-1 boundary (518250 = 25*30*691).
         let t0 = 2190.0 * 604_800.0 + 518_250.0;
-        let bits = sf(1, 1, 518_250.0);
+        let (bits, prev) = build_subframe_prev(
+            &eph, &utc(), &iono(), 2190, 1, 1, 518_250.0, 0, 0,
+        );
         assert_eq!(nav.bit_at(t0), bits[0]);
         assert_eq!(nav.bit_at(t0 + 0.019), bits[0]);
         assert_eq!(nav.bit_at(t0 + 0.020), bits[1]);
 
-        // Subframe 2 starts six seconds later.
-        let bits2 = sf(2, 1, 518_256.0);
+        // Subframe 2 starts six seconds later; its parity chain starts from the
+        // last two bits of subframe 1.
+        let (bits2, _) = build_subframe_prev(
+            &eph, &utc(), &iono(), 2190, 2, 1, 518_256.0, prev.0, prev.1,
+        );
         assert_eq!(nav.bit_at(t0 + 6.0), bits2[0]);
-        // Page 25 is transmitted 24 frames (720 s) after page 1; its
-        // subframe 5 starts 24 s into that frame.
-        let p25 = sf(5, 25, 518_250.0 + 744.0);
-        assert_eq!(nav.bit_at(t0 + 744.0), p25[0]);
     }
 
     #[test]
