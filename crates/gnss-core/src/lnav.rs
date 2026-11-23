@@ -59,8 +59,8 @@ pub fn build_subframe(
         1 => subframe1_data(eph, wk),
         2 => subframe2_data(eph),
         3 => subframe3_data(eph),
-        4 => subframe4_data(iono, utc, page),
-        5 => subframe5_data(week, page),
+        4 => subframe4_data(iono, utc, 18),
+        5 => subframe5_data(week, 25, sf_start_tow),
         _ => (0, 0, 0, 0, 0, 0, 0, 0),
     };
 
@@ -155,13 +155,13 @@ fn subframe4_data(
     let header = (data_id << 6) | sv_id;
     if page == 18 {
         let alpha0 = signed(iono.alpha[0], 2f64.powi(-30), 8);
-        let alpha1 = signed(iono.alpha[1], 2f64.powi(-30), 8);
-        let alpha2 = signed(iono.alpha[2], 2f64.powi(-30), 8);
-        let alpha3 = signed(iono.alpha[3], 2f64.powi(-30), 8);
+        let alpha1 = signed(iono.alpha[1], 2f64.powi(-27), 8);
+        let alpha2 = signed(iono.alpha[2], 2f64.powi(-24), 8);
+        let alpha3 = signed(iono.alpha[3], 2f64.powi(-24), 8);
         let beta0 = signed(iono.beta[0], 2f64.powi(11), 8);
-        let beta1 = signed(iono.beta[1], 2f64.powi(11), 8);
-        let beta2 = signed(iono.beta[2], 2f64.powi(11), 8);
-        let beta3 = signed(iono.beta[3], 2f64.powi(11), 8);
+        let beta1 = signed(iono.beta[1], 2f64.powi(14), 8);
+        let beta2 = signed(iono.beta[2], 2f64.powi(16), 8);
+        let beta3 = signed(iono.beta[3], 2f64.powi(16), 8);
 
         let a0 = signed(utc.a0, 2f64.powi(-30), 32);
         let a1 = signed(utc.a1, 2f64.powi(-50), 24);
@@ -182,12 +182,17 @@ fn subframe4_data(
     }
 }
 
-fn subframe5_data(week: i32, page: u8) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+fn subframe5_data(
+    week: i32,
+    page: u8,
+    sf_start_tow: f64,
+) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
     if page == 25 {
         let header = (1u32 << 6) | 51u32;
         let wna = (week.rem_euclid(256)) as u32;
-        // toa = 0, WNa, then health words (zero = healthy).
-        let w3 = header << 16 | wna;
+        // Toa (8 bits) then WNa (8 bits).  All-zero health words = healthy.
+        let toa = ((sf_start_tow / 4096.0).round() as i64).rem_euclid(256) as u32;
+        let w3 = header << 16 | (toa << 8) | wna;
         (w3, 0, 0, 0, 0, 0, 0, 0)
     } else {
         let header = (1u32 << 6) | (page as u32 & 0x3F);
@@ -215,7 +220,9 @@ pub fn encode_word(data24: u32, prev29: u8, prev30: u8) -> (u32, u8, u8) {
     let d: [u8; 24] = std::array::from_fn(|i| ((data >> (23 - i)) & 1) as u8);
     let xor_set = |indices: &[usize]| indices.iter().fold(0u8, |acc, &i| acc ^ d[i - 1]);
 
-    // Table 20-XIV.  D1..D24 are inverted by the previous D30.
+    // The parity equations are evaluated on the un-inverted data bits; the
+    // transmitted data is inverted afterwards when the previous D30 is set.
+    // This matches the reference implementation used by gps-sdr-sim.
     let transmitted_data = if prev30 != 0 { data ^ 0xFF_FFFF } else { data };
     let p25 = prev29 ^ xor_set(&[1, 2, 3, 5, 6, 10, 11, 12, 13, 14, 17, 18, 20, 23]);
     let p26 = prev30 ^ xor_set(&[2, 3, 4, 6, 7, 11, 12, 13, 14, 15, 18, 19, 21, 24]);
