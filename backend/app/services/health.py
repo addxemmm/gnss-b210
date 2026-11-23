@@ -68,8 +68,11 @@ def usb_speed() -> str:
 
 
 def uhd_version() -> str:
-    rc, out, _ = _run(["uhd_find_devices"])
-    for line in out.splitlines():
+    rc, out, _ = _run(["dpkg-query", "-W", "-f=${Version}", "uhd-host"])
+    if rc == 0 and out.strip():
+        return out.strip()
+    rc, out, err = _run(["uhd_find_devices"])
+    for line in (out + "\n" + err).splitlines():
         if "UHD_" in line:
             return line.split("UHD_", 1)[1].strip()
     return "unknown"
@@ -88,20 +91,33 @@ def port_in_use(port: int) -> bool:
 def health() -> dict[str, Any]:
     fpga = fpga_status()
     dev = device_status()
+    usb = usb_speed()
+    disk = disk_free_gb()
+    warnings: list[str] = []
+    if not fpga["ok"]:
+        warnings.append("FPGA MD5 mismatch; TX is blocked")
+    if not dev["found"]:
+        warnings.append(f"device serial {settings.device_serial} not found")
+    if usb != "5000M":
+        warnings.append(f"USB speed is {usb}, expected 5000M")
+    if disk <= 20:
+        warnings.append(f"disk free {disk} GB, expected >20 GB")
+    warnings.append("no GPSDO: internal clock is fine for functional tests, not for timing/velocity metrology")
     checks = {
         "fpga": fpga["ok"],
         "device": dev["found"],
-        "usb3": usb_speed() == "5000M",
-        "disk": disk_free_gb() > 20,
+        "usb3": usb == "5000M",
+        "disk": disk > 20,
     }
     return {
         "ok": all(checks.values()),
+        "warnings": warnings,
         "checks": checks,
         "fpga": fpga,
         "device": dev,
         "uhd": uhd_version(),
-        "usb": usb_speed(),
-        "disk_free_gb": disk_free_gb(),
+        "usb": usb,
+        "disk_free_gb": disk,
         "clock": {"gpsdo": False, "source": "internal", "note": "需外部 10 MHz/PPS 做定量测试"},
         "tx_allowed": settings.allow_tx,
         "version": "0.1.0",

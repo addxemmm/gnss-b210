@@ -1,5 +1,6 @@
 export type Health = {
   ok: boolean
+  warnings?: string[]
   checks: Record<string, boolean>
   fpga: {
     path: string
