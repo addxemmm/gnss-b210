@@ -218,6 +218,14 @@ export default function Console() {
     })
   }, [plan, provider.crs])
 
+  const fitPositions = useMemo(
+    () =>
+      displayRoute.length > 1
+        ? displayRoute
+        : displayWaypoints.map((p) => [p.lat, p.lon] as [number, number]),
+    [displayRoute, displayWaypoints],
+  )
+
   const defaults = status?.defaults
   const effDuration = duration ?? defaults?.defaults.duration_s ?? 90
   const effCn0 = cn0 ?? defaults?.defaults.cn0 ?? 45
@@ -445,9 +453,7 @@ export default function Console() {
               }}
             />
             {mode === 'static' && <FlyTo lat={center.lat} lon={center.lon} />}
-            {mode === 'route' && (
-              <FitRoute positions={displayRoute.length > 1 ? displayRoute : displayWaypoints.map((p) => [p.lat, p.lon] as [number, number])} />
-            )}
+            {mode === 'route' && <FitRoute positions={fitPositions} />}
             {mode === 'static' ? (
               <CircleMarker
                 center={[displayStatic.lat, displayStatic.lon] as [number, number]}
