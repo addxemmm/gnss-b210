@@ -39,11 +39,11 @@
 ## 当前界面
 
 - **任务台（默认首页）**：顶部设备/FPGA/USB/TX/GPSDO/磁盘状态与任务状态；左侧全屏地图（静态点/路径切换、底图切换、右键菜单、自动 fit）；右侧 GNSS 方式选择（已实现/规划中）、信号摘要、默认参数、运动类型 10 选 1、持续发射开关、一键「开始持续模拟」、流式生成/发射进度、停止按钮。
-- 默认参数只需配置一次（星历、时长、C/N0、增益、星数、仰角、起始时间、持续发射、生成后发射）。默认发射增益 **20 dB**，数字衰减 **40 dB**（近距手机测试可用）。
+- 默认参数只需配置一次（星历、时长、C/N0、增益、星数、仰角、起始时间、持续发射、生成后发射）。默认发射增益 **20 dB**，数字衰减 **0 dB**（手机贴近测试时再按需增加）。
 - Dashboard：设备/FPGA/UHD/USB/磁盘/GPSDO/安全状态。
 - 场景/地图（高级）：Leaflet、国内/国外免 key 底图切换、航点、OSRM 路线、保存路线。
 - 运动剖面：10 个预设（步行/骑行/电助力/摩托/城市/高速/卡车公交/火车/无人机/船）、阶段模板（城市走走停停/高速/步行/骑行/摩托/停车转弯）、分阶段参数表、10 Hz 轨迹预览、速度曲线、保存轨迹 CSV。
-- GNSS 配置：支持矩阵（GPS/Galileo/BeiDou/GLONASS/SBAS/QZSS/NavIC，已实现仅 GPS L1 C/A）、星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建任务。
+- GNSS 配置：支持矩阵（GPS/Galileo/BeiDou/GLONASS/SBAS/QZSS/NavIC，已实现 GPS L1 C/A、Galileo E1、GPS+Galileo 同频叠加）、星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建任务。
 - 地图：默认高德（GCJ-02），国外可切 OSM/Esri/Carto；Leaflet subdomains 白屏已修复。
 - 星历：上传/列表/删除 RINEX。
 - 任务/发射：生成任务列表、启动/停止、日志、产物下载。
@@ -51,7 +51,8 @@
 
 ## 已完成的模块
 
-- 自研 Rust GPS L1 C/A 核心：RINEX 2、广播星历、Sagnac、C/A、LNAV 子帧 1/2/3/4-18、每毫秒相位插值、IQ16、truth、SigMF、manifest；42 个测试通过。
+- 自研 Rust GPS L1 C/A 核心：RINEX 2、广播星历、Sagnac、C/A、LNAV 子帧 1/2/3/4-18、每毫秒相位插值、IQ16、truth、SigMF、manifest；GPS 42 项测试 + Galileo 新增测试通过。
+- 自研 Galileo E1 核心：RINEX 3 Galileo 解析、Kepler 广播轨道/钟差、E1-B/E1-C 主码、CS251 二级码、BOC(1,1)/CBOC、I/NAV 字 1-6、CRC-24Q、卷积编码与 30×8 交织。
 - 自研 C++/UHD 发射器：IQ16 流式、定时首包、underrun 统计、dry-run、serial/`GNSS_ALLOW_TX` 门禁。
 - 运动引擎（Python）：WGS84/ECEF/ENU、折线弧长、梯形/三角形速度、显式阶段、10 Hz 采样、校验、7 个测试通过。
 - 星历/任务/轨迹 API：上传、列表、任务状态机、轨迹 CSV、TX dry-run。
@@ -71,6 +72,8 @@
 - 真实 TX：5 s / 30 s / 60 s / 90 s / 1575.42 MHz / gain 0，underflows=0，已实际发射。
 - **2026-11-23 手机 3D Fix 成功**：In Use 9，模拟位置 Nairobi；参数 2.5 Msps / MCR 40 MHz / gain 20 / 数字衰减 0 / CN0 45 / 最新星历。GNSS-SDR 独立验证位置 -1.2864, 36.8172, 1794 m。
 - 定位关键修复：伪距钟差符号 `range/c - clock_bias`、GPS 奇偶链跨子帧（word10）、Cuc/Cus 16 位、TGD 高字节、page18/25 每帧、MCR 40、最新星历。
+- **2026-11-23 Galileo E1 自研链路打通**：E1-B/E1-C 4092 碼、CBOC(6,1,1/11)（窄带退化为 BOC(1,1)）、I/NAV 字 1-6、CRC-24Q、卷积码/交织均按 OS SIS ICD 实现并通过 ICD FEC 向量测试。GNSS-SDR 解码出 Galileo E1 星历、IONO/UTC，CRC 正确；GPS+Galileo 双系统在 2.5/5 Msps 均定位成功（Lat -1.2864, Lon 36.8172，高度约 1805 m）。
+- **关键修复**：BOC/CBOC 子载波必须锁定到码片网格（用连续码相位计算），不能按 ms 边界重置，否则跟踪立即失锁。
 - 一键任务台实测：静态 10 s、路径 20 s（0.95 km，car_city）均生成成功；30 s 静态任务经任务台完成生成 + 真实发射，退出码 0。
 - 生成性能：30 s/5 Msps 4.48 s（543% CPU）；180 s 29.0 s（500% CPU），输出 3.6 GB，clipping 0。
 - 持续模式：Nairobi 静态 80 s 实测，60 s 分块，underflows=1（分块边界），tmpfs 占用 ≤3.6 GB，停止后无残留进程、/dev/shm 清空。
@@ -79,10 +82,10 @@
 
 ## 下一步
 
-1. 长时运行验证：持续模式保持 3D Fix，记录 TTFF/CN0/位置漂移；必要时定期刷新星历。
-2. 多星座/L5 扩展（GPS L1C、Galileo E1、BeiDou B1C、L5/E5a）。
+1. 手机侧验证 GPS+Galileo 双系统：观察 In Use 是否增多、是否保持 3D Fix；记录持续模式 TTFF/CN0/位置漂移。
+2. 继续多星座：BeiDou B1I/B1C、GPS L1C/L5、Galileo E5a/E5b；先做 RINEX 解析/轨道/导航电文，再接调制。
 3. 电离层/对流层、多径、动态选星、校准。
-4. 任务台继续打磨：地图搜索/逆地理、常用位置收藏、发射历史回放、路线循环（当前到终点保持）。
+4. 任务台继续打磨：路线循环、发射历史回放、常用位置收藏。
 
 ## 需要确认
 
