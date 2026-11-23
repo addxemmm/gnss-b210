@@ -24,7 +24,7 @@ DEFAULT_DOC: dict = {
     "cn0": 45.0,
     "elev_mask": 5.0,
     "max_sat": 12,
-    "gain": 0.0,
+    "gain": 20.0,
     "atten_db": 40.0,
     # "now" -> current UTC; "ephemeris" -> middle of the nav file
     "start_mode": "now",

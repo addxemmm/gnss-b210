@@ -245,7 +245,7 @@ export default function Console() {
   const defaults = status?.defaults
   const effDuration = duration ?? defaults?.defaults.duration_s ?? 90
   const effCn0 = cn0 ?? defaults?.defaults.cn0 ?? 45
-  const effGain = gain ?? defaults?.defaults.gain ?? 0
+  const effGain = gain ?? defaults?.defaults.gain ?? 20
   const effAtten = atten ?? defaults?.defaults.atten_db ?? 40
   const effLoop = loop ?? defaults?.defaults.loop ?? true
   const defaultEph = defaults?.ephemeris
