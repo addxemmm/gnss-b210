@@ -1,4 +1,4 @@
-# 一键 Demo（GPS L1 C/A + Galileo E1，全自研）
+# 一键 Demo（单系统：GPS L1 C/A 或 Galileo E1，全自研）
 
 目标：打开网页，在**一个界面**里选位置/路径 → 选运动类型 → 点「开始模拟」，后台自动完成
 “轨迹 → 自研 Rust IQ/truth → 自研 C++/UHD 发射”；手机可在旁边直接看卫星/定位。
@@ -6,7 +6,7 @@
 > 不使用 gps-sdr-sim / SignalSim 作为后端；它们只作为数值对照。
 
 > **2026-11-23 手机 3D Fix 成功**：2.5 Msps / MCR 40 MHz / gain 20 / 数字衰减 0 / C/N0 45 / 最新星历 / 当前时间 → In Use 9，3D Fix；GNSS-SDR 独立验证位置 -1.2864, 36.8172, 1794 m。
-> **2026-11-23 Galileo E1**：自研 E1-B/E1-C、CBOC/BOC(1,1)、I/NAV、CRC 均已打通；GPS+Galileo 双系统在 GNSS-SDR 下 2.5/5 Msps 定位成功。手机实测可见 12 GPS + 4 Galileo，In Use 12。
+> **2026-11-23 Galileo E1**：自研 E1-B/E1-C、CBOC/BOC(1,1)、I/NAV、CRC 已打通；GNSS-SDR 可解码 Galileo 星历。Galileo-only 伪距仍有码周期模糊，手机定位测试请先用 GPS-only。
 
 ## 1. 前置
 
@@ -28,7 +28,7 @@
 1. 任务台左侧切「📍 静态点定位」。
 2. 点地图选接收机位置（默认测试点为 Nairobi -1.2864, 36.8172, 1795 m；国外默认 OSM 底图）。
 3. 确认「持续发射」开启（默认）：每 60 s 生成一段，GPS 时间连续推进，直到点「停止」。
-4. 选 GNSS 方式：**GPS L1 C/A**、**Galileo E1**、**GPS L1 C/A + Galileo E1** 已实现；其余显示“规划中”并禁用。双系统建议选 `GPS+Galileo`（手机可同时使用两星座）。
+4. 选 GNSS 方式：**GPS L1 C/A** 或 **Galileo E1**（单系统，任选其一；不要同时选两个系统）。其余显示“规划中”并禁用。手机定位验证目前请选 GPS。
 5. 点「▶ 开始持续模拟」：
    - 先预生成 1 段（约 10 s）→ 打开 B210 → 持续发射；
    - 界面显示“持续发射 X s · 已生成 N 段”，随时可点「停止」。
@@ -82,7 +82,7 @@
 # 静态持续发射（默认 loop=true，直到 stop）
 curl -s -X POST http://127.0.0.1:8080/api/v1/quick/start \
   -H 'Content-Type: application/json' \
-  -d '{"mode":"static","signal":"GPS L1 C/A + Galileo E1","lat":-1.2864,"lon":36.8172,"alt":1795,"tx":true,"loop":true}'
+  -d '{"mode":"static","signal":"GPS L1 C/A","lat":-1.2864,"lon":36.8172,"alt":1795,"tx":true,"loop":true}'
 
 # 定时 30 s（loop=false）
 curl -s -X POST http://127.0.0.1:8080/api/v1/quick/start \
@@ -125,11 +125,12 @@ python3 python/verify_l1.py <job>/out/rf.iq --fs 5000000 --prn 15 --blocks 20
 - [ ] 路径模式两点自动规划路线，运动预设生效，界面显示预计运动时间。
 - [ ] 定时模式任务生成 `rf.iq`/`truth.csv`/SigMF/manifest。
 - [ ] 定时模式 `gnss-tx` 退出码 0；持续模式每 60 s 边界至多 1 次 underflow。
-- [ ] 手机能看到卫星/定位（手机侧观察）；选择 `GPS+Galileo` 时 Galileo 卫星也参与解算。
+- [ ] 手机能看到卫星/定位（手机侧观察）；当前手机定位请用单系统 GPS。
+- [ ] Galileo E1 单系统：GNSS-SDR 可捕获/解码星历；伪距模糊修复后再做手机定位。
 
 ## 11. 已知限制（Demo 阶段）
 
-- 已实现 GPS L1 C/A、Galileo E1（E1-B/E1-C）以及两者同频叠加；BeiDou/GLONASS/QZSS/NavIC 仍为“规划中”。
+- 单系统：GPS L1 C/A 或 Galileo E1（E1-B/E1-C），一次只发一个系统；BeiDou/GLONASS/QZSS/NavIC 仍为“规划中”。
 - Galileo 在 2.5/5 Msps 使用 BOC(1,1) 近似（接收机带内只保留低频分量）；≥12.5 Msps 时发送完整 CBOC(6,1,1/11)。
 - 持续模式每 60 s 一个分块边界，实测约 1 次 underflow（约 0.2 ms 空隙），可能造成偶发周跳；定位/授时可用，RTK 不适用。
 - 持续模式上限 8 小时；星历外推超过约 4 小时精度下降，建议换当天星历。
