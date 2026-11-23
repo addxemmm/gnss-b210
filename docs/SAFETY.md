@@ -37,7 +37,8 @@
 - **只允许传导/屏蔽**：TX → 衰减器（≥40 dB）→ 被测设备/屏蔽箱；
 - 默认 `tx_mode=conducted`；
 - `tx_mode=antenna` 在 v1 **直接拒绝**；
-- 默认 `--dry-run`；真发需显式 `GNSS_ALLOW_TX=1` + 页面确认 + 后端 `safety_ack=true`。
+- 默认 `--dry-run`；页面默认「发射 dry-run」；真实发射需二次确认（Popconfirm），后端要求 `GNSS_ALLOW_TX=1`；
+- 当前 systemd 已设置 `GNSS_ALLOW_TX=1`，但 Web 仍默认 dry-run，只有点「真实发射」并确认才会发；
 
 ### 功率
 

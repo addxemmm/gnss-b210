@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Modal,
+  Popconfirm,
   Space,
   Table,
   Tag,
@@ -76,11 +77,32 @@ export default function Jobs() {
       const r = await fetch(`/api/v1/jobs/${job.id}/tx`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'dry_run', gain: 0 }),
+        body: JSON.stringify({ mode: 'dry_run', gain: 0, duration_s: 5 }),
       })
       const data = await r.json()
       setTxOutput(data.output ?? JSON.stringify(data, null, 2))
       setTxOpen(true)
+    } catch (e) {
+      setTxOutput(String(e))
+      setTxOpen(true)
+    } finally {
+      setTxLoading(false)
+    }
+  }
+
+  const realTx = async (job: Job) => {
+    setTxLoading(true)
+    try {
+      const r = await fetch(`/api/v1/jobs/${job.id}/tx`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'tx', gain: 0, confirm: true, duration_s: 5 }),
+      })
+      const data = await r.json()
+      setTxOutput(data.output ?? JSON.stringify(data, null, 2))
+      setTxOpen(true)
+      if (!r.ok) message.error(String(data.detail ?? 'TX failed'))
+      else message.success('真实发射完成（5 s）')
     } catch (e) {
       setTxOutput(String(e))
       setTxOpen(true)
@@ -172,6 +194,17 @@ export default function Jobs() {
                   <Button size="small" loading={txLoading} onClick={() => dryRunTx(row)}>
                     发射 dry-run
                   </Button>
+                  <Popconfirm
+                    title="真实发射 5 秒？"
+                    description="确认 TX 已接衰减/假负载/屏蔽箱，不是天线空口。"
+                    okText="确认发射"
+                    cancelText="取消"
+                    onConfirm={() => realTx(row)}
+                  >
+                    <Button size="small" danger>
+                      真实发射
+                    </Button>
+                  </Popconfirm>
                 </Space>
               ),
             },

@@ -58,6 +58,8 @@
 - Web 任务：静态 5 s、路线 5 s 均 finished；产物 `rf.iq`/`truth.csv`/SigMF/manifest。
 - 路线任务 truth：ECEF/经度/速度随时间变化（0→6 m/s）。
 - TX dry-run：真实 IQ 5 s/5 Msps/MCR 40 MHz，未打开设备、未发射。
+- 真实 TX：5 s / 5 Msps / 1575.42 MHz / gain 0，underflows=0，已实际发射；手机 GNSS 观测待反馈。
+- 静态点模式：地图点选 → GNSS 配置预填 → 生成静态任务。
 
 ## 下一步
 

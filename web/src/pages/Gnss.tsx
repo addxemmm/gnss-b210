@@ -39,10 +39,15 @@ export default function Gnss() {
   const staticPoint = useAppStore((s) => s.staticPoint)
 
   useEffect(() => {
-    getEphemeris().then(setEph).catch(() => setEph([]))
+    getEphemeris()
+      .then((items) => {
+        setEph(items)
+        if (items[0]) form.setFieldsValue({ rinex: items[0].path })
+      })
+      .catch(() => setEph([]))
     getTrajectories().then(setTrajectories).catch(() => setTrajectories([]))
     getGnssCapabilities().then(setCaps).catch(() => setCaps(null))
-  }, [])
+  }, [form])
 
   useEffect(() => {
     if (staticPoint) {

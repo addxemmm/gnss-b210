@@ -9,6 +9,7 @@ WorkingDirectory=/home/emba/workspace/gnss/app/backend
 Environment=HOST=0.0.0.0
 Environment=PORT=8080
 Environment=GNSS_ROOT=/home/emba/workspace/gnss
+Environment=GNSS_ALLOW_TX=1
 ExecStart=/home/emba/workspace/gnss/app/backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080
 Restart=always
 RestartSec=3
