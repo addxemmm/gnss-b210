@@ -1,12 +1,25 @@
 from __future__ import annotations
 
+import os
+import subprocess
+from pathlib import Path
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from ..config import settings
 from ..services import jobs
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
+
+
+class TxRequest(BaseModel):
+    mode: Literal["dry_run", "tx"] = "dry_run"
+    gain: float = Field(default=0, ge=0, le=89.75)
+    confirm: bool = False
+    duration_s: float | None = Field(default=None, gt=0, le=120)
 
 
 class JobParams(BaseModel):
@@ -66,3 +79,48 @@ def artifact(job_id: str, name: str) -> FileResponse:
     if not p.exists() or not p.is_file():
         raise HTTPException(status_code=404, detail="not found")
     return FileResponse(p, filename=name)
+
+
+@router.post("/{job_id}/tx")
+def tx(job_id: str, req: TxRequest) -> dict:
+    job = jobs.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="job not found")
+    iq = jobs.job_dir(job_id) / "out" / "rf.iq"
+    if not iq.exists():
+        raise HTTPException(status_code=400, detail="rf.iq not generated yet")
+    if req.mode == "tx" and (not settings.allow_tx or not req.confirm):
+        raise HTTPException(
+            status_code=403,
+            detail="real TX requires GNSS_ALLOW_TX=1 and confirm=true",
+        )
+    tx_bin = Path(os.environ.get("GNSS_TX_BIN", settings.root / "app" / "cpp" / "build" / "gnss-tx"))
+    if not tx_bin.exists():
+        raise HTTPException(status_code=400, detail=f"gnss-tx not built: {tx_bin}")
+    p = job["params"]
+    fs = float(p.get("fs", 5_000_000))
+    mcr = min(61_440_000, int(fs * 8))
+    duration = req.duration_s or min(float(p.get("duration_s", 30)), 30)
+    cmd = [
+        str(tx_bin),
+        "--file", str(iq),
+        "--rate", str(fs),
+        "--freq", str(p.get("freq", 1_575_420_000)),
+        "--gain", str(req.gain),
+        "--bandwidth", str(min(56_000_000, max(200_000, fs))),
+        "--duration", str(duration),
+        "--mcr", str(mcr),
+        "--start-delay", "2",
+    ]
+    if req.mode == "tx":
+        cmd.append("--tx")
+    env = os.environ.copy()
+    if req.mode == "tx":
+        env["GNSS_ALLOW_TX"] = "1"
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=env)
+    return {
+        "mode": req.mode,
+        "exit_code": proc.returncode,
+        "command": cmd,
+        "output": (proc.stdout + proc.stderr)[-8000:],
+    }

@@ -35,6 +35,9 @@ export default function Jobs() {
   const [logs, setLogs] = useState('')
   const [logOpen, setLogOpen] = useState(false)
   const [active, setActive] = useState<Job | null>(null)
+  const [txOpen, setTxOpen] = useState(false)
+  const [txOutput, setTxOutput] = useState('')
+  const [txLoading, setTxLoading] = useState(false)
 
   const load = async () => {
     setLoading(true)
@@ -65,6 +68,25 @@ export default function Jobs() {
 
   const refreshLogs = async () => {
     if (active) setLogs(await getJobLogs(active.id))
+  }
+
+  const dryRunTx = async (job: Job) => {
+    setTxLoading(true)
+    try {
+      const r = await fetch(`/api/v1/jobs/${job.id}/tx`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'dry_run', gain: 0 }),
+      })
+      const data = await r.json()
+      setTxOutput(data.output ?? JSON.stringify(data, null, 2))
+      setTxOpen(true)
+    } catch (e) {
+      setTxOutput(String(e))
+      setTxOpen(true)
+    } finally {
+      setTxLoading(false)
+    }
   }
 
   return (
@@ -147,6 +169,9 @@ export default function Jobs() {
                   <Button size="small" onClick={() => openLogs(row)}>
                     日志
                   </Button>
+                  <Button size="small" loading={txLoading} onClick={() => dryRunTx(row)}>
+                    发射 dry-run
+                  </Button>
                 </Space>
               ),
             },
@@ -169,6 +194,20 @@ export default function Jobs() {
         ]}
       >
         <pre style={{ maxHeight: 480, overflow: 'auto', fontSize: 12 }}>{logs || '（空）'}</pre>
+      </Modal>
+
+      <Modal
+        open={txOpen}
+        title="gnss-tx dry-run 输出"
+        width={900}
+        onCancel={() => setTxOpen(false)}
+        footer={[
+          <Button key="close" type="primary" onClick={() => setTxOpen(false)}>
+            关闭
+          </Button>,
+        ]}
+      >
+        <pre style={{ maxHeight: 520, overflow: 'auto', fontSize: 12 }}>{txOutput || '（空）'}</pre>
       </Modal>
     </Space>
   )

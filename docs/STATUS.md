@@ -35,14 +35,25 @@
 
 - Dashboard：设备/FPGA/UHD/USB/磁盘/GPSDO/安全状态。
 - 场景/地图：Leaflet、国内/国外免 key 底图切换、航点、OSRM 路线、保存路线。
-- 运动、GNSS、星历、任务、设置：占位，后续 Stage B/C 实现。
+- 运动剖面：步行/骑行/摩托车/城市/高速预设、目标速度/加减速/终点停止、10 Hz 轨迹预览、速度曲线、保存轨迹 CSV。
+- GNSS 配置：星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建生成任务。
+- 星历：上传/列表/删除 RINEX。
+- 任务/发射：生成任务列表、启动/停止、日志、产物下载。
+- 设置：运行配置/设备/安全状态。
+
+## 已完成的模块
+
+- 运动引擎（Python）：WGS84/ECEF/ENU、折线弧长、梯形/三角形速度、显式阶段、10 Hz 采样、校验、7 个测试通过。
+- C++/UHD 发射器：IQ16 流式、定时首包、underrun 统计、dry-run、serial/`GNSS_ALLOW_TX` 门禁；编译通过，dry-run 实测不打开设备。
+- 星历/任务/轨迹 API：上传、列表、任务状态机、轨迹 CSV。
+- 自研 L1 验证器 `python/verify_l1.py`：已在参考 IQ 上验证（z≈29）。
 
 ## 下一步
 
-1. Stage B 剩余：运动剖面（预设/分阶段速度/轨迹预览）、GNSS 配置、星历管理。
-2. Stage C：任务流水线（scene → IQ + truth → 日志/进度），先用 gps-sdr-sim 后端。
-3. Stage D：Rust L1 C/A 核心，替换 gps-sdr-sim。
-4. Stage G：C++/UHD 发射 + 校准 + 真实接收机。
+1. 接入自研 Rust `gnss-sim`（子 agent 进行中），跑 `scripts/demo_l1.sh`。
+2. 运动轨迹 CSV → 任务 → IQ/truth → `gnss-tx` dry-run。
+3. 真实 B210 发射（需确认衰减/屏蔽）。
+4. 多星座/L5（后续）。
 
 ## 需要确认
 
