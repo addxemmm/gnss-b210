@@ -33,6 +33,7 @@ class QuickStart(BaseModel):
 class DefaultsPatch(BaseModel):
     ephemeris_id: str | None = None
     duration_s: float | None = Field(default=None, gt=0, le=600)
+    fs: float | None = Field(default=None, ge=2_000_000, le=61_440_000)
     cn0: float | None = Field(default=None, ge=20, le=60)
     elev_mask: float | None = Field(default=None, ge=0, le=90)
     max_sat: int | None = Field(default=None, ge=1, le=32)

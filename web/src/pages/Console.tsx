@@ -246,8 +246,9 @@ export default function Console() {
   const effDuration = duration ?? defaults?.defaults.duration_s ?? 90
   const effCn0 = cn0 ?? defaults?.defaults.cn0 ?? 45
   const effGain = gain ?? defaults?.defaults.gain ?? 20
-  const effAtten = atten ?? defaults?.defaults.atten_db ?? 40
+  const effAtten = atten ?? defaults?.defaults.atten_db ?? 0
   const effLoop = loop ?? defaults?.defaults.loop ?? true
+  const effFs = defaults?.defaults.fs ?? 2_500_000
   const defaultEph = defaults?.ephemeris
   const signalStart = defaults?.start
 
@@ -691,7 +692,7 @@ export default function Console() {
             </div>
             <div className="kv">
               <span>信号</span>
-              <b>1575.42 MHz · 5 Msps · BPSK(1)</b>
+              <b>{effFs / 1e6} Msps · 1575.42 MHz · BPSK(1)</b>
             </div>
             <div className="kv">
               <span>信号时间</span>
@@ -968,8 +969,8 @@ export default function Console() {
                       />
                     </div>
                     <div>
-                      <Text type="secondary">发射增益（{effGain} dB）</Text>
-                      <Slider min={0} max={40} value={effGain} onChange={(v) => setGain(v)} />
+                      <Text type="secondary">发射增益（{effGain} dB，B210 范围 0–89.75）</Text>
+                      <Slider min={0} max={89.75} step={0.25} value={effGain} onChange={(v) => setGain(v)} />
                     </div>
                     <div>
                       <Text type="secondary">
@@ -1046,28 +1047,37 @@ export default function Console() {
           </Row>
           <Row gutter={12}>
             <Col span={12}>
-              <Form.Item name="gain" label="发射增益 dB">
-                <InputNumber min={0} max={40} style={{ width: '100%' }} />
+              <Form.Item name="fs" label="采样率 Msps">
+                <Select
+                  options={[
+                    { value: 2_500_000, label: '2.5 Msps（推荐，匹配 gps-sdr-sim）' },
+                    { value: 5_000_000, label: '5 Msps' },
+                    { value: 10_000_000, label: '10 Msps' },
+                  ]}
+                />
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item name="max_sat" label="最多卫星数">
-                <InputNumber min={4} max={32} style={{ width: '100%' }} />
+              <Form.Item name="gain" label="发射增益 dB（B210 0–89.75）">
+                <InputNumber min={0} max={89.75} step={0.25} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={12}>
             <Col span={12}>
-              <Form.Item name="atten_db" label="数字衰减 dB（近距手机 40–60）">
-                <InputNumber min={0} max={90} style={{ width: '100%' }} />
+              <Form.Item name="max_sat" label="最多卫星数">
+                <InputNumber min={4} max={32} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item name="elev_mask" label="仰角门限 deg">
-                <InputNumber min={0} max={45} style={{ width: '100%' }} />
+              <Form.Item name="atten_db" label="数字衰减 dB（手机贴太近才用）">
+                <InputNumber min={0} max={90} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
           </Row>
+          <Form.Item name="elev_mask" label="仰角门限 deg">
+            <InputNumber min={0} max={45} style={{ width: '100%' }} />
+          </Form.Item>
           <Form.Item name="start_mode" label="信号起始时间">
             <Select
               options={[
