@@ -27,7 +27,7 @@ _health_cache: tuple[float, dict] | None = None
 
 # Live (continuous) mode: generate fixed chunks while the TX plays them.
 LIVE_CHUNK_S = 60.0
-LIVE_PREBUFFER = 2
+LIVE_PREBUFFER = 1
 LIVE_MAX_AHEAD = 3
 LIVE_TX_CAP_S = 8 * 3600.0
 

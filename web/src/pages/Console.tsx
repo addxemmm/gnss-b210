@@ -454,6 +454,10 @@ export default function Console() {
     ? new Date(session.generated_ended_at).getTime()
     : clock
   const genElapsed = genStart ? Math.max(0, (genEnd - genStart) / 1000) : 0
+  const prebufferElapsed =
+    genStart && session?.tx_started_at
+      ? Math.max(0, (new Date(session.tx_started_at).getTime() - genStart) / 1000)
+      : genElapsed
   const isLive = !!session?.live
 
   const routeDistance = plan?.distance_m ?? 0
@@ -871,7 +875,7 @@ export default function Console() {
                       <Progress percent={100} showInfo={false} status="active" strokeColor="#52c41a" />
                       <Text type="secondary" style={{ fontSize: 12 }}>
                         持续发射 {txElapsed.toFixed(1)} s · 已生成 {session?.chunks_generated ?? 0} 段
-                        {genElapsed > 0 ? ` · 首段生成 ${genElapsed.toFixed(0)} s` : ''}
+                        {prebufferElapsed > 0 ? ` · 首段预生成 ${prebufferElapsed.toFixed(0)} s` : ''}
                       </Text>
                     </>
                   ) : (
@@ -924,7 +928,7 @@ export default function Console() {
                       : `任务 ${session.job_id}`}{' '}
                     · 模式 {session.mode === 'static' ? '静态定位' : '路径运动'}
                     {session.artifacts?.length ? ` · ${session.artifacts.length} 个产物` : ''}
-                    {genElapsed > 0 ? ` · 生成 ${genElapsed.toFixed(0)} s` : ''}
+                    {!session.live && genElapsed > 0 ? ` · 生成 ${genElapsed.toFixed(0)} s` : ''}
                   </Text>
                   {session.job_error && <Text type="danger">{session.job_error}</Text>}
                 </Space>
