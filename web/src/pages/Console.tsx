@@ -148,6 +148,16 @@ function FlyTo({ lat, lon }: { lat: number; lon: number }) {
   return null
 }
 
+function FitRoute({ positions }: { positions: [number, number][] }) {
+  const map = useMap()
+  useEffect(() => {
+    if (positions.length > 1) {
+      map.fitBounds(positions as [number, number][], { padding: [50, 50], maxZoom: 16 })
+    }
+  }, [positions, map])
+  return null
+}
+
 function useClock(active: boolean) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -373,22 +383,25 @@ export default function Console() {
       <div className="console-main">
         <div className="console-statusbar">
           <Badge
-            status={deviceOk ? 'success' : 'error'}
+            status={!status ? 'default' : deviceOk ? 'success' : 'error'}
             text={
               <span className="status-label">
-                {device?.found ? 'B210 已连接' : 'B210 未发现'}
-                {device?.serial ? ` · ${device.serial}` : ''}
+                {!status
+                  ? '正在检测设备…'
+                  : `${device?.found ? 'B210 已连接' : 'B210 未发现'}${
+                      device?.serial ? ` · ${device.serial}` : ''
+                    }`}
               </span>
             }
           />
-          <Tag color={device?.usb?.includes('5000') ? 'green' : 'default'}>
-            USB {device?.usb?.includes('5000') ? '3.0' : device?.usb ?? '—'}
+          <Tag color={!status ? 'default' : device?.usb?.includes('5000') ? 'green' : 'default'}>
+            USB {!status ? '—' : device?.usb?.includes('5000') ? '3.0' : device?.usb ?? '—'}
           </Tag>
-          <Tag color={device?.fpga_ok ? 'green' : 'red'}>
-            FPGA {device?.fpga_ok ? '校验通过' : '未通过'}
+          <Tag color={!status ? 'default' : device?.fpga_ok ? 'green' : 'red'}>
+            FPGA {!status ? '检测中' : device?.fpga_ok ? '校验通过' : '未通过'}
           </Tag>
-          <Tag color={status?.tx_allowed ? 'geekblue' : 'orange'}>
-            {status?.tx_allowed ? '发射已解锁' : '仅生成（未解锁 TX）'}
+          <Tag color={!status ? 'default' : status.tx_allowed ? 'geekblue' : 'orange'}>
+            {!status ? '检测中' : status.tx_allowed ? '发射已解锁' : '仅生成（未解锁 TX）'}
           </Tag>
           <Tag icon={<WarningOutlined />} color={device?.gpsdo ? 'green' : 'gold'}>
             {device?.gpsdo ? '外部 10 MHz/PPS' : '无 GPSDO（短测可用）'}
@@ -432,6 +445,9 @@ export default function Console() {
               }}
             />
             {mode === 'static' && <FlyTo lat={center.lat} lon={center.lon} />}
+            {mode === 'route' && (
+              <FitRoute positions={displayRoute.length > 1 ? displayRoute : displayWaypoints.map((p) => [p.lat, p.lon] as [number, number])} />
+            )}
             {mode === 'static' ? (
               <CircleMarker
                 center={[displayStatic.lat, displayStatic.lon] as [number, number]}
