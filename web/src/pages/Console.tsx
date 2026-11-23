@@ -982,8 +982,8 @@ export default function Console() {
           <Space direction="vertical" size={4}>
             <Text strong>三步完成</Text>
             <Text type="secondary">1. 选静态点或在地图上画路径</Text>
-            <Text type="secondary">2. 选运动类型与时长</Text>
-            <Text type="secondary">3. 点「开始模拟」，后台自动生成并发射</Text>
+            <Text type="secondary">2. 选运动类型 / 持续方式 / GNSS 方式</Text>
+            <Text type="secondary">3. 点「开始持续模拟」，后台边生成边发射</Text>
           </Space>
         </Card>
 

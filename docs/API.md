@@ -113,17 +113,22 @@ Base：`/api/v1`；所有响应 `application/json`；错误 `{code,message,detai
 ```json
 {
   "mode": "static",
-  "lat": 31.2304,
-  "lon": 121.4737,
-  "alt": 10,
+  "signal": "GPS L1 C/A",
+  "lat": -1.2864,
+  "lon": 36.8172,
+  "alt": 1795,
   "preset": "car_city",
   "duration_s": 30,
   "tx": true,
-  "geometry": {"type": "LineString", "coordinates": [[121.4737,31.2304],[121.4837,31.2304]]}
+  "loop": true,
+  "geometry": {"type": "LineString", "coordinates": [[36.8172,-1.2864],[36.8272,-1.2864]]}
 }
 ```
 
 - `mode=static` 时忽略 `geometry`；`mode=route` 时必需 `geometry` 和 `preset`。
+- `signal` 目前仅支持 `GPS L1 C/A`，其它返回 400。
+- `loop=true`（默认）启用持续流式发射：每 60 s 生成一段到 `/dev/shm`，`gnss-tx --follow-dir` 连续播放并在播完后删除；直到 `/quick/stop`。`duration_s` 在持续模式下不限制总时长。
+- `loop=false` 时按 `duration_s` 单次生成 + 发射。
 - `duration_s/cn0/gain` 省略则用默认参数；`start` 省略则用星历有效期中点。
 - `tx=true` 且 `GNSS_ALLOW_TX=0` 返回 `403`；已有任务运行时返回 `409`。
 
@@ -140,7 +145,10 @@ Base：`/api/v1`；所有响应 `application/json`；错误 `{code,message,detai
     "job_state": "finished",
     "tx_running": true,
     "tx_started_at": "2026-11-23T05:04:58Z",
+    "tx_sent_s": 44.1,
     "tx_duration_s": 30,
+    "live": false,
+    "chunks_generated": 0,
     "artifacts": ["manifest.json","rf.iq","rf.sigmf-meta","truth.csv"],
     "message": "正在发射 GPS L1 C/A"
   },
