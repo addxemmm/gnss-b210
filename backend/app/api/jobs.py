@@ -99,7 +99,7 @@ def tx(job_id: str, req: TxRequest) -> dict:
         raise HTTPException(status_code=400, detail=f"gnss-tx not built: {tx_bin}")
     p = job["params"]
     fs = float(p.get("fs", 5_000_000))
-    mcr = min(61_440_000, int(fs * 8))
+    mcr = min(61_440_000, max(40_000_000, int(fs * 8)))
     duration = req.duration_s or min(float(p.get("duration_s", 30)), 30)
     cmd = [
         str(tx_bin),

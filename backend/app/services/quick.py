@@ -519,7 +519,7 @@ def _spawn_live_tx(
     if not tx_bin.exists():
         raise RuntimeError(f"gnss-tx 未编译：{tx_bin}")
     fs = float(params["fs"])
-    mcr = min(61_440_000, int(fs * 8))
+    mcr = min(61_440_000, max(40_000_000, int(fs * 8)))
     cmd = [
         str(tx_bin),
         "--follow-dir",
@@ -699,7 +699,7 @@ def _launch_tx(
         _set_state(session, state="failed", message=f"gnss-tx 未编译：{tx_bin}")
         return
     fs = float(params["fs"])
-    mcr = min(61_440_000, int(fs * 8))
+    mcr = min(61_440_000, max(40_000_000, int(fs * 8)))
     cmd = [
         str(tx_bin),
         "--file",

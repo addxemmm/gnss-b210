@@ -97,7 +97,7 @@ fn subframe1_data(eph: &Ephemeris, week: u32) -> (u32, u32, u32, u32, u32, u32, 
     let w4 = ((eph.l2p_flag as u32) & 1) << 23;
     let w5 = 0;
     let w6 = 0;
-    let w7 = signed(eph.tgd, 2f64.powi(-31), 8);
+    let w7 = signed(eph.tgd, 2f64.powi(-31), 8) << 16;
     let w8 = (iodc & 0xFF) << 16 | toc;
     let w9 = signed(eph.af2, 2f64.powi(-55), 8) << 16 | signed(eph.af1, 2f64.powi(-43), 16);
     let w10 = signed(eph.af0, 2f64.powi(-31), 22);
