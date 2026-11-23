@@ -8,7 +8,11 @@ PIDFILE="$ROOT/logs/web.pid"
 LOG="$ROOT/logs/web.log"
 UNIT="gnss-web"
 
-have_systemd() { systemctl list-unit-files 2>/dev/null | grep -q "^${UNIT}\.service"; }
+have_systemd() {
+  local count
+  count=$(systemctl list-unit-files --no-pager 2>/dev/null | grep -c "^${UNIT}\.service" || true)
+  [ "${count:-0}" -gt 0 ]
+}
 
 start_fallback() {
   mkdir -p "$ROOT/logs"

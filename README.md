@@ -37,7 +37,29 @@ gnss-b210/
 └── docs/             架构/API/部署/安全/路线
 ```
 
-## 快速开始（开发）
+## 快速开始（服务器已部署）
+
+```powershell
+# Windows：建立 SSH 隧道并打开浏览器
+.\scripts\connect.ps1
+# 停止隧道
+.\scripts\disconnect.ps1
+
+# 远程启动/停止 Web 服务
+.\scripts\remote-start.ps1
+.\scripts\remote-stop.ps1
+```
+
+服务器上：
+
+```bash
+cd ~/gnss-b210/app
+./scripts/doctor.sh          # FPGA/设备/磁盘/端口
+./scripts/gnssctl.sh status
+./scripts/gnssctl.sh logs
+```
+
+## 快速开始（本地开发）
 
 ```bash
 # 后端
