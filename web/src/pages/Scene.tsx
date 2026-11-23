@@ -213,7 +213,7 @@ export default function Scene() {
             <TileLayer
               key={provider.id}
               url={provider.url}
-              subdomains={provider.subdomains}
+              subdomains={provider.subdomains ?? ['a', 'b', 'c']}
               attribution={provider.attribution}
               maxZoom={provider.maxZoom}
             />
