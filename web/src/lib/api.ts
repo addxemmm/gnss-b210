@@ -233,6 +233,7 @@ export type QuickDefaults = {
   cn0: number
   elev_mask: number
   max_sat: number
+  gal_max_sat?: number
   gain: number
   atten_db: number
   start_mode: 'now' | 'ephemeris' | 'custom'

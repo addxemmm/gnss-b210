@@ -378,9 +378,9 @@ export default function Console() {
   }, [])
 
   useEffect(() => {
-    const configured = status?.defaults?.signal
+    const configured = status?.defaults?.defaults?.signal
     if (configured) setSignal(configured)
-  }, [status?.defaults?.signal])
+  }, [status?.defaults?.defaults?.signal])
 
   // Expected motion duration for the queued route + preset.
   useEffect(() => {
