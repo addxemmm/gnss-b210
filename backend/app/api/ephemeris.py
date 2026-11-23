@@ -20,6 +20,14 @@ async def upload(file: UploadFile = File(...)) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post("/fetch-latest")
+def fetch_latest() -> dict:
+    try:
+        return ephemeris.fetch_latest()
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.get("/{eph_id}")
 def get_one(eph_id: str) -> dict:
     doc = ephemeris.get_ephemeris(eph_id)

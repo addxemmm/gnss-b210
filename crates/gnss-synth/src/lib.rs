@@ -36,6 +36,9 @@ pub struct SimConfig {
     pub max_satellites: usize,
     pub seed: u64,
     pub agc_target_rms: f64,
+    /// Digital back-off applied before quantization (dB).  Lets a close-range
+    /// receiver avoid front-end saturation without external attenuators.
+    pub digital_atten_db: f64,
     pub leap_seconds: i32,
 }
 
@@ -88,6 +91,9 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     }
     if cfg.agc_target_rms <= 0.0 {
         bail!("AGC target RMS must be positive");
+    }
+    if !(0.0..=90.0).contains(&cfg.digital_atten_db) {
+        bail!("--tx-backoff-db must be within 0..90 dB");
     }
     if cfg.rx.description() == "csv" && cfg.rx.last_time() + 1e-9 < cfg.duration {
         bail!(
@@ -145,7 +151,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         total_samples,
         cfg.sample_rate,
         cfg.seed,
-        cfg.agc_target_rms,
+        cfg.agc_target_rms * 10f64.powf(-cfg.digital_atten_db / 20.0),
         |f| {
             progress("synthesizing IQ", 0.12 + 0.80 * f.clamp(0.0, 1.0));
         },
@@ -212,7 +218,8 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "elevation_mask_deg": cfg.elevation_mask_deg,
             "max_satellites": cfg.max_satellites,
             "noise_seed": cfg.seed,
-            "agc_target_rms_lsb": cfg.agc_target_rms
+            "agc_target_rms_lsb": cfg.agc_target_rms,
+            "digital_atten_db": cfg.digital_atten_db
         },
         "timing": {
             "leap_seconds": cfg.leap_seconds,
@@ -578,6 +585,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             max_satellites: 1,
             seed: 1,
             agc_target_rms: 3000.0,
+            digital_atten_db: 0.0,
             leap_seconds: 18,
         };
         let err = run(&cfg, |_, _| {}).unwrap_err();

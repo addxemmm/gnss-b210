@@ -195,6 +195,7 @@ export default function Console() {
   const [routeDuration, setRouteDuration] = useState<number | null>(null)
   const [cn0, setCn0] = useState<number | null>(null)
   const [gain, setGain] = useState<number | null>(null)
+  const [atten, setAtten] = useState<number | null>(null)
   const [txAfterGenerate, setTxAfterGenerate] = useState(true)
   const [starting, setStarting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -245,6 +246,7 @@ export default function Console() {
   const effDuration = duration ?? defaults?.defaults.duration_s ?? 90
   const effCn0 = cn0 ?? defaults?.defaults.cn0 ?? 45
   const effGain = gain ?? defaults?.defaults.gain ?? 0
+  const effAtten = atten ?? defaults?.defaults.atten_db ?? 40
   const effLoop = loop ?? defaults?.defaults.loop ?? true
   const defaultEph = defaults?.ephemeris
   const signalStart = defaults?.start
@@ -384,6 +386,7 @@ export default function Console() {
       duration_s: effDuration,
       cn0: effCn0,
       gain: effGain,
+      atten_db: effAtten,
       tx: txAfterGenerate,
       loop: payloadMode === 'static' || payloadMode === 'route' ? effLoop : false,
       geometry:
@@ -700,7 +703,7 @@ export default function Console() {
             </div>
             <div className="kv">
               <span>默认参数</span>
-              <b>{effLoop ? '持续发射' : `${effDuration} s`} · C/N0 {effCn0} · gain {effGain} dB</b>
+              <b>{effLoop ? '持续发射' : `${effDuration} s`} · C/N0 {effCn0} · gain {effGain} dB · 衰减 {effAtten} dB</b>
             </div>
           </Space>
           <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
@@ -968,6 +971,12 @@ export default function Console() {
                       <Text type="secondary">发射增益（{effGain} dB）</Text>
                       <Slider min={0} max={40} value={effGain} onChange={(v) => setGain(v)} />
                     </div>
+                    <div>
+                      <Text type="secondary">
+                        数字衰减（{effAtten} dB，手机贴近测试建议 40–60）
+                      </Text>
+                      <Slider min={0} max={80} value={effAtten} onChange={(v) => setAtten(v)} />
+                    </div>
                     <Text type="secondary" style={{ fontSize: 12 }}>
                       这些值只影响本次任务；长期默认值在「默认参数」里改。
                     </Text>
@@ -1049,21 +1058,25 @@ export default function Console() {
           </Row>
           <Row gutter={12}>
             <Col span={12}>
+              <Form.Item name="atten_db" label="数字衰减 dB（近距手机 40–60）">
+                <InputNumber min={0} max={90} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
               <Form.Item name="elev_mask" label="仰角门限 deg">
                 <InputNumber min={0} max={45} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col span={12}>
-              <Form.Item name="start_mode" label="信号起始时间">
-                <Select
-                  options={[
-                    { value: 'ephemeris', label: '自动（星历有效期内）' },
-                    { value: 'custom', label: '自定义' },
-                  ]}
-                />
-              </Form.Item>
-            </Col>
           </Row>
+          <Form.Item name="start_mode" label="信号起始时间">
+            <Select
+              options={[
+                { value: 'now', label: '当前时间（实时，推荐手机测试）' },
+                { value: 'ephemeris', label: '星历有效期中点（可重复）' },
+                { value: 'custom', label: '自定义' },
+              ]}
+            />
+          </Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.start_mode !== b.start_mode}>
             {({ getFieldValue }) =>
               getFieldValue('start_mode') === 'custom' ? (

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import gzip
 import hashlib
 import re
 import shutil
+import urllib.error
+import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -109,13 +112,17 @@ def get_ephemeris(eph_id: str) -> dict | None:
 
 async def save_upload(upload: UploadFile) -> dict:
     raw = await upload.read()
+    return save_bytes(raw, upload.filename or "nav.rnx")
+
+
+def save_bytes(raw: bytes, filename: str) -> dict:
     if not raw:
         raise ValueError("empty file")
     eph_dir().mkdir(parents=True, exist_ok=True)
     eph_id = "eph_" + uuid.uuid4().hex[:10]
     d = eph_dir() / eph_id
     d.mkdir(parents=True, exist_ok=True)
-    suffix = Path(upload.filename or "nav.rnx").suffix or ".rnx"
+    suffix = Path(filename or "nav.rnx").suffix or ".rnx"
     path = d / f"nav{suffix}"
     path.write_bytes(raw)
     info = _inspect(path)
@@ -124,7 +131,7 @@ async def save_upload(upload: UploadFile) -> dict:
         raise ValueError("not a RINEX file (missing END OF HEADER)")
     meta = {
         "id": eph_id,
-        "filename": upload.filename,
+        "filename": filename,
         "path": str(path),
         "sha256": _sha256(path),
         "uploaded_at": datetime.now(timezone.utc).isoformat(),
@@ -132,6 +139,30 @@ async def save_upload(upload: UploadFile) -> dict:
     }
     atomic_write_json(d / "meta.json", meta)
     return meta
+
+
+def fetch_latest() -> dict:
+    """Download the current UTC day's mixed broadcast navigation file (BKG)."""
+    now = datetime.now(timezone.utc)
+    year = now.year
+    doy = now.timetuple().tm_yday
+    base = f"https://igs.bkg.bund.de/root_ftp/IGS/BRDC/{year}/{doy:03d}"
+    names = [
+        f"BRDC00WRD_S_{year}{doy:03d}0000_01D_MN.rnx.gz",
+        f"BRDC00WRD_R_{year}{doy:03d}0000_01D_MN.rnx.gz",
+    ]
+    errors: list[str] = []
+    for name in names:
+        url = f"{base}/{name}"
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "gnss-b210/0.1"})
+            with urllib.request.urlopen(request, timeout=45) as response:
+                payload = response.read()
+            raw = gzip.decompress(payload) if name.endswith(".gz") else payload
+            return save_bytes(raw, name.removesuffix(".gz"))
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            errors.append(f"{name}: {exc}")
+    raise ValueError("无法下载当天星历：" + "; ".join(errors))
 
 
 def delete_ephemeris(eph_id: str) -> bool:

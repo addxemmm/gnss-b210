@@ -96,6 +96,10 @@ export async function uploadEphemeris(file: File): Promise<EphemerisMeta> {
   return json(await fetch('/api/v1/ephemeris/upload', { method: 'POST', body: form }))
 }
 
+export async function fetchLatestEphemeris(): Promise<EphemerisMeta> {
+  return json(await fetch('/api/v1/ephemeris/fetch-latest', { method: 'POST' }))
+}
+
 export async function deleteEphemeris(id: string): Promise<void> {
   await json(await fetch(`/api/v1/ephemeris/${id}`, { method: 'DELETE' }))
 }
@@ -230,7 +234,8 @@ export type QuickDefaults = {
   elev_mask: number
   max_sat: number
   gain: number
-  start_mode: 'ephemeris' | 'custom'
+  atten_db: number
+  start_mode: 'now' | 'ephemeris' | 'custom'
   start: string
   loop: boolean
   tx_after_generate: boolean
@@ -307,6 +312,7 @@ export type QuickStartPayload = {
   duration_s?: number
   cn0?: number
   gain?: number
+  atten_db?: number
   tx?: boolean
   loop?: boolean
   start?: string | null

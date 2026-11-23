@@ -11,10 +11,11 @@ import {
   Upload,
   message,
 } from 'antd'
-import { DeleteOutlined, InboxOutlined } from '@ant-design/icons'
+import { DeleteOutlined, InboxOutlined, CloudDownloadOutlined } from '@ant-design/icons'
 import type { UploadProps } from 'antd'
 import {
   deleteEphemeris,
+  fetchLatestEphemeris,
   getEphemeris,
   uploadEphemeris,
   type EphemerisMeta,
@@ -31,6 +32,7 @@ function bytes(n: number): string {
 export default function Ephemeris() {
   const [items, setItems] = useState<EphemerisMeta[]>([])
   const [loading, setLoading] = useState(false)
+  const [fetching, setFetching] = useState(false)
 
   const load = async () => {
     setLoading(true)
@@ -74,14 +76,38 @@ export default function Ephemeris() {
     }
   }
 
+  const fetchLatest = async () => {
+    setFetching(true)
+    try {
+      const meta = await fetchLatestEphemeris()
+      message.success(`已获取当天星历 ${meta.filename}`)
+      await load()
+    } catch (e) {
+      message.error(String(e))
+    } finally {
+      setFetching(false)
+    }
+  }
+
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Alert
         type="info"
         showIcon
-        message="上传 RINEX 2/3 导航文件（GPS brdc*.n / *.rnx）。生成任务会读取该文件。"
+        message="上传 RINEX 2/3 导航文件（GPS brdc*.n / *.rnx），或直接点「获取当天星历」。生成任务会读取该文件。"
       />
-      <Card title="星历文件">
+      <Card
+        title="星历文件"
+        extra={
+          <Button
+            icon={<CloudDownloadOutlined />}
+            loading={fetching}
+            onClick={fetchLatest}
+          >
+            获取当天星历
+          </Button>
+        }
+      >
         <Upload.Dragger {...props} style={{ marginBottom: 16 }}>
           <p className="ant-upload-drag-icon">
             <InboxOutlined />

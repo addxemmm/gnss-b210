@@ -103,6 +103,8 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
     ]
     if p.get("max_sat"):
         cmd += ["--max-sat", str(int(p["max_sat"]))]
+    if p.get("atten_db"):
+        cmd += ["--tx-backoff-db", str(float(p["atten_db"]))]
     if p.get("trajectory"):
         cmd += ["--trajectory", str(p["trajectory"])]
     return cmd

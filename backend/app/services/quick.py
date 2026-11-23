@@ -231,6 +231,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     duration = float(req.get("duration_s") or doc["duration_s"])
     fs = float(req.get("fs") or doc["fs"])
     gain = float(req.get("gain") if req.get("gain") is not None else doc["gain"])
+    atten = float(req.get("atten_db") if req.get("atten_db") is not None else doc["atten_db"])
     cn0 = float(req.get("cn0") or doc["cn0"])
 
     params: dict[str, Any] = {
@@ -246,6 +247,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "cn0": cn0,
         "elev_mask": float(doc["elev_mask"]),
         "max_sat": int(doc["max_sat"]),
+        "atten_db": atten,
         "quick": True,
         "mode": req["mode"],
         "loop": bool(req.get("loop") if req.get("loop") is not None else doc["loop"]),
@@ -465,6 +467,8 @@ def _generate_live_chunk(
         f"--alt={plan['alt']}",
         "--max-sat",
         str(int(params["max_sat"])),
+        "--tx-backoff-db",
+        str(params.get("atten_db", 0.0)),
     ]
     if plan.get("trajectory"):
         cmd += ["--trajectory", str(plan["trajectory"])]

@@ -25,8 +25,9 @@ DEFAULT_DOC: dict = {
     "elev_mask": 5.0,
     "max_sat": 12,
     "gain": 0.0,
-    # "ephemeris" -> middle of the uploaded nav file; "custom" -> use start
-    "start_mode": "ephemeris",
+    "atten_db": 40.0,
+    # "now" -> current UTC; "ephemeris" -> middle of the nav file
+    "start_mode": "now",
     "start": "2026-11-22T12:00:00Z",
     "loop": True,
     "tx_after_generate": True,
@@ -102,10 +103,20 @@ def _parse_iso(value: str | None) -> datetime | None:
 
 
 def resolve_start(meta: dict | None) -> str:
-    """Pick a signal start time inside the ephemeris validity window."""
+    """Pick a signal start time.
+
+    ``now`` keeps the simulated clock aligned with the receiver's current time,
+    which makes phone hot-start acquisition much more likely.  ``ephemeris``
+    uses the middle of the uploaded navigation file (good for repeatable demos).
+    """
     doc = load()
-    if doc.get("start_mode") == "custom" and doc.get("start"):
+    mode = doc.get("start_mode")
+    if mode == "custom" and doc.get("start"):
         return str(doc["start"])
+    if mode == "now":
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        now = now.replace(second=(now.second // 10) * 10)
+        return now.isoformat().replace("+00:00", "Z")
     if meta:
         first = _parse_iso(meta.get("first_epoch"))
         last = _parse_iso(meta.get("last_epoch"))

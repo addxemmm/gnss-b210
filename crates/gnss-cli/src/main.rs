@@ -80,6 +80,11 @@ struct Args {
     #[arg(long, default_value_t = 3000.0)]
     agc_rms: f64,
 
+    /// Digital back-off in dB before quantization (0..90); lowers the RF level
+    /// for close-range receivers without external attenuators
+    #[arg(long, default_value_t = 0.0)]
+    tx_backoff_db: f64,
+
     /// Suppress progress and warnings
     #[arg(long)]
     quiet: bool,
@@ -160,6 +165,7 @@ fn main() -> Result<()> {
         max_satellites: args.max_sat,
         seed: args.seed,
         agc_target_rms: args.agc_rms,
+        digital_atten_db: args.tx_backoff_db,
         leap_seconds,
     };
 
