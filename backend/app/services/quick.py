@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -25,9 +26,9 @@ _session: dict[str, Any] | None = None
 _health_cache: tuple[float, dict] | None = None
 
 # Live (continuous) mode: generate fixed chunks while the TX plays them.
-LIVE_CHUNK_S = 20.0
+LIVE_CHUNK_S = 60.0
 LIVE_PREBUFFER = 2
-LIVE_MAX_AHEAD = 4
+LIVE_MAX_AHEAD = 3
 LIVE_TX_CAP_S = 8 * 3600.0
 
 
@@ -72,9 +73,36 @@ def _public(session: dict[str, Any]) -> dict[str, Any]:
         rc = proc.poll()
         out["tx_running"] = rc is None
         out["tx_exit_code"] = rc
+    tx_log: Path | None = None
+    if session.get("stream_dir"):
+        tx_log = Path(session["stream_dir"]) / "tx.log"
+    elif session.get("job_id"):
+        tx_log = jobs.job_dir(session["job_id"]) / "tx.log"
+    if tx_log is not None and tx_log.exists():
+        sent = _last_tx_progress(tx_log)
+        if sent is not None:
+            out["tx_sent_s"] = sent
     if session.get("created_ts"):
         out["age_s"] = round(time.time() - session["created_ts"], 1)
     return out
+
+
+_PROGRESS_RE = re.compile(r"progress:\s*([0-9.]+)\s*s\s*/")
+
+
+def _last_tx_progress(path: Path) -> float | None:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines[-40:]):
+        match = _PROGRESS_RE.search(line)
+        if match:
+            try:
+                return float(match.group(1))
+            except ValueError:
+                return None
+    return None
 
 
 def status() -> dict:

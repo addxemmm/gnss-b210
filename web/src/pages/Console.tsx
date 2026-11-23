@@ -441,9 +441,10 @@ export default function Console() {
   const st = shortState(sessionState)
   const progressPct = Math.round((session?.progress ?? 0) * 100)
   const txElapsed =
-    sessionState === 'transmitting' && session?.tx_started_at
+    session?.tx_sent_s ??
+    (sessionState === 'transmitting' && session?.tx_started_at
       ? Math.max(0, (clock - new Date(session.tx_started_at).getTime()) / 1000)
-      : 0
+      : 0)
   const txDuration = session?.tx_duration_s ?? effDuration
   const txPct = Math.min(100, Math.round((txElapsed / Math.max(1, txDuration)) * 100))
   const genStart = session?.generated_started_at
@@ -819,7 +820,7 @@ export default function Console() {
                 <Text type="secondary" style={{ fontSize: 12 }}>
                   {mode === 'route' && routeDuration
                     ? `路线运动约 ${Math.round(routeDuration)} s；到终点后原地保持，继续发射，直到点「停止」。`
-                    : '每 20 s 流式生成一段并接续发射，GPS 时间连续；点「停止」结束。'}
+                    : '每 60 s 流式生成一段并接续发射，GPS 时间连续；点「停止」结束。'}
                 </Text>
               </div>
             ) : (

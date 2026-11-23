@@ -273,6 +273,7 @@ export type QuickSession = {
   tx_running?: boolean
   tx_exit_code?: number | null
   tx_started_at?: string
+  tx_sent_s?: number
   tx_duration_s?: number
   age_s?: number
   error?: string | null
