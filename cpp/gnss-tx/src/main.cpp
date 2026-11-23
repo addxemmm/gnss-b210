@@ -56,8 +56,9 @@ int main(int argc, char** argv) {
 
     // NOTE: Stage G adds the streaming loop. For now, open and report only.
     auto usrp = uhd::usrp::multi_usrp::make(args);
+    auto info = usrp->get_usrp_tx_info();
     std::cout << "device: " << usrp->get_mboard_name() << " serial "
-              << usrp->get_usrp_tx_info().at("mboard_serial") << "\n";
+              << info["mboard_serial"] << "\n";
     std::cout << "NO STREAM IMPLEMENTED (Stage G).\n";
     return 0;
 }
