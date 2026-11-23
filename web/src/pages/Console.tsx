@@ -423,6 +423,14 @@ export default function Console() {
       .filter((g) => g.options.length > 0)
   }, [caps])
 
+  const signalImplemented = useMemo(
+    () =>
+      (caps?.signals ?? []).some(
+        (s) => `${s.system} ${s.signal}` === signal && s.status === 'implemented',
+      ),
+    [caps, signal],
+  )
+
   const planRoute = async (pts: Waypoint[]) => {
     if (pts.length < 2) {
       setPlan(null)
@@ -981,7 +989,7 @@ export default function Console() {
               <ExperimentOutlined style={{ color: '#1677ff' }} />
               <Text strong>{mode === 'static' ? '静态定位模拟' : '路径运动模拟'}</Text>
             </Space>
-            <Tag color={signal === IMPLEMENTED_SIGNAL ? 'blue' : 'orange'}>{signal}</Tag>
+            <Tag color={signalImplemented ? 'blue' : 'orange'}>{signal}</Tag>
           </Space>
           <Divider style={{ margin: '10px 0' }} />
           <Space direction="vertical" size={6} style={{ width: '100%' }}>
@@ -999,7 +1007,10 @@ export default function Console() {
             </div>
             <div className="kv">
               <span>信号</span>
-              <b>{effFs / 1e6} Msps · 1575.42 MHz · BPSK(1)</b>
+              <b>
+                {effFs / 1e6} Msps · 1575.42 MHz ·{' '}
+                {signal.includes('Galileo') ? 'BPSK(1) + BOC/CBOC' : 'BPSK(1)'}
+              </b>
             </div>
             <div className="kv">
               <span>信号时间</span>
@@ -1015,7 +1026,7 @@ export default function Console() {
             </div>
           </Space>
           <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
-            已实现：GPS L1 C/A；Galileo / BeiDou / GLONASS / QZSS / NavIC 规划中。
+            已实现：GPS L1 C/A、Galileo E1、GPS+Galileo；BeiDou / GLONASS / QZSS / NavIC 规划中。
           </Text>
           <Button
             block
