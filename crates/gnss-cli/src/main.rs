@@ -80,6 +80,10 @@ struct Args {
     #[arg(long)]
     no_gps: bool,
 
+    /// Zero Galileo clock/BGD for diagnosis (broadcast and generated signal)
+    #[arg(long)]
+    gal_simple_clock: bool,
+
     /// Maximum number of Galileo satellites when --galileo is set
     #[arg(long, default_value_t = 8)]
     gal_max_sat: usize,
@@ -177,6 +181,7 @@ fn main() -> Result<()> {
         max_satellites: args.max_sat,
         galileo: args.galileo,
         no_gps: args.no_gps,
+        gal_simple_clock: args.gal_simple_clock,
         galileo_max_satellites: args.gal_max_sat,
         seed: args.seed,
         agc_target_rms: args.agc_rms,

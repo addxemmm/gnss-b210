@@ -259,6 +259,7 @@ pub fn build_galileo_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    simple_clock: bool,
 ) -> Vec<Channel> {
     let setups = select_galileo(
         nav,
@@ -272,7 +273,18 @@ pub fn build_galileo_channels(
     let total_samples = (duration * sample_rate).round() as u64;
     let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
     let mut channels = Vec::with_capacity(setups.len() * 2);
-    for (setup, gal) in setups {
+    for (setup, mut gal) in setups {
+        if simple_clock {
+            gal.af0 = 0.0;
+            gal.af1 = 0.0;
+            gal.af2 = 0.0;
+            gal.bgd_e5a_e1 = 0.0;
+            gal.bgd_e5b_e1 = 0.0;
+        }
+        let setup = ChannelSetup {
+            eph: gal.as_ephemeris(),
+            ..setup
+        };
         let Some(b_code) = e1_code(gal.svid, false) else {
             continue;
         };

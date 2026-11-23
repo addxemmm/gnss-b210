@@ -40,6 +40,8 @@ pub struct SimConfig {
     pub galileo: bool,
     /// Suppress GPS L1 C/A (used for Galileo-only scenarios).
     pub no_gps: bool,
+    /// Broadcast/generate zero Galileo clock and group delay (diagnostic).
+    pub gal_simple_clock: bool,
     pub galileo_max_satellites: usize,
     pub seed: u64,
     pub agc_target_rms: f64,
@@ -155,6 +157,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.galileo_max_satellites,
             cfg.cn0_dbhz,
+            cfg.gal_simple_clock,
         );
         channels.extend(gal);
     }
@@ -254,6 +257,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "galileo": cfg.galileo,
             "galileo_max_satellites": cfg.galileo_max_satellites,
             "no_gps": cfg.no_gps,
+            "gal_simple_clock": cfg.gal_simple_clock,
             "noise_seed": cfg.seed,
             "agc_target_rms_lsb": cfg.agc_target_rms,
             "digital_atten_db": cfg.digital_atten_db
@@ -624,6 +628,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             max_satellites: 1,
             galileo: false,
             no_gps: false,
+            gal_simple_clock: false,
             galileo_max_satellites: 0,
             seed: 1,
             agc_target_rms: 3000.0,
