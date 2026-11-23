@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from .config import settings
+from ..config import settings
 
 
 def _run(cmd: list[str], timeout: int = 20) -> tuple[int, str, str]:
