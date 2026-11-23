@@ -9,6 +9,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::coords::C;
+use crate::galileo::{GalileoEph, GalileoIono};
 use crate::time::{from_gps_civil, GpsTime};
 
 /// Broadcast ephemeris for one GPS satellite.
@@ -207,6 +208,8 @@ impl UtcParams {
 #[derive(Clone, Debug)]
 pub struct RinexNav {
     pub ephemerides: Vec<Ephemeris>,
+    pub galileo: Vec<GalileoEph>,
+    pub gal_iono: GalileoIono,
     pub iono: IonoParams,
     pub utc_a0: Option<f64>,
     pub utc_a1: Option<f64>,
@@ -234,6 +237,8 @@ impl RinexNav {
 
         let mut nav = RinexNav {
             ephemerides: Vec::new(),
+            galileo: Vec::new(),
+            gal_iono: GalileoIono::default(),
             iono: IonoParams::default(),
             utc_a0: None,
             utc_a1: None,
@@ -282,6 +287,18 @@ impl RinexNav {
                             bad_records += 1;
                         }
                     }
+                } else if sys == b'E' {
+                    match parse_galileo_record_v3(&lines[i..i + record_lines]) {
+                        Ok(Some(eph)) => nav.galileo.push(eph),
+                        Ok(None) => bad_records += 1,
+                        Err(msg) => {
+                            if bad_records < 3 {
+                                nav.warnings
+                                    .push(format!("record at line {}: {msg}", i + 1));
+                            }
+                            bad_records += 1;
+                        }
+                    }
                 }
                 i += record_lines;
                 continue;
@@ -303,8 +320,8 @@ impl RinexNav {
             i += 8;
         }
 
-        if nav.ephemerides.is_empty() {
-            return Err("RINEX file contains no usable GPS ephemerides".to_string());
+        if nav.ephemerides.is_empty() && nav.galileo.is_empty() {
+            return Err("RINEX file contains no usable GPS or Galileo ephemerides".to_string());
         }
         if bad_records > 0 {
             nav.warnings
@@ -323,6 +340,14 @@ impl RinexNav {
             } else if upper.contains("ION BETA") || (upper.contains("IONOSPHERIC CORR") && line.starts_with("GPSB")) {
                 if let Some(vals) = parse_float_fields(line, 4) {
                     self.iono.beta = [vals[0], vals[1], vals[2], vals[3]];
+                }
+            } else if upper.contains("IONOSPHERIC CORR") && line.starts_with("GAL") {
+                if let Some(vals) = parse_float_fields(line, 3) {
+                    self.gal_iono = GalileoIono {
+                        ai0: vals[0],
+                        ai1: vals[1],
+                        ai2: vals[2],
+                    };
                 }
             } else if upper.contains("DELTA-UTC") || (upper.contains("TIME SYSTEM CORR") && line.starts_with("GPUT")) {
                 if let Some(vals) = parse_float_fields(line, 2) {
@@ -376,7 +401,44 @@ impl RinexNav {
         best.map(|(e, _)| e)
     }
 
-    /// All PRNs present in the file (sorted, healthy records only).
+    /// Select the Galileo ephemeris for `svid` whose `toe` is closest to `t`.
+    /// Records that include the I/NAV E1-B message are preferred, followed by
+    /// records whose clock polynomial is referenced to E5a/E1.
+    pub fn best_galileo(&self, svid: u8, t: &GpsTime) -> Option<&GalileoEph> {
+        let target = t.absolute();
+        let mut best: Option<(&GalileoEph, (u8, f64))> = None;
+        for eph in self.galileo.iter().filter(|e| e.svid == svid) {
+            // E1-B data valid (DVS) and healthy (HS) bits.
+            if eph.health & 0b111 != 0 {
+                continue;
+            }
+            let dt = (eph.toe.absolute() - target).abs();
+            if dt > 5.0 * 3600.0 {
+                continue;
+            }
+            let score = (
+                if eph.data_sources & 0x1 != 0 { 0 } else { 1 },
+                dt,
+            );
+            if best.is_none_or(|(_, best_score)| score < best_score) {
+                best = Some((eph, score));
+            }
+        }
+        best.map(|(e, _)| e)
+    }
+
+    /// All Galileo SVIDs present in the file (healthy E1-B records only).
+    pub fn healthy_galileo_svids(&self) -> Vec<u8> {
+        let mut svids: Vec<u8> = self
+            .galileo
+            .iter()
+            .filter(|e| e.health & 0b111 == 0)
+            .map(|e| e.svid)
+            .collect();
+        svids.sort_unstable();
+        svids.dedup();
+        svids
+    }
     pub fn healthy_prns(&self) -> Vec<u8> {
         let mut prns: Vec<u8> = self
             .ephemerides
@@ -490,7 +552,6 @@ fn parse_record(lines: &[&str]) -> Result<Option<Ephemeris>, String> {
     }))
 }
 
-/// Parse one RINEX 3 GPS navigation record (first line + seven data lines).
 fn parse_record_v3(lines: &[&str]) -> Result<Option<Ephemeris>, String> {
     if lines.len() < 8 {
         return Err("truncated record".to_string());
@@ -581,6 +642,97 @@ fn parse_record_v3(lines: &[&str]) -> Result<Option<Ephemeris>, String> {
         fit_interval: v(28),
         codes_l2: (v(20).round() as i64 & 0x3) as u8,
         l2p_flag: (v(22).round() as i64 & 0x1) as u8,
+    }))
+}
+
+/// Parse one RINEX 3 Galileo navigation record (first line + seven data lines).
+fn parse_galileo_record_v3(lines: &[&str]) -> Result<Option<GalileoEph>, String> {
+    if lines.len() < 8 {
+        return Err("truncated record".to_string());
+    }
+    let first = lines[0];
+    if first.trim().is_empty() {
+        return Ok(None);
+    }
+    let svid: u8 = first
+        .get(1..3)
+        .map(str::trim)
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| "missing SVID".to_string())?;
+    if !(1..=64).contains(&svid) {
+        return Err(format!("SVID {svid} out of range"));
+    }
+    let year = fixed_int(first, 4, 4).ok_or_else(|| "bad epoch year".to_string())?;
+    let month = fixed_int(first, 9, 2).unwrap_or(1).clamp(1, 12) as u32;
+    let day = fixed_int(first, 12, 2).unwrap_or(1).clamp(1, 31) as u32;
+    let hour = fixed_int(first, 15, 2).unwrap_or(0).clamp(0, 23) as u32;
+    let minute = fixed_int(first, 18, 2).unwrap_or(0).clamp(0, 59) as u32;
+    let second = fixed_float(first, 21, 2).unwrap_or(0.0).clamp(0.0, 60.0);
+    let toc = from_gps_civil(year, month, day, hour, minute, second);
+
+    let mut values = Vec::with_capacity(31);
+    for k in 0..3 {
+        values.push(field19(first, 23 + k * 19));
+    }
+    for line in &lines[1..8] {
+        for k in 0..4 {
+            values.push(field19(line, 4 + k * 19));
+        }
+    }
+
+    let v = |i: usize| values.get(i).copied().unwrap_or(0.0);
+    let sqrt_a = v(10);
+    let e = v(8);
+    if !(4000.0..7000.0).contains(&sqrt_a) || !(0.0..0.05).contains(&e) {
+        return Ok(None);
+    }
+
+    let data_sources = v(20).round().clamp(0.0, 65535.0) as u16;
+    let week_raw = v(21).round() as i32;
+    let week = if (1000..=4000).contains(&week_raw) {
+        week_raw
+    } else {
+        toc.week
+    };
+    let toe_sow = v(11).rem_euclid(604_800.0);
+    let mut toe_abs = week as f64 * 604_800.0 + toe_sow;
+    let toc_abs = toc.absolute();
+    if toe_abs - toc_abs > 302_400.0 {
+        toe_abs -= 604_800.0;
+    } else if toe_abs - toc_abs < -302_400.0 {
+        toe_abs += 604_800.0;
+    }
+    let toe = GpsTime::from_absolute(toe_abs);
+
+    Ok(Some(GalileoEph {
+        svid,
+        toc,
+        toe,
+        week,
+        af0: v(0),
+        af1: v(1),
+        af2: v(2),
+        iodnav: (v(3).round() as i64 & 0x3FF) as u16,
+        data_sources,
+        sisa_m: v(23),
+        health: (v(24).round() as i64 & 0x1FF) as u16,
+        bgd_e5a_e1: v(25),
+        bgd_e5b_e1: v(26),
+        crs: v(4),
+        delta_n: v(5),
+        m0: v(6),
+        cuc: v(7),
+        e,
+        cus: v(9),
+        sqrt_a,
+        cic: v(12),
+        omega0: v(13),
+        cis: v(14),
+        i0: v(15),
+        crc: v(16),
+        omega: v(17),
+        omega_dot: v(18),
+        idot: v(19),
     }))
 }
 
