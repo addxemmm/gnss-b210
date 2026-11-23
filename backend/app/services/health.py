@@ -102,7 +102,7 @@ def health() -> dict[str, Any]:
         warnings.append(f"USB speed is {usb}, expected 5000M")
     if disk <= 20:
         warnings.append(f"disk free {disk} GB, expected >20 GB")
-    warnings.append("no GPSDO: internal clock is fine for functional tests, not for timing/velocity metrology")
+    warnings.append("no GPSDO (optional): short functional tests OK; timing/velocity/long runs need external 10 MHz + PPS")
     checks = {
         "fpga": fpga["ok"],
         "device": dev["found"],

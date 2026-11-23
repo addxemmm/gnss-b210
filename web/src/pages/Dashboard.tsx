@@ -87,8 +87,8 @@ export default function Dashboard() {
           type="warning"
           showIcon
           icon={<WarningOutlined />}
-          message="未检测到 GPSDO"
-          description="当前使用内部时钟，适合功能验证；时间/速度/长时定位的定量测试需要外部 10 MHz + PPS。"
+          message="未检测到 GPSDO（非必须）"
+          description="短时功能验证/定位可忽略；定量时间/速度、长时间运行、双设备同步、载波相位/RTK 需要外部 10 MHz + PPS。"
         />
       )}
 
