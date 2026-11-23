@@ -183,7 +183,7 @@ export default function Console() {
   const [caps, setCaps] = useState<GnssCapabilities | null>(null)
   const [mode, setMode] = useState<SceneMode>('static')
   const [providerId, setProviderId] = useState<MapProviderId>(
-    outsideChina(DEFAULT_POINT.lat, DEFAULT_POINT.lon) ? 'esri-imagery' : DEFAULT_PROVIDER.id,
+    outsideChina(DEFAULT_POINT.lat, DEFAULT_POINT.lon) ? 'osm' : DEFAULT_PROVIDER.id,
   )
   const [waypoints, setWaypoints] = useState<Waypoint[]>([])
   const [plan, setPlan] = useState<RoutePlan | null>(null)

@@ -90,7 +90,7 @@ function FlyTo({ lat, lon }: { lat: number; lon: number }) {
 export default function Scene() {
   const [providerId, setProviderId] = useState<MapProviderId>(
     (DEFAULT_POINT.lon < 72.004 || DEFAULT_POINT.lon > 137.8347 || DEFAULT_POINT.lat < 0.8293 || DEFAULT_POINT.lat > 55.8271)
-      ? 'esri-imagery'
+      ? 'osm'
       : DEFAULT_PROVIDER.id,
   )
   const [sceneMode, setSceneMode] = useState<SceneMode>('static')
