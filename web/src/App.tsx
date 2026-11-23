@@ -10,6 +10,11 @@ import {
 import { Layout, Menu, Typography } from 'antd'
 import Dashboard from './pages/Dashboard'
 import Scene from './pages/Scene'
+import Motion from './pages/Motion'
+import Gnss from './pages/Gnss'
+import Ephemeris from './pages/Ephemeris'
+import Jobs from './pages/Jobs'
+import Settings from './pages/Settings'
 
 const { Header, Sider, Content } = Layout
 const { Text } = Typography
@@ -68,11 +73,19 @@ export default function App() {
             <Dashboard />
           ) : page === 'scene' ? (
             <Scene />
+          ) : page === 'motion' ? (
+            <Motion />
+          ) : page === 'gnss' ? (
+            <Gnss />
+          ) : page === 'ephemeris' ? (
+            <Ephemeris />
+          ) : page === 'jobs' ? (
+            <Jobs />
+          ) : page === 'settings' ? (
+            <Settings />
           ) : (
             <div className="placeholder">
-              <Text type="secondary">
-                {title} 将在后续里程碑实现。当前先完成设备健康检查与任务骨架。
-              </Text>
+              <Text type="secondary">{title} 将在后续里程碑实现。</Text>
             </div>
           )}
         </Content>

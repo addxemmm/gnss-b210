@@ -24,8 +24,145 @@ export type Health = {
   version: string
 }
 
+export type EphemerisMeta = {
+  id: string
+  filename: string
+  path: string
+  sha256: string
+  uploaded_at: string
+  rinex_version: string
+  records_approx: number
+  size_bytes: number
+}
+
+export type Job = {
+  id: string
+  name: string
+  state: 'queued' | 'running' | 'finished' | 'failed' | 'stopped'
+  created_at: string
+  started_at?: string | null
+  ended_at?: string | null
+  exit_code?: number | null
+  error?: string | null
+  params: Record<string, unknown>
+  artifacts: string[]
+  progress: number
+}
+
+async function json<T>(r: Response): Promise<T> {
+  if (!r.ok) {
+    const text = await r.text()
+    throw new Error(`HTTP ${r.status}: ${text}`)
+  }
+  return r.json() as Promise<T>
+}
+
 export async function getHealth(): Promise<Health> {
-  const r = await fetch('/api/v1/health', { cache: 'no-store' })
-  if (!r.ok) throw new Error(`health ${r.status}`)
-  return r.json()
+  return json(await fetch('/api/v1/health', { cache: 'no-store' }))
+}
+
+export async function getEphemeris(): Promise<EphemerisMeta[]> {
+  const r = await json<{ items: EphemerisMeta[] }>(await fetch('/api/v1/ephemeris'))
+  return r.items
+}
+
+export async function uploadEphemeris(file: File): Promise<EphemerisMeta> {
+  const form = new FormData()
+  form.append('file', file)
+  return json(await fetch('/api/v1/ephemeris/upload', { method: 'POST', body: form }))
+}
+
+export async function deleteEphemeris(id: string): Promise<void> {
+  await json(await fetch(`/api/v1/ephemeris/${id}`, { method: 'DELETE' }))
+}
+
+export async function getJobs(): Promise<Job[]> {
+  const r = await json<{ items: Job[] }>(await fetch('/api/v1/jobs'))
+  return r.items
+}
+
+export async function getJob(id: string): Promise<Job> {
+  return json(await fetch(`/api/v1/jobs/${id}`))
+}
+
+export async function createJob(params: Record<string, unknown>): Promise<Job> {
+  return json(
+    await fetch('/api/v1/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    }),
+  )
+}
+
+export async function startJob(id: string): Promise<Job> {
+  return json(await fetch(`/api/v1/jobs/${id}/start`, { method: 'POST' }))
+}
+
+export async function stopJob(id: string): Promise<Job> {
+  return json(await fetch(`/api/v1/jobs/${id}/stop`, { method: 'POST' }))
+}
+
+export async function getJobLogs(id: string, tail = 300): Promise<string> {
+  const r = await json<{ log: string }>(await fetch(`/api/v1/jobs/${id}/logs?tail=${tail}`))
+  return r.log
+}
+
+export type RouteItem = {
+  id: string
+  name?: string
+  geometry: { type: 'LineString'; coordinates: [number, number][] }
+  distance_m: number
+  duration_s: number
+  waypoints?: { lat: number; lon: number }[]
+}
+
+export async function getRoutes(): Promise<RouteItem[]> {
+  const r = await json<{ routes: RouteItem[] }>(await fetch('/api/v1/routes'))
+  return r.routes
+}
+
+export type MotionPreset = {
+  id: string
+  name: string
+  target_speed_mps: number
+  accel_mps2: number
+  decel_mps2: number
+}
+
+export async function getMotionPresets(): Promise<MotionPreset[]> {
+  const r = await json<{ presets: MotionPreset[] }>(await fetch('/api/v1/motion/presets'))
+  return r.presets
+}
+
+export type TrajectoryRequest = {
+  geometry: { type: 'LineString'; coordinates: [number, number][] }
+  profile: Record<string, unknown>
+  altitude_m?: number
+  rate_hz?: number
+}
+
+export type TrajectoryResponse = {
+  points: Array<{
+    t: number
+    lat: number
+    lon: number
+    alt: number
+    speed_mps: number
+    heading_deg: number
+    phase: string
+  }>
+  distance_m: number
+  duration_s: number
+  warnings?: string[]
+}
+
+export async function previewMotion(req: TrajectoryRequest): Promise<TrajectoryResponse> {
+  return json(
+    await fetch('/api/v1/motion/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    }),
+  )
 }
