@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .api.ephemeris import router as ephemeris_router
+from .api.geocode import router as geocode_router
 from .api.gnss import router as gnss_router
 from .api.jobs import router as jobs_router
 from .api.motion import router as motion_router
@@ -20,6 +21,7 @@ from .services import health
 app = FastAPI(title="GNSS-B210", version="0.1.0")
 app.include_router(routes_router)
 app.include_router(ephemeris_router)
+app.include_router(geocode_router)
 app.include_router(gnss_router)
 app.include_router(jobs_router)
 app.include_router(motion_router)

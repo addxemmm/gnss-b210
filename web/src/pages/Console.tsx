@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AutoComplete,
   Badge,
   Button,
   Card,
@@ -24,13 +25,19 @@ import {
 } from 'antd'
 import {
   AimOutlined,
+  ArrowDownOutlined,
+  ArrowUpOutlined,
   ControlOutlined,
   DeleteOutlined,
   EnvironmentOutlined,
   ExperimentOutlined,
+  FolderOpenOutlined,
   PauseCircleOutlined,
   PlayCircleFilled,
+  PlusOutlined,
   ReloadOutlined,
+  SaveOutlined,
+  SearchOutlined,
   SettingOutlined,
   ThunderboltOutlined,
   WarningOutlined,
@@ -48,18 +55,22 @@ import { DEFAULT_PROVIDER, MAP_PROVIDERS, providerById, type MapProviderId } fro
 import { fromWgs84, toWgs84, type LatLon } from '../lib/coords'
 import { useAppStore } from '../store/appStore'
 import {
+  geocode,
   getGnssCapabilities,
   getMotionPresets,
   getQuickStatus,
+  getRoutes,
   previewMotion,
   saveQuickDefaults,
   startQuickSim,
   stopQuickSim,
+  type GeoResult,
   type GnssCapabilities,
   type MotionPreset,
   type QuickDefaults,
   type QuickSession,
   type QuickStatus,
+  type RouteItem,
 } from '../lib/api'
 
 const { Text } = Typography
@@ -73,6 +84,15 @@ type RoutePlan = {
   duration_s: number
   provider: string
   warning?: string
+}
+
+type QueueSegment = {
+  id: string
+  geometry: RoutePlan['geometry']
+  distance_m: number
+  duration_s: number
+  start: Waypoint
+  end: Waypoint
 }
 
 const PRESET_META: Record<string, { label: string; emoji: string }> = {
@@ -91,6 +111,7 @@ const PRESET_META: Record<string, { label: string; emoji: string }> = {
 const DURATIONS = [30, 60, 90, 180, 300]
 const DEFAULT_POINT = { lat: -1.2864, lon: 36.8172, alt: 1795 } // Nairobi
 const IMPLEMENTED_SIGNAL = 'GPS L1 C/A'
+const QUEUE_COLORS = ['#1677ff', '#13c2c2', '#722ed1', '#eb2f96', '#fa8c16', '#52c41a']
 
 function outsideChina(lat: number, lon: number): boolean {
   return lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271
@@ -107,6 +128,17 @@ function straightGeometry(points: Waypoint[]) {
     type: 'LineString' as const,
     coordinates: points.map((p) => [p.lon, p.lat] as [number, number]),
   }
+}
+
+function lineDistance(points: [number, number][]): number {
+  let d = 0
+  for (let i = 1; i < points.length; i++) {
+    d += haversine(
+      { lat: points[i - 1][1], lon: points[i - 1][0] },
+      { lat: points[i][1], lon: points[i][0] },
+    )
+  }
+  return d
 }
 
 function haversine(a: Waypoint, b: Waypoint): number {
@@ -187,6 +219,17 @@ export default function Console() {
   )
   const [waypoints, setWaypoints] = useState<Waypoint[]>([])
   const [plan, setPlan] = useState<RoutePlan | null>(null)
+  const [queue, setQueue] = useState<QueueSegment[]>([])
+  const [routes, setRoutes] = useState<RouteItem[]>([])
+  const [saveQueueOpen, setSaveQueueOpen] = useState(false)
+  const [loadRouteOpen, setLoadRouteOpen] = useState(false)
+  const [queueName, setQueueName] = useState('')
+  const [geoOptions, setGeoOptions] = useState<
+    Array<{ value: string; label: string; lat: number; lon: number }>
+  >([])
+  const [geoValue, setGeoValue] = useState('')
+  const [geoLoading, setGeoLoading] = useState(false)
+  const geoSeq = useRef(0)
   const [planning, setPlanning] = useState(false)
   const [preset, setPreset] = useState('car_city')
   const [signal, setSignal] = useState(IMPLEMENTED_SIGNAL)
@@ -234,13 +277,75 @@ export default function Console() {
     })
   }, [plan, provider.crs])
 
-  const fitPositions = useMemo(
-    () =>
-      displayRoute.length > 1
-        ? displayRoute
-        : displayWaypoints.map((p) => [p.lat, p.lon] as [number, number]),
-    [displayRoute, displayWaypoints],
+  const currentSegment = useMemo<QueueSegment | null>(() => {
+    if (plan) {
+      const coords = plan.geometry.coordinates
+      if (coords.length < 2) return null
+      return {
+        id: 'current',
+        geometry: plan.geometry,
+        distance_m: plan.distance_m,
+        duration_s: plan.duration_s,
+        start: { lat: coords[0][1], lon: coords[0][0] },
+        end: {
+          lat: coords[coords.length - 1][1],
+          lon: coords[coords.length - 1][0],
+        },
+      }
+    }
+    if (waypoints.length >= 2) {
+      const geometry = straightGeometry(waypoints)
+      return {
+        id: 'current',
+        geometry,
+        distance_m: lineDistance(geometry.coordinates),
+        duration_s: 0,
+        start: waypoints[0],
+        end: waypoints[waypoints.length - 1],
+      }
+    }
+    return null
+  }, [plan, waypoints])
+
+  const segments = useMemo(
+    () => (currentSegment ? [...queue, currentSegment] : queue),
+    [queue, currentSegment],
   )
+
+  const combinedCoords = useMemo(() => {
+    const out: [number, number][] = []
+    for (const seg of segments) {
+      for (const coord of seg.geometry.coordinates) {
+        const last = out[out.length - 1]
+        if (!last || last[0] !== coord[0] || last[1] !== coord[1]) out.push(coord)
+      }
+    }
+    return out
+  }, [segments])
+
+  const combinedGeometry = useMemo(
+    () => ({ type: 'LineString' as const, coordinates: combinedCoords }),
+    [combinedCoords],
+  )
+  const combinedDistance = useMemo(() => lineDistance(combinedCoords), [combinedCoords])
+  const hasRoute = combinedCoords.length >= 2
+
+  const displayQueue = useMemo(
+    () =>
+      queue.map((seg) =>
+        seg.geometry.coordinates.map(([lon, lat]) => {
+          const p = fromWgs84(lat, lon, provider.crs)
+          return [p.lat, p.lon] as [number, number]
+        }),
+      ),
+    [queue, provider.crs],
+  )
+
+  const fitPositions = useMemo(() => {
+    const all = [...displayQueue.flat(), ...displayRoute]
+    if (all.length > 1) return all
+    return displayWaypoints.map((p) => [p.lat, p.lon] as [number, number])
+  }, [displayQueue, displayRoute, displayWaypoints])
 
   const defaults = status?.defaults
   const effDuration = duration ?? defaults?.defaults.duration_s ?? 90
@@ -269,17 +374,18 @@ export default function Console() {
   useEffect(() => {
     getMotionPresets().then(setPresets).catch(() => setPresets([]))
     getGnssCapabilities().then(setCaps).catch(() => setCaps(null))
+    getRoutes().then(setRoutes).catch(() => setRoutes([]))
   }, [])
 
-  // Expected motion duration for the current route + preset.
+  // Expected motion duration for the queued route + preset.
   useEffect(() => {
-    if (!plan || plan.geometry.coordinates.length < 2) {
+    if (!hasRoute) {
       setRouteDuration(null)
       return
     }
     let cancelled = false
     previewMotion({
-      geometry: plan.geometry,
+      geometry: combinedGeometry,
       profile: { preset },
       altitude_m: point.alt,
       rate_hz: 10,
@@ -293,7 +399,7 @@ export default function Console() {
     return () => {
       cancelled = true
     }
-  }, [plan, preset, point.alt])
+  }, [combinedCoords, combinedGeometry, hasRoute, preset, point.alt])
 
   const signalOptions = useMemo(() => {
     const signals = caps?.signals ?? []
@@ -365,17 +471,146 @@ export default function Console() {
     planRoute(next)
   }
 
+  const addCurrentToQueue = () => {
+    if (!currentSegment) {
+      message.warning('先在地图上规划一条路线')
+      return
+    }
+    const seg: QueueSegment = {
+      ...currentSegment,
+      id: `seg_${Date.now()}_${queue.length}`,
+    }
+    setQueue((prev) => [...prev, seg])
+    setWaypoints([seg.end])
+    setPlan(null)
+    message.success(`已加入路径队列（${queue.length + 1} 段）`)
+  }
+
+  const removeQueueSegment = (id: string) => {
+    setQueue((prev) => prev.filter((s) => s.id !== id))
+  }
+
+  const moveQueueSegment = (index: number, dir: -1 | 1) => {
+    setQueue((prev) => {
+      const next = [...prev]
+      const target = index + dir
+      if (target < 0 || target >= next.length) return prev
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next
+    })
+  }
+
+  const clearQueue = () => {
+    setQueue([])
+    setWaypoints([])
+    setPlan(null)
+  }
+
+  const saveQueue = async () => {
+    if (!hasRoute) {
+      message.warning('路径队列为空')
+      return
+    }
+    const name = queueName.trim() || `route-${new Date().toISOString().slice(0, 19)}`
+    try {
+      const r = await fetch('/api/v1/routes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          mode: routeModeForPreset(preset),
+          provider: plan?.provider ?? 'manual',
+          geometry: combinedGeometry,
+          distance_m: combinedDistance,
+          duration_s: routeDuration ?? 0,
+          steps: [],
+          waypoints: segments.flatMap((s) => [s.start, s.end]),
+        }),
+      })
+      if (!r.ok) throw new Error(await r.text())
+      message.success(`已保存路线「${name}」`)
+      setSaveQueueOpen(false)
+      setQueueName('')
+      getRoutes().then(setRoutes).catch(() => undefined)
+    } catch (e) {
+      message.error(String(e))
+    }
+  }
+
+  const loadRoute = (route: RouteItem) => {
+    const coords = route.geometry.coordinates
+    if (coords.length < 2) return
+    const seg: QueueSegment = {
+      id: `seg_${Date.now()}`,
+      geometry: route.geometry,
+      distance_m: route.distance_m,
+      duration_s: route.duration_s,
+      start: { lat: coords[0][1], lon: coords[0][0] },
+      end: {
+        lat: coords[coords.length - 1][1],
+        lon: coords[coords.length - 1][0],
+      },
+    }
+    setQueue([seg])
+    setWaypoints([seg.end])
+    setPlan(null)
+    setLoadRouteOpen(false)
+    message.success(`已加载路线「${route.name ?? route.id}」`)
+  }
+
+  const searchPlace = (value: string) => {
+    const term = value.trim()
+    if (term.length < 2) {
+      setGeoOptions([])
+      return
+    }
+    const seq = ++geoSeq.current
+    setGeoLoading(true)
+    window.setTimeout(async () => {
+      if (seq !== geoSeq.current) return
+      try {
+        const items: GeoResult[] = await geocode(term)
+        if (seq !== geoSeq.current) return
+        setGeoOptions(
+          items.map((item, i) => ({
+            value: String(i),
+            label: item.name,
+            lat: item.lat,
+            lon: item.lon,
+          })),
+        )
+      } catch {
+        if (seq === geoSeq.current) setGeoOptions([])
+      } finally {
+        if (seq === geoSeq.current) setGeoLoading(false)
+      }
+    }, 600)
+  }
+
+  const pickPlace = (value: string) => {
+    const item = geoOptions.find((o) => o.value === value)
+    if (!item) return
+    const p = { lat: item.lat, lon: item.lon }
+    if (mode === 'static') {
+      setStaticPoint({ ...p, alt: point.alt })
+    } else {
+      setWaypoints([p])
+      setPlan(null)
+    }
+    setGeoOptions([])
+    message.success(`已定位：${item.label}`)
+  }
+
   const startSim = async (overridePoint?: { lat: number; lon: number; alt?: number }) => {
     const payloadMode: SceneMode = overridePoint ? 'static' : mode
-    if (payloadMode === 'route') {
-      if (waypoints.length < 2) {
-        message.warning('路径模式至少需要两个点：先在地图上点两下')
-        return
-      }
+    if (payloadMode === 'route' && !hasRoute) {
+      message.warning('路径模式至少需要两个点，或先加入一条路径队列')
+      return
     }
+    const first = combinedCoords[0]
     const target =
-      payloadMode === 'route'
-        ? { lat: waypoints[0].lat, lon: waypoints[0].lon, alt: waypoints[0].alt ?? point.alt }
+      payloadMode === 'route' && first
+        ? { lat: first[1], lon: first[0], alt: point.alt }
         : overridePoint ?? point
     const payload = {
       mode: payloadMode,
@@ -392,7 +627,9 @@ export default function Console() {
       loop: payloadMode === 'static' || payloadMode === 'route' ? effLoop : false,
       geometry:
         payloadMode === 'route'
-          ? plan?.geometry ?? straightGeometry(waypoints)
+          ? hasRoute
+            ? combinedGeometry
+            : straightGeometry(waypoints)
           : null,
     }
     setStarting(true)
@@ -464,7 +701,7 @@ export default function Console() {
       : genElapsed
   const isLive = !!session?.live
 
-  const routeDistance = plan?.distance_m ?? 0
+  const routeDistance = combinedDistance
 
   return (
     <div className="console">
@@ -547,6 +784,17 @@ export default function Console() {
               />
             ) : (
               <>
+                {displayQueue.map((line, i) => (
+                  <Polyline
+                    key={`queue-${i}`}
+                    positions={line}
+                    pathOptions={{
+                      color: QUEUE_COLORS[i % QUEUE_COLORS.length],
+                      weight: 6,
+                      opacity: 0.95,
+                    }}
+                  />
+                ))}
                 {displayWaypoints.map((p, i) => (
                   <CircleMarker
                     key={`${p.lat}-${p.lon}-${i}`}
@@ -574,6 +822,28 @@ export default function Console() {
                 { label: '🛣️ 路径运动', value: 'route' },
               ]}
             />
+          </div>
+
+          <div className="console-overlay console-overlay-search">
+            <AutoComplete
+              value={geoValue}
+              options={geoOptions}
+              style={{ width: 268 }}
+              onSearch={searchPlace}
+              onChange={(v) => setGeoValue(v)}
+              onSelect={(v) => {
+                pickPlace(String(v))
+                setGeoValue('')
+              }}
+              notFoundContent={geoLoading ? '搜索中…' : null}
+            >
+              <Input
+                size="small"
+                allowClear
+                prefix={<SearchOutlined />}
+                placeholder="搜索地点（如 Nairobi）"
+              />
+            </AutoComplete>
           </div>
 
           <div className="console-overlay console-overlay-tr">
@@ -644,17 +914,18 @@ export default function Console() {
             </Space>
           ) : (
             <Space size="large" wrap>
-              <Text>航点 {waypoints.length}</Text>
+              {waypoints.length > 0 && <Text>航点 {waypoints.length}</Text>}
+              {segments.length > 0 && <Text>队列 {segments.length} 段</Text>}
               <Text type="secondary">
-                {plan
-                  ? `${(routeDistance / 1000).toFixed(2)} km · ${Math.round(plan.duration_s / 60)} min · ${plan.provider}${
+                {hasRoute
+                  ? `${(routeDistance / 1000).toFixed(2)} km${
                       routeDuration ? ` · 预计运动 ${Math.round(routeDuration)} s` : ''
-                    }`
+                    }${segments.length > 1 ? ' · 多段已拼接' : ''}`
                   : '至少添加 2 个点'}
               </Text>
-              {waypoints.length > 0 && (
+              {(waypoints.length > 0 || plan) && (
                 <Button size="small" icon={<DeleteOutlined />} onClick={() => { setWaypoints([]); setPlan(null) }}>
-                  清空航点
+                  清空当前航点
                 </Button>
               )}
               {waypoints.length > 1 && (
@@ -791,7 +1062,109 @@ export default function Console() {
                 当前预设目标速度{' '}
                 {presets.find((p) => p.id === preset)?.target_speed_mps ?? '—'} m/s，加减速由后端自动规划。
               </Text>
-              {waypoints.length > 0 && (
+
+              <Divider style={{ margin: '10px 0 8px' }} />
+              <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                <Text strong>
+                  路径队列{segments.length > 0 ? ` · ${segments.length} 段` : ''}
+                </Text>
+                <Space size={4}>
+                  <Button
+                    size="small"
+                    icon={<FolderOpenOutlined />}
+                    onClick={() => {
+                      getRoutes().then(setRoutes).catch(() => setRoutes([]))
+                      setLoadRouteOpen(true)
+                    }}
+                  >
+                    已存
+                  </Button>
+                  <Button
+                    size="small"
+                    icon={<SaveOutlined />}
+                    disabled={!hasRoute}
+                    onClick={() => setSaveQueueOpen(true)}
+                  >
+                    保存
+                  </Button>
+                </Space>
+              </Space>
+
+              {segments.length === 0 ? (
+                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
+                  地图点两下自动规划，右键可设置起点/终点；规划好点「加入队列」可拼接多段路径。
+                </Text>
+              ) : (
+                <div className="queue-list">
+                  {queue.map((seg, i) => (
+                    <div key={seg.id} className="queue-row">
+                      <Tag color={QUEUE_COLORS[i % QUEUE_COLORS.length]}>{i + 1}</Tag>
+                      <span className="queue-meta">
+                        <b>{(seg.distance_m / 1000).toFixed(2)} km</b>
+                        <br />
+                        {seg.start.lat.toFixed(4)}, {seg.start.lon.toFixed(4)} →{' '}
+                        {seg.end.lat.toFixed(4)}, {seg.end.lon.toFixed(4)}
+                      </span>
+                      <Space size={0}>
+                        <Button
+                          type="text"
+                          size="small"
+                          icon={<ArrowUpOutlined />}
+                          disabled={i === 0}
+                          onClick={() => moveQueueSegment(i, -1)}
+                        />
+                        <Button
+                          type="text"
+                          size="small"
+                          icon={<ArrowDownOutlined />}
+                          disabled={i === queue.length - 1}
+                          onClick={() => moveQueueSegment(i, 1)}
+                        />
+                        <Button
+                          type="text"
+                          size="small"
+                          danger
+                          icon={<DeleteOutlined />}
+                          onClick={() => removeQueueSegment(seg.id)}
+                        />
+                      </Space>
+                    </div>
+                  ))}
+                  {currentSegment && (
+                    <div className="queue-row queue-row-current">
+                      <Tag color="cyan">新</Tag>
+                      <span className="queue-meta">
+                        <b>{(currentSegment.distance_m / 1000).toFixed(2)} km</b>
+                        <br />
+                        待加入队列
+                      </span>
+                      <Button
+                        size="small"
+                        type="primary"
+                        ghost
+                        icon={<PlusOutlined />}
+                        onClick={addCurrentToQueue}
+                      >
+                        加入
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {queue.length > 0 && (
+                <Button
+                  size="small"
+                  danger
+                  icon={<DeleteOutlined />}
+                  style={{ marginTop: 6 }}
+                  onClick={clearQueue}
+                >
+                  清空路径队列
+                </Button>
+              )}
+
+              {queue.length === 0 && waypoints.length > 0 && (
                 <div className="waypoint-list">
                   {waypoints.map((w, i) => (
                     <div key={`${w.lat}-${w.lon}-${i}`} className="waypoint-row">
@@ -913,7 +1286,7 @@ export default function Console() {
                 icon={<PlayCircleFilled />}
                 loading={starting}
                 onClick={() => startSim()}
-                disabled={mode === 'route' && waypoints.length < 2}
+                disabled={mode === 'route' && !hasRoute}
               >
                 {effLoop ? '开始持续模拟' : '开始模拟'}
               </Button>
@@ -1103,6 +1476,52 @@ export default function Console() {
             <Switch />
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title="保存路径队列"
+        open={saveQueueOpen}
+        onCancel={() => setSaveQueueOpen(false)}
+        onOk={saveQueue}
+        okText="保存"
+        okButtonProps={{ disabled: !hasRoute }}
+      >
+        <Space direction="vertical" size={8} style={{ width: '100%', marginTop: 10 }}>
+          <Input
+            value={queueName}
+            onChange={(e) => setQueueName(e.target.value)}
+            placeholder={`route-${new Date().toISOString().slice(0, 10)}`}
+            onPressEnter={saveQueue}
+          />
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {segments.length} 段 · {(combinedDistance / 1000).toFixed(2)} km ·
+            保存后可在「已存」里重新加载。
+          </Text>
+        </Space>
+      </Modal>
+
+      <Modal
+        title="已保存的路径"
+        open={loadRouteOpen}
+        onCancel={() => setLoadRouteOpen(false)}
+        footer={null}
+        width={520}
+      >
+        <div className="route-picker">
+          {routes.length === 0 ? (
+            <Text type="secondary">还没有保存的路径。规划好路线后点「保存」。</Text>
+          ) : (
+            routes.map((route) => (
+              <button key={route.id} className="route-pick-row" onClick={() => loadRoute(route)}>
+                <span className="route-pick-name">{route.name ?? route.id}</span>
+                <span className="route-pick-meta">
+                  {(route.distance_m / 1000).toFixed(2)} km ·{' '}
+                  {Math.max(1, Math.round(route.duration_s / 60))} min
+                </span>
+              </button>
+            ))
+          )}
+        </div>
       </Modal>
     </div>
   )

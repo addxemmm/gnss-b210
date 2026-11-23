@@ -152,6 +152,12 @@ body,
   right: 12px;
 }
 
+.console-overlay-search {
+  top: 58px;
+  left: 12px;
+  padding: 4px;
+}
+
 .console-overlay-bl {
   left: 50%;
   bottom: 12px;
@@ -306,6 +312,85 @@ body,
   gap: 6px;
   font-size: 12px;
   padding: 2px 0;
+}
+
+.queue-list {
+  margin-top: 8px;
+  max-height: 190px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.queue-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 1px solid #eef1f5;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.queue-row-current {
+  border-style: dashed;
+  border-color: #91caff;
+  background: #f5faff;
+}
+
+.queue-meta {
+  flex: 1;
+  font-size: 11.5px;
+  color: #5b6674;
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.queue-meta b {
+  color: #1f2937;
+  font-size: 12px;
+}
+
+.route-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 420px;
+  overflow-y: auto;
+  margin-top: 10px;
+}
+
+.route-pick-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid #e8edf3;
+  border-radius: 9px;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.route-pick-row:hover {
+  border-color: #91caff;
+  background: #f5faff;
+}
+
+.route-pick-name {
+  font-weight: 600;
+  color: #23303d;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.route-pick-meta {
+  color: #8c96a3;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .ctx-menu {

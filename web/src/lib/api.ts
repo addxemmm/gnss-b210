@@ -348,3 +348,19 @@ export async function saveQuickDefaults(
     }),
   )
 }
+
+// ---- geocoding ----
+
+export type GeoResult = {
+  name: string
+  lat: number
+  lon: number
+  type: string
+}
+
+export async function geocode(q: string): Promise<GeoResult[]> {
+  const r = await json<{ items: GeoResult[]; error?: string }>(
+    await fetch(`/api/v1/geocode?q=${encodeURIComponent(q)}`),
+  )
+  return r.items
+}
