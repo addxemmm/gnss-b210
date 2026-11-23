@@ -356,6 +356,48 @@ export default function Motion() {
         </Form>
       </Card>
 
+      <Card title="预设参数" size="small">
+        <Table
+          rowKey="id"
+          size="small"
+          pagination={false}
+          dataSource={presets}
+          columns={[
+            { title: '预设', dataIndex: 'name', key: 'name' },
+            {
+              title: '目标速度 m/s',
+              dataIndex: 'target_speed_mps',
+              key: 'v',
+              render: (v: number) => v.toFixed(1),
+            },
+            {
+              title: '加速度 m/s²',
+              dataIndex: 'accel_mps2',
+              key: 'a',
+              render: (v: number) => v.toFixed(2),
+            },
+            {
+              title: '减速度 m/s²',
+              dataIndex: 'decel_mps2',
+              key: 'd',
+              render: (v: number) => v.toFixed(2),
+            },
+            {
+              title: '横向加速度',
+              dataIndex: 'max_lat_accel',
+              key: 'lat',
+              render: (v: number) => v.toFixed(1),
+            },
+            {
+              title: '偏航率 °/s',
+              dataIndex: 'max_yaw_rate_dps',
+              key: 'yaw',
+              render: (v: number) => v.toFixed(0),
+            },
+          ]}
+        />
+      </Card>
+
       {templateId !== 'auto' && (
         <Card
           title="分阶段参数"

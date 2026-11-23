@@ -150,6 +150,8 @@ export type MotionPreset = {
   target_speed_mps: number
   accel_mps2: number
   decel_mps2: number
+  max_lat_accel: number
+  max_yaw_rate_dps: number
 }
 
 export async function getMotionPresets(): Promise<MotionPreset[]> {
