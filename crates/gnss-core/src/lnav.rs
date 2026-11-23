@@ -1,0 +1,563 @@
+//! GPS L1 LNAV (legacy navigation) message encoding.
+//!
+//! Clean-room implementation of IS-GPS-200 §20.3.3 (message content),
+//! Table 20-III / 20-XIII (parameter scaling) and §20.3.5 / Table 20-XIV
+//! (parity).  Subframes 1, 2 and 3 carry the full clock/ephemeris set;
+//! subframes 4 and 5 carry legal empty pages (page 18 additionally carries
+//! UTC and ionospheric parameters, page 25 is empty/zeroed).
+//!
+//! Data flow: 50 bit/s, 300-bit subframes (10 words), each word is 24 data
+//! bits followed by 6 parity bits.  Source data bits are inverted by the last
+//! parity bit of the previous word, and words 2 and 10 choose their two
+//! non-information bits so that their own last two parity bits are zero.
+
+use crate::rinex::{ura_index_from_meters, Ephemeris, IonoParams, UtcParams};
+
+pub const BITS_PER_WORD: usize = 30;
+pub const WORDS_PER_SUBFRAME: usize = 10;
+pub const BITS_PER_SUBFRAME: usize = 300;
+pub const NAV_BIT_RATE: f64 = 50.0;
+pub const SECONDS_PER_SUBFRAME: f64 = 6.0;
+pub const TLM_PREAMBLE: u32 = 0b1000_1011;
+const PI: f64 = std::f64::consts::PI;
+
+/// Build a 300-bit subframe for the given subframe/page number.
+///
+/// `subframe` is 1..=5, `page` is 1..=25 (only meaningful for 4/5), and
+/// `sf_start_tow` is the seconds-of-week at which this subframe starts.
+pub fn build_subframe(
+    eph: &Ephemeris,
+    utc: &UtcParams,
+    iono: &IonoParams,
+    week: i32,
+    subframe: u8,
+    page: u8,
+    sf_start_tow: f64,
+) -> [u8; BITS_PER_SUBFRAME] {
+    let mut words = [0u32; WORDS_PER_SUBFRAME];
+    let mut prev29 = 0u8;
+    let mut prev30 = 0u8;
+
+    // Word 1: TLM.  8-bit preamble + 14-bit message (zero) + 2 reserved bits.
+    let tlm_data = TLM_PREAMBLE << 16;
+    words[0] = encode_word(tlm_data, prev29, prev30).0;
+    prev29 = ((words[0] >> 1) & 1) as u8;
+    prev30 = (words[0] & 1) as u8;
+
+    // Word 2: HOW.  17-bit truncated TOW of the next subframe, alert, A-S,
+    // 3-bit subframe ID, then two non-information bits solved for zero parity.
+    let next_tow = sf_start_tow + SECONDS_PER_SUBFRAME;
+    let towc = ((next_tow / SECONDS_PER_SUBFRAME).round() as i64).rem_euclid(100_800) as u32;
+    let how22 = (towc << 5) | ((subframe as u32) & 0x7);
+    words[1] = encode_zero_parity(how22, prev29, prev30);
+    prev29 = ((words[1] >> 1) & 1) as u8;
+    prev30 = (words[1] & 1) as u8;
+
+    // Words 3..10.
+    let wk = week.rem_euclid(1024) as u32;
+    let (w3, w4, w5, w6, w7, w8, w9, w10_info) = match subframe {
+        1 => subframe1_data(eph, wk),
+        2 => subframe2_data(eph),
+        3 => subframe3_data(eph),
+        4 => subframe4_data(iono, utc, page),
+        5 => subframe5_data(week, page),
+        _ => (0, 0, 0, 0, 0, 0, 0, 0),
+    };
+
+    for (idx, data24) in [w3, w4, w5, w6, w7, w8, w9].iter().enumerate() {
+        let word = idx + 2;
+        words[word] = encode_word(*data24, prev29, prev30).0;
+        prev29 = ((words[word] >> 1) & 1) as u8;
+        prev30 = (words[word] & 1) as u8;
+    }
+    // Word 10 has only 22 information bits; solve the other two.
+    words[9] = encode_zero_parity(w10_info, prev29, prev30);
+
+    let mut bits = [0u8; BITS_PER_SUBFRAME];
+    for (i, word) in words.iter().enumerate() {
+        for b in 0..BITS_PER_WORD {
+            bits[i * BITS_PER_WORD + b] = ((word >> (BITS_PER_WORD - 1 - b)) & 1) as u8;
+        }
+    }
+    bits
+}
+
+/// Subframe 1 data words (words 3..10).  Returns the 24-bit data payloads and
+/// the 22 information bits of word 10.
+fn subframe1_data(eph: &Ephemeris, week: u32) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+    let ura = ura_index_from_meters(eph.ura_m) as u32;
+    let iodc = (eph.iodc & 0x3FF) as u32;
+    let toc = ((eph.toc.tow / 16.0).round() as i64).rem_euclid(65_536) as u32;
+
+    let w3 = (week & 0x3FF) << 14
+        | ((eph.codes_l2 as u32) & 0x3) << 12
+        | (ura & 0xF) << 8
+        | ((eph.health as u32) & 0x3F) << 2
+        | ((iodc >> 8) & 0x3);
+    let w4 = ((eph.l2p_flag as u32) & 1) << 23;
+    let w5 = 0;
+    let w6 = 0;
+    let w7 = signed(eph.tgd, 2f64.powi(-31), 8);
+    let w8 = (iodc & 0xFF) << 16 | toc;
+    let w9 = signed(eph.af2, 2f64.powi(-55), 8) << 16 | signed(eph.af1, 2f64.powi(-43), 16);
+    let w10 = signed(eph.af0, 2f64.powi(-31), 22);
+    (w3, w4, w5, w6, w7, w8, w9, w10)
+}
+
+fn subframe2_data(eph: &Ephemeris) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+    // RINEX stores M0, Delta n and the harmonic angles in radians; the
+    // navigation message uses semicircles for the large angles/rates.
+    let m0 = signed(eph.m0 / PI, 2f64.powi(-31), 32);
+    let e = signed(eph.e, 2f64.powi(-33), 32);
+    let sqrt_a = signed(eph.sqrt_a, 2f64.powi(-19), 32);
+    let toe = ((eph.toe.tow / 16.0).round() as i64).rem_euclid(65_536) as u32;
+    let fit = if eph.fit_interval > 4.0 { 1u32 } else { 0u32 };
+    let aodo = 31u32; // 27900 s: NMCT not available
+
+    let w3 = (eph.iode as u32 & 0xFF) << 16 | signed(eph.crs, 2f64.powi(-5), 16);
+    let w4 = signed(eph.delta_n / PI, 2f64.powi(-43), 16) << 8 | ((m0 >> 24) & 0xFF);
+    let w5 = m0 & 0xFF_FFFF;
+    let w6 = signed(eph.cuc, 2f64.powi(-29), 8) << 16 | ((e >> 24) & 0xFF);
+    let w7 = e & 0xFF_FFFF;
+    let w8 = signed(eph.cus, 2f64.powi(-29), 8) << 16 | ((sqrt_a >> 24) & 0xFF);
+    let w9 = sqrt_a & 0xFF_FFFF;
+    let w10 = (toe & 0xFFFF) << 6 | (fit & 1) << 5 | (aodo & 0x1F);
+    (w3, w4, w5, w6, w7, w8, w9, w10)
+}
+
+fn subframe3_data(eph: &Ephemeris) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+    let omega0 = signed(eph.omega0 / PI, 2f64.powi(-31), 32);
+    let i0 = signed(eph.i0 / PI, 2f64.powi(-31), 32);
+    let omega = signed(eph.omega / PI, 2f64.powi(-31), 32);
+    let idot = signed(eph.idot / PI, 2f64.powi(-43), 14);
+
+    let w3 = signed(eph.cic, 2f64.powi(-29), 16) << 8 | ((omega0 >> 24) & 0xFF);
+    let w4 = omega0 & 0xFF_FFFF;
+    let w5 = signed(eph.cis, 2f64.powi(-29), 16) << 8 | ((i0 >> 24) & 0xFF);
+    let w6 = i0 & 0xFF_FFFF;
+    let w7 = signed(eph.crc, 2f64.powi(-5), 16) << 8 | ((omega >> 24) & 0xFF);
+    let w8 = omega & 0xFF_FFFF;
+    let w9 = signed(eph.omega_dot / PI, 2f64.powi(-43), 24);
+    let w10 = (eph.iode as u32 & 0xFF) << 14 | (idot & 0x3FFF);
+    (w3, w4, w5, w6, w7, w8, w9, w10)
+}
+
+fn subframe4_data(
+    iono: &IonoParams,
+    utc: &UtcParams,
+    page: u8,
+) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+    let (data_id, sv_id) = match page {
+        18 => (1u32, 56u32),
+        25 => (1u32, 63u32),
+        _ => (1u32, 57u32),
+    };
+    let header = (data_id << 6) | sv_id;
+    if page == 18 {
+        let alpha0 = signed(iono.alpha[0], 2f64.powi(-30), 8);
+        let alpha1 = signed(iono.alpha[1], 2f64.powi(-30), 8);
+        let alpha2 = signed(iono.alpha[2], 2f64.powi(-30), 8);
+        let alpha3 = signed(iono.alpha[3], 2f64.powi(-30), 8);
+        let beta0 = signed(iono.beta[0], 2f64.powi(11), 8);
+        let beta1 = signed(iono.beta[1], 2f64.powi(11), 8);
+        let beta2 = signed(iono.beta[2], 2f64.powi(11), 8);
+        let beta3 = signed(iono.beta[3], 2f64.powi(11), 8);
+
+        let a0 = signed(utc.a0, 2f64.powi(-30), 32);
+        let a1 = signed(utc.a1, 2f64.powi(-50), 24);
+        let w3 = header << 16 | alpha0 << 8 | alpha1;
+        let w4 = alpha2 << 16 | alpha3 << 8 | beta0;
+        let w5 = beta1 << 16 | beta2 << 8 | beta3;
+        let w6 = (a0 >> 8) & 0xFF_FFFF;
+        let w7 = (a0 & 0xFF) << 16 | ((a1 >> 8) & 0xFFFF);
+        let w8 = (a1 & 0xFF) << 16 | ((utc.tot / 4096) & 0xFF) << 8 | ((utc.wn_t as u32) & 0xFF);
+        let w9 = ((utc.dt_ls as u8 as u32) & 0xFF) << 16
+            | ((utc.dn as u8 as u32) & 0xFF) << 8
+            | ((utc.dt_lsf as u8 as u32) & 0xFF);
+        let w10 = ((utc.wn_lsf as u32) & 0xFF) << 14;
+        (w3, w4, w5, w6, w7, w8, w9, w10)
+    } else {
+        // Reserved/empty page: valid header and zero payload.
+        (header << 16, 0, 0, 0, 0, 0, 0, 0)
+    }
+}
+
+fn subframe5_data(week: i32, page: u8) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+    if page == 25 {
+        let header = (1u32 << 6) | 51u32;
+        let wna = (week.rem_euclid(256)) as u32;
+        // toa = 0, WNa, then health words (zero = healthy).
+        let w3 = header << 16 | wna;
+        (w3, 0, 0, 0, 0, 0, 0, 0)
+    } else {
+        let header = (1u32 << 6) | (page as u32 & 0x3F);
+        (header << 16, 0, 0, 0, 0, 0, 0, 0)
+    }
+}
+
+/// Two's-complement field packing with a power-of-two LSB.
+fn signed(value: f64, lsb: f64, bits: u32) -> u32 {
+    let raw = (value / lsb).round() as i64;
+    let mask = if bits >= 32 {
+        u32::MAX
+    } else {
+        (1u32 << bits) - 1
+    };
+    (raw as i32 as u32) & mask
+}
+
+/// Encode a 24-bit data word with the GPS parity algorithm.
+///
+/// Returns `(30-bit word, D29, D30)`.  `prev29`/`prev30` are the last two bits
+/// of the previous transmitted word (zero at the start of a subframe).
+pub fn encode_word(data24: u32, prev29: u8, prev30: u8) -> (u32, u8, u8) {
+    let data = data24 & 0xFF_FFFF;
+    let d: [u8; 24] = std::array::from_fn(|i| ((data >> (23 - i)) & 1) as u8);
+    let xor_set = |indices: &[usize]| indices.iter().fold(0u8, |acc, &i| acc ^ d[i - 1]);
+
+    // Table 20-XIV.  D1..D24 are inverted by the previous D30.
+    let transmitted_data = if prev30 != 0 { data ^ 0xFF_FFFF } else { data };
+    let p25 = prev29 ^ xor_set(&[1, 2, 3, 5, 6, 10, 11, 12, 13, 14, 17, 18, 20, 23]);
+    let p26 = prev30 ^ xor_set(&[2, 3, 4, 6, 7, 11, 12, 13, 14, 15, 18, 19, 21, 24]);
+    let p27 = prev29 ^ xor_set(&[1, 3, 4, 5, 7, 8, 12, 13, 14, 15, 16, 19, 20, 22]);
+    let p28 = prev30 ^ xor_set(&[2, 4, 5, 6, 8, 9, 13, 14, 15, 16, 17, 20, 21, 23]);
+    let p29 = prev30 ^ xor_set(&[1, 3, 5, 6, 7, 9, 10, 14, 15, 16, 17, 18, 21, 22, 24]);
+    let p30 = prev29 ^ xor_set(&[3, 5, 6, 8, 9, 10, 11, 13, 15, 19, 22, 23, 24]);
+
+    let word = (transmitted_data << 6)
+        | ((p25 as u32) << 5)
+        | ((p26 as u32) << 4)
+        | ((p27 as u32) << 3)
+        | ((p28 as u32) << 2)
+        | ((p29 as u32) << 1)
+        | (p30 as u32);
+    (word, p29, p30)
+}
+
+/// Encode a word whose payload is 22 info bits, choosing the two
+/// non-information bits so that D29 = D30 = 0 (IS-GPS-200 §20.3.3.1).
+fn encode_zero_parity(info22: u32, prev29: u8, prev30: u8) -> u32 {
+    for combo in 0..4u32 {
+        let data24 = ((info22 & 0x3F_FFFF) << 2) | combo;
+        let (word, d29, d30) = encode_word(data24, prev29, prev30);
+        if d29 == 0 && d30 == 0 {
+            return word;
+        }
+    }
+    // Unreachable for well-formed input; fall back to the last candidate.
+    let data24 = ((info22 & 0x3F_FFFF) << 2) | 3;
+    encode_word(data24, prev29, prev30).0
+}
+
+/// Verify the parity of one word and recover its 24 source data bits.
+pub fn decode_word(word: u32, prev29: u8, prev30: u8) -> Option<u32> {
+    let transmitted = (word >> 6) & 0xFF_FFFF;
+    let data = if prev30 != 0 {
+        transmitted ^ 0xFF_FFFF
+    } else {
+        transmitted
+    };
+    let (reencoded, _, _) = encode_word(data, prev29, prev30);
+    if reencoded == word {
+        Some(data)
+    } else {
+        None
+    }
+}
+
+fn extract_word(bits: &[u8; BITS_PER_SUBFRAME], index: usize) -> u32 {
+    let mut word = 0u32;
+    for b in 0..BITS_PER_WORD {
+        word = (word << 1) | bits[index * BITS_PER_WORD + b] as u32;
+    }
+    word
+}
+
+/// Decode all ten words of a subframe, checking parity and inversion.
+pub fn decode_subframe(
+    bits: &[u8; BITS_PER_SUBFRAME],
+) -> Result<[u32; WORDS_PER_SUBFRAME], String> {
+    let mut out = [0u32; WORDS_PER_SUBFRAME];
+    let mut prev29 = 0u8;
+    let mut prev30 = 0u8;
+    for (i, slot) in out.iter_mut().enumerate() {
+        let word = extract_word(bits, i);
+        let data = decode_word(word, prev29, prev30)
+            .ok_or_else(|| format!("parity failure in word {}", i + 1))?;
+        *slot = data;
+        prev29 = ((word >> 1) & 1) as u8;
+        prev30 = (word & 1) as u8;
+    }
+    Ok(out)
+}
+
+/// Per-satellite LNAV bit generator with a one-subframe cache.
+#[derive(Clone, Debug)]
+pub struct NavMessage {
+    eph: Ephemeris,
+    utc: UtcParams,
+    iono: IonoParams,
+    week: i32,
+    cache: Option<Cache>,
+}
+
+#[derive(Clone, Debug)]
+struct Cache {
+    week: i32,
+    sf_start_ms: i64,
+    subframe: u8,
+    page: u8,
+    bits: [u8; BITS_PER_SUBFRAME],
+}
+
+impl NavMessage {
+    pub fn new(eph: Ephemeris, utc: UtcParams, iono: IonoParams, week: i32) -> Self {
+        Self {
+            eph,
+            utc,
+            iono,
+            week,
+            cache: None,
+        }
+    }
+
+    /// Data bit (0/1) at absolute GPS transmission time `t_abs`.
+    ///
+    /// Time is quantised to milliseconds; one bit lasts 20 ms.
+    pub fn bit_at(&mut self, t_abs: f64) -> u8 {
+        let week = (t_abs / 604_800.0).floor() as i32;
+        let sow = t_abs - week as f64 * 604_800.0;
+        let sow_ms = (sow * 1000.0).round() as i64;
+        let sf_start_ms = sow_ms.div_euclid(6000) * 6000;
+        let subframe = ((sf_start_ms / 6000) % 5 + 1) as u8;
+        let page = ((sf_start_ms / 30_000) % 25 + 1) as u8;
+        let bit_index = ((sow_ms - sf_start_ms) / 20) as usize;
+
+        let rebuild = match &self.cache {
+            Some(c) => {
+                c.week != week
+                    || c.sf_start_ms != sf_start_ms
+                    || c.subframe != subframe
+                    || c.page != page
+            }
+            None => true,
+        };
+        if rebuild {
+            let sf_start_tow = sf_start_ms as f64 / 1000.0;
+            let bits = build_subframe(
+                &self.eph,
+                &self.utc,
+                &self.iono,
+                week,
+                subframe,
+                page,
+                sf_start_tow,
+            );
+            self.cache = Some(Cache {
+                week,
+                sf_start_ms,
+                subframe,
+                page,
+                bits,
+            });
+        }
+        self.cache.as_ref().unwrap().bits[bit_index.min(BITS_PER_SUBFRAME - 1)]
+    }
+
+    /// Week number used for the `WN` field when no time is supplied.
+    pub fn week(&self) -> i32 {
+        self.week
+    }
+
+    pub fn ephemeris(&self) -> &Ephemeris {
+        &self.eph
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rinex::{RinexNav, SAMPLE_RINEX};
+
+    fn sample_eph() -> Ephemeris {
+        RinexNav::parse_str(SAMPLE_RINEX)
+            .unwrap()
+            .ephemerides
+            .remove(0)
+    }
+
+    fn utc() -> UtcParams {
+        UtcParams::from_header(
+            Some(0.279396772385e-8),
+            Some(0.0),
+            Some(147_456),
+            Some(2191),
+            18,
+        )
+    }
+
+    fn iono() -> IonoParams {
+        IonoParams {
+            alpha: [0.1211e-7, -0.7451e-8, -0.5960e-7, 0.1192e-6],
+            beta: [0.1167e6, -0.2458e6, -0.6554e5, 0.1114e7],
+        }
+    }
+
+    fn sf(subframe: u8, page: u8, start_tow: f64) -> [u8; BITS_PER_SUBFRAME] {
+        build_subframe(
+            &sample_eph(),
+            &utc(),
+            &iono(),
+            2190,
+            subframe,
+            page,
+            start_tow,
+        )
+    }
+
+    /// Extract a field from a 24-bit data payload (D1 = bit 23).
+    fn bits_of(word24: u32, start: usize, len: usize) -> u32 {
+        (word24 >> (24 - start - len)) & ((1u32 << len) - 1)
+    }
+
+    #[test]
+    fn tlm_and_how_fields() {
+        let bits = sf(1, 1, 0.0);
+        let words = decode_subframe(&bits).unwrap();
+        // TLM preamble.
+        assert_eq!(bits_of(words[0], 0, 8), TLM_PREAMBLE);
+        // HOW: next subframe starts at 6 s -> TOWC 1, ID 1.
+        assert_eq!(bits_of(words[1], 0, 17), 1);
+        assert_eq!(bits_of(words[1], 17, 1), 0); // alert
+        assert_eq!(bits_of(words[1], 18, 1), 0); // A-S
+        assert_eq!(bits_of(words[1], 19, 3), 1); // subframe ID
+                                                 // Words 2 and 10 end in D29 = D30 = 0.
+        for i in [1usize, 9] {
+            let w = extract_word(&bits, i);
+            assert_eq!(w & 0x3, 0, "word {} last two bits", i + 1);
+        }
+        // All parity checks already passed inside decode_subframe.
+
+        let bits2 = sf(2, 1, 6.0);
+        let words2 = decode_subframe(&bits2).unwrap();
+        assert_eq!(bits_of(words2[1], 0, 17), 2);
+        assert_eq!(bits_of(words2[1], 19, 3), 2);
+        assert_eq!(extract_word(&bits2, 9) & 0x3, 0);
+    }
+
+    #[test]
+    fn subframe1_matches_ephemeris_scaling() {
+        let eph = sample_eph();
+        let bits = sf(1, 1, 0.0);
+        let w = decode_subframe(&bits).unwrap();
+        assert_eq!(bits_of(w[2], 0, 10), 2190 % 1024); // week, modulo 1024
+        assert_eq!(bits_of(w[2], 10, 2), eph.codes_l2 as u32);
+        assert_eq!(bits_of(w[2], 12, 4), 0); // URA index for 2 m
+        assert_eq!(bits_of(w[2], 16, 6), 0); // health
+        let iodc = ((bits_of(w[2], 22, 2) << 8) | bits_of(w[7], 0, 8)) as u16;
+        assert_eq!(iodc, eph.iodc);
+        let toc = bits_of(w[7], 8, 16) as f64 * 16.0;
+        assert!((toc - 518_400.0).abs() < 16.0);
+        let af0 = sx(bits_of(w[9], 0, 22), 22) as f64 * 2f64.powi(-31);
+        assert!((af0 - eph.af0).abs() < 2f64.powi(-31));
+        let af1 = sx(bits_of(w[8], 8, 16), 16) as f64 * 2f64.powi(-43);
+        assert!((af1 - eph.af1).abs() < 2f64.powi(-43));
+        let tgd = sx(bits_of(w[6], 16, 8), 8) as f64 * 2f64.powi(-31);
+        assert!((tgd - eph.tgd).abs() < 2f64.powi(-31));
+    }
+
+    #[test]
+    fn subframe2_and_3_match_ephemeris() {
+        let eph = sample_eph();
+        let w2 = decode_subframe(&sf(2, 1, 6.0)).unwrap();
+        assert_eq!(bits_of(w2[2], 0, 8), eph.iode as u32);
+        let crs = sx(bits_of(w2[2], 8, 16), 16) as f64 * 2f64.powi(-5);
+        assert!((crs - eph.crs).abs() < 2f64.powi(-5));
+        let m0_raw = (bits_of(w2[3], 16, 8) << 24) | bits_of(w2[4], 0, 24);
+        let m0 = sx(m0_raw, 32) as f64 * 2f64.powi(-31) * PI;
+        assert!((m0 - eph.m0).abs() < 2f64.powi(-31) * PI);
+        let sqrt_a_raw = (bits_of(w2[7], 16, 8) << 24) | bits_of(w2[8], 0, 24);
+        let sqrt_a = sqrt_a_raw as f64 * 2f64.powi(-19);
+        assert!((sqrt_a - eph.sqrt_a).abs() < 2f64.powi(-19));
+        let toe = bits_of(w2[9], 0, 16) as f64 * 16.0;
+        assert!((toe - 518_400.0).abs() < 16.0);
+
+        let w3 = decode_subframe(&sf(3, 1, 12.0)).unwrap();
+        let omega0_raw = (bits_of(w3[2], 16, 8) << 24) | bits_of(w3[3], 0, 24);
+        let omega0 = sx(omega0_raw, 32) as f64 * 2f64.powi(-31) * PI;
+        assert!((omega0 - eph.omega0).abs() < 2f64.powi(-31) * PI);
+        let i0_raw = (bits_of(w3[4], 16, 8) << 24) | bits_of(w3[5], 0, 24);
+        let i0 = sx(i0_raw, 32) as f64 * 2f64.powi(-31) * PI;
+        assert!((i0 - eph.i0).abs() < 2f64.powi(-31) * PI);
+        let omega_dot = sx(bits_of(w3[8], 0, 24), 24) as f64 * 2f64.powi(-43) * PI;
+        assert!((omega_dot - eph.omega_dot).abs() < 2f64.powi(-43) * PI);
+    }
+
+    #[test]
+    fn page18_carries_utc_and_iono() {
+        let bits = sf(4, 18, 18.0);
+        let w = decode_subframe(&bits).unwrap();
+        assert_eq!(bits_of(w[2], 0, 2), 1); // data ID
+        assert_eq!(bits_of(w[2], 2, 6), 56); // page/SV ID
+        let alpha0 = sx(bits_of(w[2], 8, 8), 8) as f64 * 2f64.powi(-30);
+        assert!((alpha0 - 0.1211e-7).abs() < 2f64.powi(-30));
+        let dt_ls = bits_of(w[8], 0, 8) as u8;
+        assert_eq!(dt_ls, 18);
+        let tot = bits_of(w[7], 8, 8) * 4096;
+        assert_eq!(tot, 147_456);
+    }
+
+    #[test]
+    fn parity_roundtrip_random_data() {
+        let mut state = 0x1234_5678u32;
+        for _ in 0..200 {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            let data = state & 0xFF_FFFF;
+            let prev29 = ((state >> 25) & 1) as u8;
+            let prev30 = ((state >> 26) & 1) as u8;
+            let (word, _, _) = encode_word(data, prev29, prev30);
+            assert_eq!(decode_word(word, prev29, prev30), Some(data));
+            // Flip one bit -> parity must fail (single-bit detection).
+            let flipped = word ^ (1 << 10);
+            assert_eq!(decode_word(flipped, prev29, prev30), None);
+        }
+    }
+
+    #[test]
+    fn bit_at_advances_by_twenty_ms() {
+        let eph = sample_eph();
+        let mut nav = NavMessage::new(eph, utc(), iono(), 2190);
+        // TOW 518250 is a frame-1 / subframe-1 boundary (518250 = 25*30*691).
+        let t0 = 2190.0 * 604_800.0 + 518_250.0;
+        let bits = sf(1, 1, 518_250.0);
+        assert_eq!(nav.bit_at(t0), bits[0]);
+        assert_eq!(nav.bit_at(t0 + 0.019), bits[0]);
+        assert_eq!(nav.bit_at(t0 + 0.020), bits[1]);
+
+        // Subframe 2 starts six seconds later.
+        let bits2 = sf(2, 1, 518_256.0);
+        assert_eq!(nav.bit_at(t0 + 6.0), bits2[0]);
+        // Page 25 is transmitted 24 frames (720 s) after page 1; its
+        // subframe 5 starts 24 s into that frame.
+        let p25 = sf(5, 25, 518_250.0 + 744.0);
+        assert_eq!(nav.bit_at(t0 + 744.0), p25[0]);
+    }
+
+    #[test]
+    fn empty_pages_are_legal() {
+        for (sf_no, page) in [(4u8, 1u8), (4, 12), (4, 25), (5, 1), (5, 12), (5, 25)] {
+            let bits = sf(sf_no, page, 18.0 + sf_no as f64 * 6.0);
+            let words = decode_subframe(&bits).unwrap();
+            assert_eq!(extract_word(&bits, 1) & 0x3, 0);
+            assert_eq!(extract_word(&bits, 9) & 0x3, 0);
+            // Subframe ID in HOW.
+            assert_eq!(bits_of(words[1], 19, 3), sf_no as u32);
+        }
+    }
+
+    /// Sign-extend a field of `bits` bits held in the low bits of `v`.
+    fn sx(v: u32, bits: u32) -> i64 {
+        let shift = 64 - bits;
+        ((v as u64) << shift) as i64 >> shift
+    }
+}

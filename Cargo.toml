@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "crates/gnss-core",
+  "crates/gnss-synth",
   "crates/gnss-cli",
 ]
 

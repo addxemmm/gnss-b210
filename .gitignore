@@ -41,6 +41,7 @@ cmake-build-*/
 data/
 jobs/
 logs/
+out/
 *.iq
 *.iq8
 *.sigmf-data

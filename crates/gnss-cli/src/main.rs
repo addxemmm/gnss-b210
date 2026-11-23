@@ -1,20 +1,231 @@
-use gnss_core::{lla_to_ecef, VERSION};
+//! `gnss-sim` — clean-room GPS L1 C/A IQ16 generator.
+//!
+//! Produces `rf.iq` (interleaved little-endian int16 I/Q), `truth.csv`,
+//! `rf.sigmf-meta` and `manifest.json` for replay through the B210.
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("gnss-sim {VERSION}");
-        return;
+use std::path::PathBuf;
+
+use anyhow::{bail, Context, Result};
+use clap::Parser;
+use gnss_core::rinex::RinexNav;
+use gnss_core::time::{format_utc, utc_str_to_gps};
+use gnss_synth::trajectory::RxPath;
+use gnss_synth::SimConfig;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "gnss-sim",
+    version,
+    about = "GPS L1 C/A IQ16 + truth + SigMF generator (clean-room)",
+    long_about = None
+)]
+struct Args {
+    /// RINEX 2 GPS broadcast navigation file (brdc*.n)
+    #[arg(long, value_name = "FILE")]
+    rinex: PathBuf,
+
+    /// Scenario start in UTC, e.g. 2022-01-01T00:00:00Z
+    #[arg(long, value_name = "ISO8601")]
+    start: String,
+
+    /// Duration in seconds
+    #[arg(long, default_value_t = 30.0)]
+    duration: f64,
+
+    /// Sample rate in Hz (must be a multiple of 1000)
+    #[arg(long, default_value_t = 5_000_000.0)]
+    fs: f64,
+
+    /// RF centre frequency in Hz (L1 = 1575.42 MHz)
+    #[arg(long, default_value_t = 1_575_420_000.0)]
+    freq: f64,
+
+    /// Output directory
+    #[arg(long, default_value = "out", value_name = "DIR")]
+    out: PathBuf,
+
+    /// Static receiver latitude (deg, WGS84)
+    #[arg(long, default_value_t = 31.2304)]
+    lat: f64,
+
+    /// Static receiver longitude (deg, WGS84)
+    #[arg(long, default_value_t = 121.4737)]
+    lon: f64,
+
+    /// Static receiver altitude (m, WGS84 ellipsoid)
+    #[arg(long, default_value_t = 10.0)]
+    alt: f64,
+
+    /// Optional trajectory CSV with columns t,lat,lon,alt at 10 Hz
+    #[arg(long, value_name = "CSV")]
+    trajectory: Option<PathBuf>,
+
+    /// C/N0 for every simulated satellite (dB-Hz)
+    #[arg(long, default_value_t = 45.0)]
+    cn0: f64,
+
+    /// Elevation mask (deg)
+    #[arg(long, default_value_t = 5.0)]
+    elev_mask: f64,
+
+    /// Maximum number of satellites
+    #[arg(long, default_value_t = 12)]
+    max_sat: usize,
+
+    /// Deterministic noise seed
+    #[arg(long, default_value_t = 42)]
+    seed: u64,
+
+    /// AGC target RMS in int16 LSB (per I/Q component)
+    #[arg(long, default_value_t = 3000.0)]
+    agc_rms: f64,
+
+    /// Suppress progress and warnings
+    #[arg(long)]
+    quiet: bool,
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+
+    if !args.rinex.is_file() {
+        bail!(
+            "RINEX navigation file not found: {} - pass --rinex <brdc*.n>",
+            args.rinex.display()
+        );
     }
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("gnss-sim {VERSION}");
-        println!("Usage: gnss-sim --scene scene.json --out out/");
-        println!("(Stage D: L1 C/A core)");
-        return;
+    if !(0.0..=90.0).contains(&args.elev_mask) {
+        bail!("--elev-mask must be in 0..=90 degrees");
     }
-    // Placeholder: prove the core is linked.
-    let p = lla_to_ecef(31.2304, 121.4737, 10.0);
-    println!("gnss-sim {VERSION}");
-    println!("Shanghai ECEF: {:.3}, {:.3}, {:.3}", p[0], p[1], p[2]);
-    println!("No scene generation yet (Stage D).");
+    if !(0.0..=100.0).contains(&args.cn0) {
+        bail!("--cn0 must be in 0..=100 dB-Hz");
+    }
+
+    let nav = RinexNav::parse_file(&args.rinex)
+        .map_err(|e| anyhow::anyhow!(e))
+        .with_context(|| format!("parsing {}", args.rinex.display()))?;
+    if !args.quiet {
+        for w in &nav.warnings {
+            eprintln!("warning: {w}");
+        }
+    }
+    let leap_seconds = nav.leap_seconds_or_default();
+    let start = utc_str_to_gps(&args.start, leap_seconds)
+        .map_err(|e| anyhow::anyhow!(e))
+        .with_context(|| format!("invalid --start {}", args.start))?;
+
+    let this_year = {
+        let (y, _, _, _, _, _) = gnss_core::time::utc_civil_from_gps(&start, leap_seconds);
+        y
+    };
+    if !(1980..=2100).contains(&this_year) {
+        bail!(
+            "--start resolves outside the supported GPS date range: {}",
+            args.start
+        );
+    }
+
+    let rx = match &args.trajectory {
+        Some(path) => {
+            if !args.quiet {
+                println!(
+                    "note: using trajectory {} (static --lat/--lon/--alt are ignored)",
+                    path.display()
+                );
+            }
+            RxPath::from_csv(path)?
+        }
+        None => RxPath::static_lla(args.lat, args.lon, args.alt),
+    };
+    if rx.description() == "csv" && rx.last_time() + 1e-9 < args.duration {
+        bail!(
+            "trajectory ends at {:.3} s but --duration is {:.1} s",
+            rx.last_time(),
+            args.duration
+        );
+    }
+
+    let cfg = SimConfig {
+        nav,
+        rinex_path: args.rinex.display().to_string(),
+        start,
+        start_utc: args.start.clone(),
+        duration: args.duration,
+        sample_rate: args.fs,
+        rf_freq: args.freq,
+        out_dir: args.out.clone(),
+        rx,
+        cn0_dbhz: args.cn0,
+        elevation_mask_deg: args.elev_mask,
+        max_satellites: args.max_sat,
+        seed: args.seed,
+        agc_target_rms: args.agc_rms,
+        leap_seconds,
+    };
+
+    let mut last_bucket = -1i32;
+    let summary = gnss_synth::run(&cfg, |stage, frac| {
+        if args.quiet {
+            return;
+        }
+        let pct = (frac * 100.0).clamp(0.0, 100.0);
+        let bucket = (pct / 5.0) as i32;
+        if bucket != last_bucket {
+            last_bucket = bucket;
+            eprintln!("[{:3.0}%] {}", pct, stage);
+        }
+    })?;
+
+    let total_samples = (args.duration * args.fs).round() as u64;
+    println!("gnss-sim {} - GPS L1 C/A", env!("CARGO_PKG_VERSION"));
+    println!(
+        "start   {}  (GPS week {}, TOW {:.3} s, leap {} s)",
+        format_utc(&start, leap_seconds),
+        start.week,
+        start.tow,
+        leap_seconds
+    );
+    println!(
+        "signal  {:.3} Msps, {:.1} MHz, {} samples ({:.2} s)",
+        args.fs / 1e6,
+        args.freq / 1e6,
+        total_samples,
+        args.duration
+    );
+    let (rx_lat, rx_lon, rx_alt) = cfg.rx.start_lla();
+    println!(
+        "rx      lat {rx_lat:.6} lon {rx_lon:.6} alt {rx_alt:.1} m, {} satellites",
+        summary.satellites.len()
+    );
+    println!();
+    println!("PRN   az(deg)  el(deg)    range(m)  range-rate(m/s)  doppler(Hz)  C/N0");
+    for s in &summary.satellites {
+        println!(
+            "{:>3}   {:7.2}  {:7.2}  {:10.1}  {:14.2}  {:11.1}  {:5.1}",
+            s.prn, s.az, s.el, s.range, s.range_rate, s.doppler, s.cn0
+        );
+    }
+    println!();
+    println!(
+        "outputs {} ({} bytes), {}, {}, {}",
+        summary.iq_path.display(),
+        summary.iq_bytes,
+        summary.truth_path.display(),
+        summary.sigmf_path.display(),
+        summary.manifest_path.display()
+    );
+    println!(
+        "truth   {} rows at 0.1 s, AGC scale {:.1}, max |sample| {}, clipped {}",
+        summary.truth_rows, summary.scale, summary.max_abs, summary.clipped_samples
+    );
+    if summary.clipped_samples > 0 {
+        let frac = summary.clipped_samples as f64 / summary.samples.max(1) as f64;
+        if frac > 1e-4 {
+            eprintln!(
+                "warning: {:.3}% samples clipped; reduce --cn0 or --agc-rms",
+                frac * 100.0
+            );
+        }
+    }
+    Ok(())
 }

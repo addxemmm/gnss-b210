@@ -1,0 +1,586 @@
+//! Signal synthesis: per-millisecond interpolation, NCO, noise, AGC and
+//! quantization, plus the truth/SigMF/manifest side products.
+
+pub mod output;
+pub mod plan;
+pub mod rng;
+pub mod synth;
+pub mod trajectory;
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{bail, Context, Result};
+use gnss_core::rinex::RinexNav;
+use gnss_core::time::GpsTime;
+use serde_json::json;
+
+use crate::plan::{build_channels, select_channels, truth_rows};
+use crate::trajectory::RxPath;
+
+/// All inputs needed to generate one scenario.
+pub struct SimConfig {
+    pub nav: RinexNav,
+    /// Original `--rinex` path (for the manifest).
+    pub rinex_path: String,
+    pub start: GpsTime,
+    /// Original UTC start string (for the manifest).
+    pub start_utc: String,
+    pub duration: f64,
+    pub sample_rate: f64,
+    pub rf_freq: f64,
+    pub out_dir: PathBuf,
+    pub rx: RxPath,
+    pub cn0_dbhz: f64,
+    pub elevation_mask_deg: f64,
+    pub max_satellites: usize,
+    pub seed: u64,
+    pub agc_target_rms: f64,
+    pub leap_seconds: i32,
+}
+
+/// Summary of a completed run.
+#[derive(Debug)]
+pub struct SimSummary {
+    pub iq_path: PathBuf,
+    pub iq_bytes: u64,
+    pub truth_path: PathBuf,
+    pub truth_rows: usize,
+    pub sigmf_path: PathBuf,
+    pub manifest_path: PathBuf,
+    pub samples: u64,
+    pub satellites: Vec<SatelliteSummary>,
+    pub scale: f64,
+    pub clipped_samples: u64,
+    pub max_abs: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct SatelliteSummary {
+    pub prn: u8,
+    pub az: f64,
+    pub el: f64,
+    pub range: f64,
+    pub range_rate: f64,
+    pub doppler: f64,
+    pub cn0: f64,
+    pub toe: GpsTime,
+    pub iode: u16,
+}
+
+/// Run the complete generation pipeline.
+pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSummary> {
+    if cfg.duration <= 0.0 || !cfg.duration.is_finite() {
+        bail!("--duration must be a positive number of seconds");
+    }
+    if cfg.sample_rate < 2_046_000.0 {
+        bail!(
+            "--fs must be at least 2.046 Msps to represent the C/A main lobe, got {:.0}",
+            cfg.sample_rate
+        );
+    }
+    let spm_f = cfg.sample_rate / 1000.0;
+    if (spm_f - spm_f.round()).abs() > 1e-9 {
+        bail!(
+            "--fs must be an integer multiple of 1000 Hz (samples per ms), got {:.0}",
+            cfg.sample_rate
+        );
+    }
+    if cfg.agc_target_rms <= 0.0 {
+        bail!("AGC target RMS must be positive");
+    }
+    if cfg.rx.description() == "csv" && cfg.rx.last_time() + 1e-9 < cfg.duration {
+        bail!(
+            "trajectory ends at {:.3} s but --duration is {:.1} s",
+            cfg.rx.last_time(),
+            cfg.duration
+        );
+    }
+
+    std::fs::create_dir_all(&cfg.out_dir)
+        .with_context(|| format!("cannot create output directory {}", cfg.out_dir.display()))?;
+
+    progress("selecting satellites", 0.0);
+    let setups = select_channels(
+        &cfg.nav,
+        cfg.start,
+        &cfg.rx,
+        cfg.elevation_mask_deg,
+        cfg.max_satellites,
+        cfg.cn0_dbhz,
+    )?;
+
+    progress("planning per-ms signal phases", 0.02);
+    let channels = build_channels(
+        setups,
+        &cfg.nav,
+        cfg.start,
+        &cfg.rx,
+        cfg.duration,
+        cfg.sample_rate,
+        cfg.leap_seconds,
+    )?;
+
+    let samples_per_ms = spm_f.round() as u64;
+    let total_samples = (cfg.duration * cfg.sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms);
+
+    progress("writing truth", 0.10);
+    let rows = truth_rows(
+        &channels,
+        cfg.start,
+        cfg.duration,
+        &cfg.rx,
+        0.1,
+        cfg.leap_seconds,
+    );
+    let truth_path = cfg.out_dir.join("truth.csv");
+    output::write_truth_csv(&truth_path, &rows)?;
+
+    progress("synthesizing IQ", 0.12);
+    let iq_path = cfg.out_dir.join("rf.iq");
+    let stats = synth::generate_iq(
+        &iq_path,
+        &channels,
+        total_samples,
+        cfg.sample_rate,
+        cfg.seed,
+        cfg.agc_target_rms,
+        |f| {
+            progress("synthesizing IQ", 0.12 + 0.80 * f.clamp(0.0, 1.0));
+        },
+    )?;
+
+    let utc_start = gnss_core::time::format_utc(&cfg.start, cfg.leap_seconds);
+    let sigmf_path = cfg.out_dir.join("rf.sigmf-meta");
+    let sigmf = output::sigmf_value(&output::SigMfParams {
+        sample_rate: cfg.sample_rate,
+        rf_freq: cfg.rf_freq,
+        week: cfg.start.week,
+        tow_at_sample0: cfg.start.tow,
+        leap_seconds: cfg.leap_seconds,
+        utc_start: &utc_start,
+        duration_s: cfg.duration,
+        datatype: "ci16_le",
+        data_file: "rf.iq",
+    });
+    output::write_json(&sigmf_path, &sigmf)?;
+
+    let sat_summaries: Vec<SatelliteSummary> = channels
+        .iter()
+        .map(|c| SatelliteSummary {
+            prn: c.setup.prn,
+            az: c.setup.az,
+            el: c.setup.el,
+            range: c.setup.range,
+            range_rate: c.setup.range_rate,
+            doppler: c.setup.doppler,
+            cn0: c.setup.cn0_dbhz,
+            toe: c.setup.eph.toe,
+            iode: c.setup.eph.iode,
+        })
+        .collect();
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let (lat, lon, alt) = cfg.rx.start_lla();
+    let manifest = json!({
+        "schema": "gnss-sim/manifest/v1",
+        "generator": {
+            "name": "gnss-sim",
+            "version": env!("CARGO_PKG_VERSION"),
+            "clean_room": true
+        },
+        "generated_utc": output::unix_to_utc(now),
+        "inputs": {
+            "rinex": cfg.rinex_path,
+            "start_utc": cfg.start_utc,
+            "start_gps": {"week": cfg.start.week, "tow": cfg.start.tow},
+            "duration_s": cfg.duration,
+            "sample_rate": cfg.sample_rate,
+            "rf_frequency": cfg.rf_freq,
+            "receiver": {
+                "mode": cfg.rx.description(),
+                "start_lat": lat,
+                "start_lon": lon,
+                "start_alt": alt,
+                "trajectory_end_s": cfg.rx.last_time()
+            },
+            "cn0_dbhz": cfg.cn0_dbhz,
+            "elevation_mask_deg": cfg.elevation_mask_deg,
+            "max_satellites": cfg.max_satellites,
+            "noise_seed": cfg.seed,
+            "agc_target_rms_lsb": cfg.agc_target_rms
+        },
+        "timing": {
+            "leap_seconds": cfg.leap_seconds,
+            "samples": total_samples,
+            "samples_per_ms": samples_per_ms,
+            "milliseconds": n_ms,
+            "truth_interval_s": 0.1
+        },
+        "satellites": sat_summaries.iter().map(|s| json!({
+            "prn": s.prn,
+            "az_deg": s.az,
+            "el_deg": s.el,
+            "range_m": s.range,
+            "range_rate_mps": s.range_rate,
+            "doppler_hz": s.doppler,
+            "cn0_dbhz": s.cn0,
+            "toe_gps": {"week": s.toe.week, "tow": s.toe.tow},
+            "iode": s.iode
+        })).collect::<Vec<_>>(),
+        "outputs": {
+            "rf_iq": {
+                "file": "rf.iq",
+                "datatype": "ci16_le",
+                "bytes": output::file_size(&iq_path),
+                "samples": stats.samples
+            },
+            "truth_csv": {
+                "file": "truth.csv",
+                "rows": rows.len(),
+                "bytes": output::file_size(&truth_path)
+            },
+            "sigmf_meta": {
+                "file": "rf.sigmf-meta",
+                "bytes": output::file_size(&sigmf_path)
+            }
+        },
+        "agc": {
+            "scale": stats.scale,
+            "noise_rms_lsb": stats.noise_rms_lsb,
+            "signal_rms_lsb": stats.signal_rms_lsb,
+            "max_abs": stats.max_abs,
+            "clipped_samples": stats.clipped_samples,
+            "clipped_fraction": if stats.samples > 0 {
+                stats.clipped_samples as f64 / stats.samples as f64
+            } else { 0.0 }
+        },
+        "models": {
+            "ephemeris": "broadcast (IS-GPS-200 Table 20-IV)",
+            "satellite_clock": "af0/af1/af2 + relativistic + TGD",
+            "sagnac": true,
+            "ionosphere": "none (0 m)",
+            "troposphere": "none (0 m)",
+            "multipath": "none",
+            "data_message": "LNAV subframes 1-3; subframe 4 page 18 (UTC/iono); other 4/5 pages empty"
+        }
+    });
+    let manifest_path = cfg.out_dir.join("manifest.json");
+    output::write_json(&manifest_path, &manifest)?;
+
+    progress("done", 1.0);
+    let iq_bytes = output::file_size(&iq_path);
+    Ok(SimSummary {
+        iq_path,
+        iq_bytes,
+        truth_path,
+        truth_rows: rows.len(),
+        sigmf_path,
+        manifest_path,
+        samples: stats.samples,
+        satellites: sat_summaries,
+        scale: stats.scale,
+        clipped_samples: stats.clipped_samples,
+        max_abs: stats.max_abs,
+    })
+}
+
+/// Convenience for the CLI: file name of the generated IQ stream.
+pub fn iq_file_name() -> &'static str {
+    "rf.iq"
+}
+
+/// Convenience for the CLI: default output directory.
+pub fn default_out_dir() -> PathBuf {
+    Path::new("out").to_path_buf()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan::{select_channels, ChannelSetup};
+    use crate::trajectory::RxPath;
+    use gnss_core::ca::ca_code;
+    use gnss_core::orbit::solve_geometry;
+    use gnss_core::rinex::RinexNav;
+    use gnss_core::time::from_gps_civil;
+
+    const SAMPLE_RINEX: &str = "\
+     2              NAVIGATION DATA                         RINEX VERSION / TYPE
+CCRINEXN V1.6.0 UX  CDDIS               02-JAN-22 18:31     PGM / RUN BY / DATE
+IGS BROADCAST EPHEMERIS FILE                                COMMENT
+    0.1211D-07 -0.7451D-08 -0.5960D-07  0.1192D-06          ION ALPHA
+    0.1167D+06 -0.2458D+06 -0.6554D+05  0.1114D+07          ION BETA
+    0.279396772385D-08 0.799360577730D-14   147456     2191 DELTA-UTC: A0,A1,T,W
+    18                                                      LEAP SECONDS
+                                                            END OF HEADER
+ 1 22  1  1  0  0  0.0 0.469126738608D-03-0.100044417195D-10 0.000000000000D+00
+    0.390000000000D+02-0.141125000000D+03 0.398838041777D-08-0.624294238235D+00
+   -0.736303627491D-05 0.112181392033D-01 0.469572842121D-05 0.515367499542D+04
+    0.518400000000D+06-0.316649675369D-07-0.103661124009D+01 0.195577740669D-06
+    0.986418769490D+00 0.299750000000D+03 0.884087601569D+00-0.813355308085D-08
+   -0.377872882780D-09 0.100000000000D+01 0.219000000000D+04 0.000000000000D+00
+    0.200000000000D+01 0.000000000000D+00 0.512227416039D-08 0.390000000000D+02
+    0.511218000000D+06 0.400000000000D+01 0.000000000000D+00 0.000000000000D+00
+";
+
+    fn sample_setup() -> (RinexNav, ChannelSetup) {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX).unwrap();
+        let eph = nav.ephemerides[0].clone();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let rx = gnss_core::coords::lla_to_ecef(31.2304, 121.4737, 10.0);
+        let g = solve_geometry(&eph, rx, start.absolute(), (31.2304, 121.4737));
+        let setup = ChannelSetup {
+            prn: eph.prn,
+            eph,
+            az: g.az,
+            el: g.el,
+            range: g.range,
+            range_rate: g.range_rate,
+            doppler: gnss_core::doppler_from_delay_rate(g.delay_rate),
+            cn0_dbhz: 45.0,
+        };
+        (nav, setup)
+    }
+
+    #[derive(Clone, Copy)]
+    struct Complex {
+        re: f64,
+        im: f64,
+    }
+    impl Complex {
+        fn mul(self, o: Complex) -> Complex {
+            Complex {
+                re: self.re * o.re - self.im * o.im,
+                im: self.re * o.im + self.im * o.re,
+            }
+        }
+        fn norm(&self) -> f64 {
+            (self.re * self.re + self.im * self.im).sqrt()
+        }
+    }
+
+    #[test]
+    fn generates_nonzero_iq_and_has_a_correlation_peak() {
+        let (nav, setup) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        // 1.023 Msps makes exactly one sample per C/A chip; this also exercises
+        // the per-ms interpolation boundary.
+        let fs = 1_023_000.0;
+        let duration = 0.002;
+        let channels = build_channels(vec![setup], &nav, start, &path, duration, fs, 18).unwrap();
+        assert_eq!(channels.len(), 1);
+        assert_eq!(channels[0].steps.len(), 2);
+        let total = (duration * fs).round() as u64;
+        let file = std::env::temp_dir().join("gnss_synth_iq_test.bin");
+        let stats =
+            crate::synth::generate_iq(&file, &channels, total, fs, 7, 3000.0, |_| {}).unwrap();
+        assert_eq!(stats.samples, total);
+        assert_eq!(std::fs::metadata(&file).unwrap().len(), total * 4);
+        assert_eq!(stats.clipped_samples, 0);
+
+        let bytes = std::fs::read(&file).unwrap();
+        let sample = |i: usize| -> (f64, f64) {
+            let o = i * 4;
+            (
+                i16::from_le_bytes([bytes[o], bytes[o + 1]]) as f64,
+                i16::from_le_bytes([bytes[o + 2], bytes[o + 3]]) as f64,
+            )
+        };
+
+        // At least some non-zero energy.
+        let rms: f64 = (0..1023)
+            .map(|i| {
+                let (a, b) = sample(i);
+                (a * a + b * b).sqrt()
+            })
+            .sum::<f64>()
+            / 1023.0;
+        assert!(rms > 500.0, "rms {rms}");
+
+        // Correlate the first millisecond with a locally reconstructed replica
+        // built from the published C/A code and the planned code/carrier phase.
+        let ch = &channels[0];
+        let st = &ch.steps[0];
+        let spm = 1023usize;
+        let mut acc = Complex { re: 0.0, im: 0.0 };
+        let mut wrong = Complex { re: 0.0, im: 0.0 };
+        let wrong_code = ca_code(2).unwrap();
+        for s in 0..spm {
+            let frac = s as f64 / spm as f64;
+            let idx = ((st.code0 + st.code_span * frac).floor() as i64).rem_euclid(1023) as usize;
+            let ph = st.phase0 + s as f64 * (st.dphase / spm as f64);
+            let (sp, cp) = ph.sin_cos();
+            let (i, q) = sample(s);
+            let iq = Complex { re: i, im: q };
+            let derot = Complex { re: cp, im: -sp };
+            let replica = ch.code[idx] as f64 * st.bit_sign;
+            let wrong_replica = wrong_code[idx] as f64 * st.bit_sign;
+            let a = iq.mul(derot);
+            acc.re += a.re * replica;
+            acc.im += a.im * replica;
+            wrong.re += a.re * wrong_replica;
+            wrong.im += a.im * wrong_replica;
+        }
+        // Expected amplitude ~ A * N; noise contributes ~sqrt(N).
+        let expected = ch.amplitude * spm as f64 * stats.scale;
+        assert!(
+            acc.norm() > 0.4 * expected,
+            "peak {} expected {}",
+            acc.norm(),
+            expected
+        );
+        assert!(
+            wrong.norm() < 0.25 * acc.norm(),
+            "wrong PRN peak {} vs {}",
+            wrong.norm(),
+            acc.norm()
+        );
+        std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn plan_matches_doppler_and_code_sign() {
+        let (nav, setup) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels =
+            build_channels(vec![setup], &nav, start, &path, 0.01, 5_000_000.0, 18).unwrap();
+        let ch = &channels[0];
+        let st = &ch.steps[0];
+
+        let rx = gnss_core::coords::lla_to_ecef(31.2304, 121.4737, 10.0);
+        let g0 = solve_geometry(&ch.setup.eph, rx, start.absolute(), (31.2304, 121.4737));
+        let g1 = solve_geometry(
+            &ch.setup.eph,
+            rx,
+            start.absolute() + 1e-3,
+            (31.2304, 121.4737),
+        );
+        let truth_dop = gnss_core::doppler_from_delay_rate(g0.delay_rate);
+        let implied_dop = st.dphase / (std::f64::consts::TAU * 1e-3);
+        assert!(
+            (implied_dop - truth_dop).abs() < 1.0,
+            "implied Doppler {implied_dop} vs truth {truth_dop}"
+        );
+
+        let expected_code0 = (-gnss_core::ca::CA_CHIP_RATE * g0.delay).rem_euclid(1023.0);
+        let dc = (st.code0 - expected_code0).abs();
+        assert!(dc < 1e-6 || (dc - 1023.0).abs() < 1e-6);
+        let expected_span = gnss_core::ca::CA_CHIP_RATE * (1e-3 - (g1.delay - g0.delay));
+        assert!((st.code_span - expected_span).abs() < 1e-6);
+    }
+
+    #[test]
+    fn synthetic_tone_frequency_is_correct() {
+        let (nav, setup) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let mut channels =
+            build_channels(vec![setup], &nav, start, &path, 0.010, 5_000_000.0, 18).unwrap();
+        let ch = &mut channels[0];
+        ch.code = [1i8; 1023];
+        ch.amplitude = 10.0;
+        let dp = std::f64::consts::TAU * 814.0 * 1e-3;
+        for k in 0..ch.steps.len() {
+            let ph = (k as f64 * dp).rem_euclid(std::f64::consts::TAU);
+            ch.steps[k].phase0 = ph;
+            ch.steps[k].code0 = 0.0;
+            ch.steps[k].code_span = 1023.0;
+            ch.steps[k].bit_sign = 1.0;
+            ch.steps[k].dphase = dp;
+        }
+
+        let file = std::env::temp_dir().join("gnss_synth_tone.bin");
+        crate::synth::generate_iq(&file, &channels, 5000 * 10, 5_000_000.0, 1, 3000.0, |_| {})
+            .unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        let n = 5000 * 10;
+        let power = |freq: f64| -> f64 {
+            let mut re = 0.0;
+            let mut im = 0.0;
+            for i in 0..n {
+                let o = i * 4;
+                let x = i16::from_le_bytes([bytes[o], bytes[o + 1]]) as f64;
+                let y = i16::from_le_bytes([bytes[o + 2], bytes[o + 3]]) as f64;
+                let ph = std::f64::consts::TAU * freq * i as f64 / 5_000_000.0;
+                let (s, c) = ph.sin_cos();
+                re += x * c + y * s;
+                im += -x * s + y * c;
+            }
+            re * re + im * im
+        };
+        let p814 = power(814.0);
+        let p1189 = power(1189.0);
+        assert!(
+            p814 > 100.0 * p1189,
+            "814 Hz power {p814:.3e} vs 1189 Hz {p1189:.3e}"
+        );
+        std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn truth_rows_are_consistent() {
+        let (nav, setup) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels =
+            build_channels(vec![setup], &nav, start, &path, 0.3, 1_023_000.0, 18).unwrap();
+        let rows = truth_rows(&channels, start, 0.3, &path, 0.1, 18);
+        assert_eq!(rows.len(), 4);
+        for r in &rows {
+            assert!((r.range_m - 31.0e6).abs() < 2.0e6);
+            assert!((-90.0..=90.0).contains(&r.el_deg));
+            assert!(r.doppler_hz.abs() < 6000.0);
+            assert_eq!(r.vel_enu, [0.0, 0.0, 0.0]);
+            assert_eq!(r.iono_m, 0.0);
+            assert_eq!(r.tropo_m, 0.0);
+        }
+        // Times advance by 0.1 s.
+        assert!((rows[1].elapsed_s - 0.1).abs() < 1e-12);
+        assert!((rows[1].tow - rows[0].tow - 0.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn selection_respects_elevation_mask() {
+        let (nav, _) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        // PRN 1 is below the horizon for this site; a high mask must fail.
+        let err = select_channels(&nav, start, &path, 80.0, 12, 45.0).unwrap_err();
+        assert!(err.to_string().contains("no healthy GPS satellites"));
+        // With a permissive mask it is selected.
+        let setups = select_channels(&nav, start, &path, -90.0, 12, 45.0).unwrap();
+        assert_eq!(setups.len(), 1);
+        assert_eq!(setups[0].prn, 1);
+    }
+
+    #[test]
+    fn rejects_bad_sample_rate() {
+        let (nav, _) = sample_setup();
+        let cfg = SimConfig {
+            nav,
+            rinex_path: "test.n".into(),
+            start: from_gps_civil(2022, 1, 1, 0, 0, 18.0),
+            start_utc: "2022-01-01T00:00:00Z".into(),
+            duration: 0.01,
+            sample_rate: 2_500_001.0,
+            rf_freq: 1_575_420_000.0,
+            out_dir: std::env::temp_dir().join("gnss_synth_bad_fs"),
+            rx: RxPath::static_lla(31.2304, 121.4737, 10.0),
+            cn0_dbhz: 45.0,
+            elevation_mask_deg: -90.0,
+            max_satellites: 1,
+            seed: 1,
+            agc_target_rms: 3000.0,
+            leap_seconds: 18,
+        };
+        let err = run(&cfg, |_, _| {}).unwrap_err();
+        assert!(err.to_string().contains("multiple of 1000"));
+    }
+}
