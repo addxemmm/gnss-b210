@@ -58,7 +58,15 @@ fi
 echo "-- disk / ports"
 free_gb=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
 if [ "${free_gb:-0}" -ge 20 ]; then ok "disk ${free_gb}G free"; else bad "disk ${free_gb}G free (<20G)"; fi
-if ss -ltn 2>/dev/null | grep -q ':8080 '; then warn "port 8080 already in use"; else ok "port 8080 free"; fi
+if [ "$(ss -ltn 2>/dev/null | grep -c ':8080 ')" -gt 0 ]; then
+  if systemctl is-active --quiet gnss-web 2>/dev/null; then
+    ok "port 8080 owned by gnss-web"
+  else
+    warn "port 8080 already in use (not gnss-web)"
+  fi
+else
+  ok "port 8080 free"
+fi
 
 echo "-- toolchain"
 for c in python3 node npm git; do
