@@ -4,7 +4,7 @@ import hashlib
 import re
 import shutil
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import UploadFile
@@ -25,6 +25,45 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _record_epoch(line: str) -> datetime | None:
+    """Parse the first line of a RINEX 2/3 navigation record."""
+    m2 = re.match(
+        r"^\s*\d{1,2}\s+(\d{2})\s+(\d{1,2})\s+(\d{1,2})\s+(\d{1,2})\s+(\d{1,2})\s+(\d{1,2})",
+        line,
+    )
+    if m2:
+        yy, mo, dd, hh, mi, ss = (int(x) for x in m2.groups())
+        year = 2000 + yy if yy < 80 else 1900 + yy
+        try:
+            return datetime(year, mo, dd, hh, mi, ss, tzinfo=timezone.utc)
+        except ValueError:
+            return None
+    m3 = re.match(
+        r"^[A-Z]\d{2}\s+(\d{4})\s+(\d{1,2})\s+(\d{1,2})\s+(\d{1,2})\s+(\d{1,2})\s+(\d{1,2})",
+        line,
+    )
+    if m3:
+        y, mo, dd, hh, mi, ss = (int(x) for x in m3.groups())
+        try:
+            return datetime(y, mo, dd, hh, mi, ss, tzinfo=timezone.utc)
+        except ValueError:
+            return None
+    return None
+
+
+def file_time_range(path: Path) -> tuple[str | None, str | None]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    try:
+        start = next(i for i, line in enumerate(lines) if "END OF HEADER" in line) + 1
+    except StopIteration:
+        return None, None
+    times = [t for t in (_record_epoch(line) for line in lines[start:]) if t]
+    if not times:
+        return None, None
+    return times[0].isoformat(), times[-1].isoformat()
+
+
 def _inspect(path: Path) -> dict:
     text = path.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
@@ -42,11 +81,14 @@ def _inspect(path: Path) -> dict:
                 records += 1
             elif re.match(r"^[A-Z]\d{2}\s+\d{4}", line):
                 records += 1
+    first_epoch, last_epoch = file_time_range(path)
     return {
         "rinex_version": version,
         "records_approx": records,
         "has_header": has_header,
         "size_bytes": path.stat().st_size,
+        "first_epoch": first_epoch,
+        "last_epoch": last_epoch,
     }
 
 

@@ -6,8 +6,10 @@ import {
   GlobalOutlined,
   PlayCircleOutlined,
   SettingOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons'
 import { Layout, Menu, Typography } from 'antd'
+import Console from './pages/Console'
 import Dashboard from './pages/Dashboard'
 import Scene from './pages/Scene'
 import Motion from './pages/Motion'
@@ -21,20 +23,29 @@ const { Header, Sider, Content } = Layout
 const { Text } = Typography
 
 const items = [
-  { key: 'dashboard', icon: <DashboardOutlined />, label: '总览' },
-  { key: 'scene', icon: <GlobalOutlined />, label: '场景 / 地图' },
-  { key: 'motion', icon: <PlayCircleOutlined />, label: '运动剖面' },
-  { key: 'gnss', icon: <ExperimentOutlined />, label: 'GNSS 配置' },
-  { key: 'ephemeris', icon: <ApiOutlined />, label: '星历' },
-  { key: 'jobs', icon: <PlayCircleOutlined />, label: '任务 / 发射' },
-  { key: 'settings', icon: <SettingOutlined />, label: '设置' },
+  { key: 'console', icon: <ThunderboltOutlined />, label: '任务台' },
+  { type: 'group' as const, label: '监控', children: [
+    { key: 'dashboard', icon: <DashboardOutlined />, label: '设备状态' },
+    { key: 'jobs', icon: <PlayCircleOutlined />, label: '任务 / 发射' },
+  ] },
+  { type: 'group' as const, label: '高级配置', children: [
+    { key: 'scene', icon: <GlobalOutlined />, label: '场景 / 地图' },
+    { key: 'motion', icon: <PlayCircleOutlined />, label: '运动剖面' },
+    { key: 'gnss', icon: <ExperimentOutlined />, label: 'GNSS 配置' },
+    { key: 'ephemeris', icon: <ApiOutlined />, label: '星历' },
+    { key: 'settings', icon: <SettingOutlined />, label: '设置' },
+  ] },
 ]
+
+const flatItems = items.flatMap((i) =>
+  'children' in i && i.children ? i.children : [i],
+)
 
 export default function App() {
   const page = useAppStore((s) => s.page)
   const setPage = useAppStore((s) => s.setPage)
   const title = useMemo(
-    () => items.find((i) => i.key === page)?.label ?? 'GNSS-B210',
+    () => flatItems.find((i) => i.key === page)?.label ?? 'GNSS-B210',
     [page],
   )
 
@@ -62,7 +73,9 @@ export default function App() {
           <Text type="secondary">B210 · UHD · local only</Text>
         </Header>
         <Content className="app-content">
-          {page === 'dashboard' ? (
+          {page === 'console' ? (
+            <Console />
+          ) : page === 'dashboard' ? (
             <Dashboard />
           ) : page === 'scene' ? (
             <Scene />

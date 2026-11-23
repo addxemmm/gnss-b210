@@ -12,6 +12,7 @@ from .api.ephemeris import router as ephemeris_router
 from .api.gnss import router as gnss_router
 from .api.jobs import router as jobs_router
 from .api.motion import router as motion_router
+from .api.quick import router as quick_router
 from .api.routes import router as routes_router
 from .api.trajectory import router as trajectory_router
 from .services import health
@@ -23,6 +24,7 @@ app.include_router(gnss_router)
 app.include_router(jobs_router)
 app.include_router(motion_router)
 app.include_router(trajectory_router)
+app.include_router(quick_router)
 
 app.add_middleware(
     CORSMiddleware,

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
 export type PageKey =
+  | 'console'
   | 'dashboard'
   | 'scene'
   | 'motion'
@@ -24,7 +25,7 @@ type AppState = {
 }
 
 export const useAppStore = create<AppState>((set) => ({
-  page: 'dashboard',
+  page: 'console',
   setPage: (page) => set({ page }),
   staticPoint: null,
   setStaticPoint: (point) => set({ staticPoint: point }),

@@ -1,0 +1,128 @@
+"""Persistent one-click defaults.
+
+The operator configures these once (ephemeris, sample rate, C/N0, gain...).
+Every later simulation reuses them, so the console only needs a location and
+a motion type.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ..config import settings
+from ..storage import atomic_write_json, read_json
+from . import ephemeris as eph_service
+
+DEFAULT_DOC: dict = {
+    # None -> newest uploaded ephemeris
+    "ephemeris_id": None,
+    "signal": "GPS L1 C/A",
+    "duration_s": 90.0,
+    "fs": 5_000_000.0,
+    "freq": 1_575_420_000.0,
+    "cn0": 45.0,
+    "elev_mask": 5.0,
+    "max_sat": 12,
+    "gain": 0.0,
+    # "ephemeris" -> middle of the uploaded nav file; "custom" -> use start
+    "start_mode": "ephemeris",
+    "start": "2026-11-22T12:00:00Z",
+    "loop": False,
+    "tx_after_generate": True,
+}
+
+EDITABLE = set(DEFAULT_DOC)
+
+
+def defaults_path() -> Path:
+    return settings.data / "config" / "defaults.json"
+
+
+def load() -> dict:
+    doc = read_json(defaults_path(), {}) or {}
+    merged = {**DEFAULT_DOC, **{k: v for k, v in doc.items() if k in EDITABLE}}
+    merged["signal"] = "GPS L1 C/A"
+    merged["freq"] = 1_575_420_000.0
+    return merged
+
+
+def save(patch: dict) -> dict:
+    doc = load()
+    for key in EDITABLE:
+        if key in patch and patch[key] is not None:
+            doc[key] = patch[key]
+    atomic_write_json(defaults_path(), doc)
+    return doc
+
+
+def resolve_ephemeris() -> dict | None:
+    """Return the configured ephemeris, or the newest upload."""
+    items = eph_service.list_ephemeris()
+    if not items:
+        return None
+    wanted = load().get("ephemeris_id")
+    for item in items:
+        if item.get("id") == wanted:
+            return _ensure_span(item)
+    newest = max(items, key=lambda x: x.get("uploaded_at", ""))
+    return _ensure_span(newest)
+
+
+def _ensure_span(meta: dict) -> dict:
+    """Older uploads have no first/last epoch; derive and persist them."""
+    if meta.get("first_epoch") and meta.get("last_epoch"):
+        return meta
+    path = Path(meta.get("path", ""))
+    if not path.exists():
+        return meta
+    first, last = eph_service.file_time_range(path)
+    if first and last:
+        meta = {**meta, "first_epoch": first, "last_epoch": last}
+        try:
+            atomic_write_json(path.parent / "meta.json", meta)
+        except OSError:
+            pass
+    return meta
+
+
+def _parse_iso(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def resolve_start(meta: dict | None) -> str:
+    """Pick a signal start time inside the ephemeris validity window."""
+    doc = load()
+    if doc.get("start_mode") == "custom" and doc.get("start"):
+        return str(doc["start"])
+    if meta:
+        first = _parse_iso(meta.get("first_epoch"))
+        last = _parse_iso(meta.get("last_epoch"))
+        if first and last and last > first:
+            mid = first + (last - first) / 2
+            mid = mid.replace(microsecond=0)
+            mid = mid.replace(second=(mid.second // 10) * 10)
+            return mid.isoformat().replace("+00:00", "Z")
+        if first:
+            return first.isoformat().replace("+00:00", "Z")
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    return now.isoformat().replace("+00:00", "Z")
+
+
+def resolved() -> dict:
+    doc = load()
+    meta = resolve_ephemeris()
+    return {
+        "defaults": doc,
+        "ephemeris": meta,
+        "start": resolve_start(meta),
+        "available_ephemeris": [_ensure_span(item) for item in eph_service.list_ephemeris()],
+    }

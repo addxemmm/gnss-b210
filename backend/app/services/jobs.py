@@ -101,6 +101,8 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         "--lon", str(p.get("lon", 121.4737)),
         "--alt", str(p.get("alt", 10)),
     ]
+    if p.get("max_sat"):
+        cmd += ["--max-sat", str(int(p["max_sat"]))]
     if p.get("trajectory"):
         cmd += ["--trajectory", str(p["trajectory"])]
     return cmd
@@ -108,12 +110,24 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
 
 def _reader(job_id: str, proc: subprocess.Popen[str]) -> None:
     log = job_dir(job_id) / "run.log"
+    last_progress = -1.0
     with log.open("a", encoding="utf-8") as f:
         assert proc.stdout is not None
         for line in proc.stdout:
             f.write(line)
             f.flush()
             _append_event(job_id, {"ts": _now(), "type": "log", "line": line.rstrip()})
+            if "%" in line:
+                try:
+                    pct = float(line.split("%", 1)[0].split("[")[-1].strip())
+                    if pct > last_progress:
+                        last_progress = pct
+                        current = get_job(job_id)
+                        if current:
+                            current["progress"] = round(pct / 100.0, 3)
+                            _write(current)
+                except ValueError:
+                    pass
     rc = proc.wait()
     with _lock:
         _procs.pop(job_id, None)

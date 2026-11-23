@@ -55,6 +55,8 @@ export type EphemerisMeta = {
   rinex_version: string
   records_approx: number
   size_bytes: number
+  first_epoch?: string | null
+  last_epoch?: string | null
 }
 
 export type Job = {
@@ -212,6 +214,124 @@ export async function previewMotion(req: TrajectoryRequest): Promise<TrajectoryR
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(req),
+    }),
+  )
+}
+
+// ---- one-click console ----
+
+export type QuickDefaults = {
+  ephemeris_id: string | null
+  signal: string
+  duration_s: number
+  fs: number
+  freq: number
+  cn0: number
+  elev_mask: number
+  max_sat: number
+  gain: number
+  start_mode: 'ephemeris' | 'custom'
+  start: string
+  loop: boolean
+  tx_after_generate: boolean
+}
+
+export type QuickDefaultsResolved = {
+  defaults: QuickDefaults
+  ephemeris: EphemerisMeta | null
+  start: string
+  available_ephemeris: EphemerisMeta[]
+}
+
+export type QuickSession = {
+  id: string
+  state:
+    | 'queued'
+    | 'generating'
+    | 'starting_tx'
+    | 'transmitting'
+    | 'ready'
+    | 'done'
+    | 'failed'
+    | 'stopped'
+  mode: 'static' | 'route'
+  preset?: string | null
+  lat: number
+  lon: number
+  alt: number
+  created_at: string
+  updated_at: string
+  progress: number
+  message: string
+  job_id?: string | null
+  job_state?: string
+  artifacts?: string[]
+  tx_running?: boolean
+  tx_exit_code?: number | null
+  tx_started_at?: string
+  tx_duration_s?: number
+  age_s?: number
+  error?: string | null
+  job_error?: string | null
+}
+
+export type QuickStatus = {
+  session: QuickSession | null
+  device: {
+    found: boolean
+    serial: string
+    uhd: string
+    usb: string
+    fpga_ok: boolean
+    gpsdo: boolean
+  }
+  tx_allowed: boolean
+  warnings: string[]
+  defaults: QuickDefaultsResolved
+}
+
+export type QuickStartPayload = {
+  mode: 'static' | 'route'
+  lat: number
+  lon: number
+  alt: number
+  geometry?: { type: 'LineString'; coordinates: [number, number][] } | null
+  preset?: string
+  duration_s?: number
+  cn0?: number
+  gain?: number
+  tx?: boolean
+  loop?: boolean
+  start?: string | null
+  name?: string
+}
+
+export async function getQuickStatus(): Promise<QuickStatus> {
+  return json(await fetch('/api/v1/quick/status', { cache: 'no-store' }))
+}
+
+export async function startQuickSim(payload: QuickStartPayload): Promise<QuickSession> {
+  return json(
+    await fetch('/api/v1/quick/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  )
+}
+
+export async function stopQuickSim(): Promise<{ stopped: boolean; session?: QuickSession }> {
+  return json(await fetch('/api/v1/quick/stop', { method: 'POST' }))
+}
+
+export async function saveQuickDefaults(
+  patch: Partial<QuickDefaults>,
+): Promise<QuickDefaultsResolved> {
+  return json(
+    await fetch('/api/v1/quick/defaults', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
     }),
   )
 }
