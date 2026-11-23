@@ -72,6 +72,14 @@ struct Args {
     #[arg(long, default_value_t = 12)]
     max_sat: usize,
 
+    /// Also transmit Galileo E1-B/E1-C
+    #[arg(long)]
+    galileo: bool,
+
+    /// Maximum number of Galileo satellites when --galileo is set
+    #[arg(long, default_value_t = 8)]
+    gal_max_sat: usize,
+
     /// Deterministic noise seed
     #[arg(long, default_value_t = 42)]
     seed: u64,
@@ -163,6 +171,8 @@ fn main() -> Result<()> {
         cn0_dbhz: args.cn0,
         elevation_mask_deg: args.elev_mask,
         max_satellites: args.max_sat,
+        galileo: args.galileo,
+        galileo_max_satellites: args.gal_max_sat,
         seed: args.seed,
         agc_target_rms: args.agc_rms,
         digital_atten_db: args.tx_backoff_db,

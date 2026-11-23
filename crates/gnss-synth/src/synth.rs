@@ -12,9 +12,9 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use gnss_core::ca::CA_CHIPS;
+use gnss_core::galileo::{E1_ALPHA, E1_BETA, E1_SUB_A, E1_SUB_B};
 
-use crate::plan::Channel;
+use crate::plan::{Channel, Subcarrier};
 use crate::rng::Rng;
 
 /// Statistics from the generation pass.
@@ -71,6 +71,28 @@ fn render_block(
     let mut max_abs = 0i64;
     let mut produced = 0usize;
 
+    // CBOC sub-carriers repeat every millisecond (1.023 and 6.138 MHz are
+    // integer multiples of 1 kHz), so one table serves all Galileo channels.
+    let tau = |s: usize| s as f64 * inv_spm * 1e-3;
+    let sc_b: Vec<f64> = (0..samples_per_ms)
+        .map(|s| {
+            let t = tau(s);
+            let a = (std::f64::consts::TAU * E1_SUB_A * t).sin();
+            let b = (std::f64::consts::TAU * E1_SUB_B * t).sin();
+            E1_ALPHA * if a >= 0.0 { 1.0 } else { -1.0 }
+                + E1_BETA * if b >= 0.0 { 1.0 } else { -1.0 }
+        })
+        .collect();
+    let sc_c: Vec<f64> = (0..samples_per_ms)
+        .map(|s| {
+            let t = tau(s);
+            let a = (std::f64::consts::TAU * E1_SUB_A * t).sin();
+            let b = (std::f64::consts::TAU * E1_SUB_B * t).sin();
+            E1_ALPHA * if a >= 0.0 { 1.0 } else { -1.0 }
+                - E1_BETA * if b >= 0.0 { 1.0 } else { -1.0 }
+        })
+        .collect();
+
     for local_ms in 0..block_ms_count {
         let k = first_ms + local_ms;
         let n = (n_block - produced).min(samples_per_ms);
@@ -91,11 +113,20 @@ fn render_block(
             let (sd, cd) = delta.sin_cos();
             let (si, co) = step.phase0.sin_cos();
             let (mut zr, mut zi) = (co, si);
+            let sub = match ch.subcarrier {
+                Subcarrier::None => None,
+                Subcarrier::CbocB => Some(&sc_b),
+                Subcarrier::CbocC => Some(&sc_c),
+            };
             for s in 0..n {
                 let frac = s as f64 * inv_spm;
                 let code_phase = step.code0 + step.code_span * frac;
-                let idx = (code_phase.floor() as i64).rem_euclid(CA_CHIPS as i64) as usize;
-                let v = amp * ch.code[idx] as f64;
+                let idx =
+                    (code_phase.floor() as i64).rem_euclid(ch.code_len as i64) as usize;
+                let mut v = amp * ch.code[idx] as f64;
+                if let Some(table) = sub {
+                    v *= table[s];
+                }
                 ib[s] += v * zr;
                 qb[s] += v * zi;
                 let nr = zr * cd - zi * sd;

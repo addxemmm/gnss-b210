@@ -170,6 +170,7 @@ pub struct InavMessage {
     utc: GalileoUtc,
     iono: GalileoIono,
     week: i32,
+    cache: Option<(i64, [u8; 500])>,
 }
 
 impl InavMessage {
@@ -179,17 +180,21 @@ impl InavMessage {
             utc,
             iono,
             week,
+            cache: None,
         }
     }
 
     /// Data symbol for the 4 ms code period starting at absolute GPS time
     /// `t_abs`.  One page-part symbol spans exactly one 4 ms code period.
-    pub fn symbol_at(&self, t_abs: f64) -> u8 {
+    pub fn symbol_at(&mut self, t_abs: f64) -> u8 {
         let page_start = (t_abs / 2.0).floor() * 2.0;
+        let key = page_start.round() as i64;
+        if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {
+            self.cache = Some((key, self.page_symbols(page_start)));
+        }
         let offset = t_abs - page_start;
-        let page = self.page_symbols(page_start);
         let idx = (offset * 250.0).floor() as usize;
-        page[idx.min(499)]
+        self.cache.as_ref().unwrap().1[idx.min(499)]
     }
 
     /// Build the 500 symbols of the nominal page starting at `page_start`

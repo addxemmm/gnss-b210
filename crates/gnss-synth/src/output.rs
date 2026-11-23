@@ -17,12 +17,12 @@ pub fn write_truth_csv(path: &Path, rows: &[TruthRow]) -> Result<()> {
     writeln!(
         w,
         "utc,gps_week,gps_tow,elapsed_s,lat_deg,lon_deg,alt_m,ecef_x_m,ecef_y_m,ecef_z_m,\
-ve_mps,vn_mps,vu_mps,prn,az_deg,el_deg,range_m,range_rate_mps,doppler_hz,cn0_dbhz,iono_m,tropo_m"
+ve_mps,vn_mps,vu_mps,system,signal,prn,az_deg,el_deg,range_m,range_rate_mps,doppler_hz,cn0_dbhz,iono_m,tropo_m"
     )?;
     for r in rows {
         writeln!(
             w,
-            "{},{},{:.6},{:.3},{:.9},{:.9},{:.3},{:.3},{:.3},{:.3},{:.4},{:.4},{:.4},{},\
+            "{},{},{:.6},{:.3},{:.9},{:.9},{:.3},{:.3},{:.3},{:.3},{:.4},{:.4},{:.4},{},{},{},\
 {:.3},{:.3},{:.3},{:.4},{:.2},{:.2},{:.1},{:.1}",
             r.utc,
             r.week,
@@ -37,6 +37,8 @@ ve_mps,vn_mps,vu_mps,prn,az_deg,el_deg,range_m,range_rate_mps,doppler_hz,cn0_dbh
             r.vel_enu[0],
             r.vel_enu[1],
             r.vel_enu[2],
+            r.system,
+            r.signal,
             r.prn,
             r.az_deg,
             r.el_deg,

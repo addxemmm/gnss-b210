@@ -7,12 +7,51 @@
 
 use anyhow::{bail, Result};
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
+use gnss_core::galileo::{E1_CHIP_RATE, E1_CHIPS, GalileoEph, GalileoUtc, InavMessage};
+use gnss_core::galileo_codes::{e1_code, e1c_secondary};
 use gnss_core::lnav::NavMessage;
 use gnss_core::orbit::{doppler_from_delay_rate, solve_geometry, Geometry};
-use gnss_core::rinex::{Ephemeris, RinexNav, UtcParams, F_L1};
+use gnss_core::rinex::{Ephemeris, RinexNav, UtcParams};
 use gnss_core::time::GpsTime;
 
 use crate::trajectory::RxPath;
+
+/// Satellite system that owns a channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GnssSystem {
+    Gps,
+    Galileo,
+}
+
+impl GnssSystem {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            GnssSystem::Gps => "GPS",
+            GnssSystem::Galileo => "Galileo",
+        }
+    }
+}
+
+/// Navigation-data source for a channel.
+#[derive(Clone, Debug)]
+pub enum NavSource {
+    Gps(NavMessage),
+    /// Galileo E1-B: one I/NAV symbol per 4 ms code period.
+    GalileoData(InavMessage),
+    /// Galileo E1-C pilot: no data, only the CS251 secondary code.
+    GalileoPilot,
+}
+
+/// CBOC sub-carrier selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subcarrier {
+    /// Plain BPSK (GPS L1 C/A).
+    None,
+    /// Galileo E1-B: alpha*sc(1.023 MHz) + beta*sc(6.138 MHz).
+    CbocB,
+    /// Galileo E1-C: alpha*sc(1.023 MHz) - beta*sc(6.138 MHz).
+    CbocC,
+}
 
 /// One selected satellite before planning.
 #[derive(Clone, Debug)]
@@ -27,34 +66,41 @@ pub struct ChannelSetup {
     pub cn0_dbhz: f64,
 }
 
-/// Per-millisecond signal state for one satellite.
+/// Per-millisecond signal state for one satellite component.
 #[derive(Clone, Copy, Debug)]
 pub struct MsStep {
-    /// Code phase at the start of the millisecond (chips, 0..1023).
+    /// Code phase at the start of the millisecond (chips, modulo code length).
     pub code0: f64,
-    /// Code phase advance over the millisecond (chips, ~1023).
+    /// Code phase advance over the millisecond (chips, ~code length).
     pub code_span: f64,
     /// Carrier phase at the start of the millisecond (rad, 0..2pi).
     pub phase0: f64,
-    /// Carrier phase advance over the millisecond (rad; includes the
-    /// 1.57542e9-cycle integer part so the NCO keeps the true Doppler).
+    /// Carrier phase advance over the millisecond (rad; includes the integer
+    /// part so the NCO keeps the true Doppler).
     pub dphase: f64,
-    /// Data bit polarity: +1 for bit 0, -1 for bit 1.
+    /// Data/secondary-code polarity: +1 for logical 0, -1 for logical 1.
     pub bit_sign: f64,
 }
 
-/// A fully planned satellite channel.
+/// A fully planned satellite component.
 #[derive(Clone, Debug)]
 pub struct Channel {
     pub setup: ChannelSetup,
-    pub nav: NavMessage,
-    pub code: [i8; CA_CHIPS],
+    pub system: GnssSystem,
+    /// Human-readable component name ("L1 C/A", "E1-B", "E1-C").
+    pub signal: &'static str,
+    pub gal_eph: Option<GalileoEph>,
+    pub nav: NavSource,
+    pub code: Vec<i8>,
+    pub code_len: usize,
+    pub chip_rate: f64,
+    pub subcarrier: Subcarrier,
     /// Relative amplitude (noise sigma is 1.0 in the float domain).
     pub amplitude: f64,
     pub steps: Vec<MsStep>,
 }
 
-/// Select visible, healthy satellites at the scenario start.
+/// Select visible, healthy GPS satellites at the scenario start.
 pub fn select_channels(
     nav: &RinexNav,
     start: GpsTime,
@@ -104,7 +150,51 @@ pub fn select_channels(
     Ok(candidates)
 }
 
-/// Build the LNAV encoder and C/A code for each selected satellite, and
+/// Select visible, healthy Galileo satellites at the scenario start.
+pub fn select_galileo(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<(ChannelSetup, GalileoEph)> {
+    let (lat, lon, alt) = path.lla_at(0.0);
+    let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+    let mut candidates = Vec::new();
+    for svid in 1..=36u8 {
+        let Some(g_eph) = nav.best_galileo(svid, &start) else {
+            continue;
+        };
+        let eph = g_eph.as_ephemeris();
+        let g = solve_geometry(&eph, rx, start.absolute(), (lat, lon));
+        if g.el < elevation_mask_deg {
+            continue;
+        }
+        candidates.push((
+            ChannelSetup {
+                prn: svid,
+                eph,
+                az: g.az,
+                el: g.el,
+                range: g.range,
+                range_rate: g.range_rate,
+                doppler: doppler_from_delay_rate(g.delay_rate),
+                cn0_dbhz,
+            },
+            g_eph.clone(),
+        ));
+    }
+    candidates.sort_by(|a, b| {
+        b.0.el
+            .partial_cmp(&a.0.el)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    candidates.truncate(max_satellites);
+    candidates
+}
+
+/// Build the GPS LNAV encoder and C/A code for each selected satellite, and
 /// pre-compute the per-millisecond phase plan.
 pub fn build_channels(
     setups: Vec<ChannelSetup>,
@@ -127,7 +217,7 @@ pub fn build_channels(
     let total_samples = (duration * sample_rate).round() as u64;
     let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
 
-    let mut channels = Vec::with_capacity(setups.len());
+    let mut channels = Vec::with_capacity(setups.len() * 2);
     for setup in setups {
         let code =
             ca_code(setup.prn).map_err(|e| anyhow::anyhow!("C/A code generation failed: {e}"))?;
@@ -138,8 +228,14 @@ pub fn build_channels(
         let nav_msg = NavMessage::new(setup.eph.clone(), utc, iono, setup.eph.week);
         let mut channel = Channel {
             setup,
-            nav: nav_msg,
-            code,
+            system: GnssSystem::Gps,
+            signal: "L1 C/A",
+            gal_eph: None,
+            nav: NavSource::Gps(nav_msg),
+            code: code.to_vec(),
+            code_len: CA_CHIPS,
+            chip_rate: CA_CHIP_RATE,
+            subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
         };
@@ -147,6 +243,88 @@ pub fn build_channels(
         channels.push(channel);
     }
     Ok(channels)
+}
+
+/// Build Galileo E1-B and E1-C channels.  Each satellite contributes two
+/// orthogonal components, each carrying half of the satellite's power.
+pub fn build_galileo_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<Channel> {
+    let setups = select_galileo(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    );
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+    let mut channels = Vec::with_capacity(setups.len() * 2);
+    for (setup, gal) in setups {
+        let Some(b_code) = e1_code(gal.svid, false) else {
+            continue;
+        };
+        let Some(c_code) = e1_code(gal.svid, true) else {
+            continue;
+        };
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        let amplitude = (cn0_linear / sample_rate).sqrt();
+        let week = setup.eph.week;
+        let utc = GalileoUtc {
+            a0: 0.0,
+            a1: 0.0,
+            tot: 0,
+            wn0t: ((week - 1024).rem_euclid(256)) as u8,
+            wn_lsf: ((week - 1024).rem_euclid(256)) as u8,
+            dn: 7,
+            dt_ls: leap_seconds.clamp(0, 127) as i8,
+            dt_lsf: leap_seconds.clamp(0, 127) as i8,
+        };
+        let inav = InavMessage::new(gal.clone(), utc, nav.gal_iono, week);
+
+        let mut data = Channel {
+            setup: setup.clone(),
+            system: GnssSystem::Galileo,
+            signal: "E1-B",
+            gal_eph: Some(gal.clone()),
+            nav: NavSource::GalileoData(inav),
+            code: b_code.to_vec(),
+            code_len: E1_CHIPS,
+            chip_rate: E1_CHIP_RATE,
+            subcarrier: Subcarrier::CbocB,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut data, start, path, n_ms);
+        channels.push(data);
+
+        let mut pilot = Channel {
+            setup,
+            system: GnssSystem::Galileo,
+            signal: "E1-C",
+            gal_eph: Some(gal),
+            nav: NavSource::GalileoPilot,
+            code: c_code.to_vec(),
+            code_len: E1_CHIPS,
+            chip_rate: E1_CHIP_RATE,
+            subcarrier: Subcarrier::CbocC,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut pilot, start, path, n_ms);
+        channels.push(pilot);
+    }
+    channels
 }
 
 fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usize) {
@@ -164,19 +342,36 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
             // receiver time is not added to the carrier phase.
             let delay_delta = g.delay - delay0;
             // Code phase is f_ca*(t - tau); over one millisecond the code
-            // advances 1023 chips minus the delay-rate contribution.
+            // advances one code length minus the delay-rate contribution.
             let d_delay = 1e-3 - delay_delta;
-            let code0 = (-CA_CHIP_RATE * delay0).rem_euclid(CA_CHIPS as f64);
-            let code_span = CA_CHIP_RATE * d_delay;
-            let phase0 = (-std::f64::consts::TAU * F_L1 * delay0).rem_euclid(std::f64::consts::TAU);
-            let dphase = -std::f64::consts::TAU * F_L1 * delay_delta;
-            let bit = channel.nav.bit_at(tx0 + 1.0e-3);
+            let code0 = (-channel.chip_rate * delay0).rem_euclid(channel.code_len as f64);
+            let code_span = channel.chip_rate * d_delay;
+            let phase0 =
+                (-std::f64::consts::TAU * gnss_core::rinex::F_L1 * delay0)
+                    .rem_euclid(std::f64::consts::TAU);
+            let dphase = -std::f64::consts::TAU * gnss_core::rinex::F_L1 * delay_delta;
+            let bit_sign = match &mut channel.nav {
+                NavSource::Gps(nav) => {
+                    let bit = nav.bit_at(tx0 + 1.0e-3);
+                    if bit == 0 { -1.0 } else { 1.0 }
+                }
+                NavSource::GalileoData(nav) => {
+                    let bit = nav.symbol_at(tx0 + 1.0e-3);
+                    if bit == 0 { 1.0 } else { -1.0 }
+                }
+                NavSource::GalileoPilot => {
+                    let chips = e1c_secondary();
+                    let idx = ((tx0 + 1.0e-3) / 0.004).floor() as i64;
+                    let v = chips[idx.rem_euclid(25) as usize];
+                    v as f64
+                }
+            };
             channel.steps.push(MsStep {
                 code0,
                 code_span,
                 phase0,
                 dphase,
-                bit_sign: if bit == 0 { -1.0 } else { 1.0 },
+                bit_sign,
             });
         }
         prev = Some((g.delay, g.t_tx));
@@ -195,6 +390,8 @@ pub struct TruthRow {
     pub alt: f64,
     pub ecef: [f64; 3],
     pub vel_enu: [f64; 3],
+    pub system: &'static str,
+    pub signal: &'static str,
     pub prn: u8,
     pub az_deg: f64,
     pub el_deg: f64,
@@ -228,6 +425,10 @@ pub fn truth_rows(
         let t = start.add_seconds(elapsed);
         let utc = gnss_core::time::format_utc(&t, leap_seconds);
         for ch in channels {
+            // The pilot component duplicates the data component's geometry.
+            if ch.signal == "E1-C" {
+                continue;
+            }
             let g: Geometry = solve_geometry(&ch.setup.eph, ecef, t.absolute(), (lat, lon));
             rows.push(TruthRow {
                 elapsed_s: elapsed,
@@ -239,6 +440,8 @@ pub fn truth_rows(
                 alt,
                 ecef,
                 vel_enu: vel,
+                system: ch.system.as_str(),
+                signal: ch.signal,
                 prn: ch.setup.prn,
                 az_deg: g.az,
                 el_deg: g.el,
