@@ -5,11 +5,11 @@ After=network.target
 [Service]
 Type=simple
 User=emba
-WorkingDirectory=/home/emba/gnss-b210/app/backend
+WorkingDirectory=/home/emba/workspace/gnss/app/backend
 Environment=HOST=127.0.0.1
 Environment=PORT=8080
-Environment=GNSS_ROOT=/home/emba/gnss-b210
-ExecStart=/home/emba/gnss-b210/app/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080
+Environment=GNSS_ROOT=/home/emba/workspace/gnss
+ExecStart=/home/emba/workspace/gnss/app/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080
 Restart=always
 RestartSec=3
 NoNewPrivileges=yes

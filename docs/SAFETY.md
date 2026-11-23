@@ -6,7 +6,7 @@
 
 - 宿主机路径：`/usr/share/uhd/images/usrp_b210_fpga.bin`
 - 正确 MD5：`f8a3511c7a2a5d13ed07a494b49c874e`
-- 已备份：`/home/emba/gnss-b210/fpga/usrp_b210_fpga.blackSDR.bin`
+- 已备份：`/home/emba/workspace/gnss/fpga/usrp_b210_fpga.blackSDR.bin`
 - 本地源：`C:\Onedrive\StudyTool\SDR\usrp_b210\blacksdr_b210_mini\B210mini\FPGA配置文件\usrp_b210_fpga.bin`
 
 ### 禁止

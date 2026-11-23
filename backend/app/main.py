@@ -8,9 +8,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
+from .api.routes import router as routes_router
 from .services import health
 
 app = FastAPI(title="GNSS-B210", version="0.1.0")
+app.include_router(routes_router)
 
 app.add_middleware(
     CORSMiddleware,

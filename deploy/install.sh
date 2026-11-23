@@ -8,7 +8,7 @@ if [ "${EUID}" -ne 0 ]; then
   exit 1
 fi
 
-ROOT="${GNSS_ROOT:-/home/emba/gnss-b210}"
+ROOT="${GNSS_ROOT:-/home/emba/workspace/gnss}"
 USER_NAME="${GNSS_USER:-emba}"
 UNIT_SRC="$ROOT/app/deploy/systemd/gnss-web.service"
 UNIT_DST="/etc/systemd/system/gnss-web.service"

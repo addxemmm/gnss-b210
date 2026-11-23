@@ -53,7 +53,7 @@ gnss-b210/
 服务器上：
 
 ```bash
-cd ~/gnss-b210/app
+cd ~/workspace/gnss/app
 ./scripts/doctor.sh          # FPGA/设备/磁盘/端口
 ./scripts/gnssctl.sh status
 ./scripts/gnssctl.sh logs

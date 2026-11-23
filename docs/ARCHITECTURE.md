@@ -262,8 +262,8 @@ Windows 开发机（OneDrive 工作区）
    │ git push deploy main
    ▼
 Linux 服务器 192.168.100.247
-   ├─ bare repo: ~/gnss-b210/repo/app.git
-   ├─ release:   ~/gnss-b210/app（post-receive checkout）
+   ├─ bare repo: ~/workspace/gnss/repo/app.git
+   ├─ release:   ~/workspace/gnss/app（post-receive checkout）
    ├─ data/jobs/logs/cal/fpga
    ├─ systemd: gnss-web.service（uvicorn 127.0.0.1:8080）
    ├─ Caddy/Nginx: 80/443 → 8080（可选）

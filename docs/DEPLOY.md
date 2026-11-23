@@ -20,7 +20,7 @@
 ## 2. 目录布局（服务器）
 
 ```
-/home/emba/gnss-b210/
+/home/emba/workspace/gnss/
 ├── repo/app.git           # bare 仓库
 ├── app/                   # post-receive checkout（部署树）
 ├── data/
@@ -46,17 +46,17 @@
 
 ```bash
 ssh emba@192.168.100.247
-mkdir -p ~/gnss-b210/repo ~/gnss-b210/logs
-cd ~/gnss-b210/repo
+mkdir -p ~/workspace/gnss/repo ~/workspace/gnss/logs
+cd ~/workspace/gnss/repo
 git init --bare app.git
 cat > app.git/hooks/post-receive <<'EOF'
 #!/bin/sh
 set -e
 GIT_DIR=$PWD
-WT=/home/emba/gnss-b210/app
+WT=/home/emba/workspace/gnss/app
 mkdir -p "$WT"
 git --work-tree="$WT" --git-dir="$GIT_DIR" checkout -f main
-echo "$(date -Is) $(git rev-parse --short main)" >> /home/emba/gnss-b210/logs/deploy.log
+echo "$(date -Is) $(git rev-parse --short main)" >> /home/emba/workspace/gnss/logs/deploy.log
 EOF
 chmod +x app.git/hooks/post-receive
 ```
@@ -84,7 +84,7 @@ Host gnss-b210
 ```powershell
 cd C:\Onedrive\Workspace\addx\GNSS\gnss-b210
 git init; git branch -M main
-git remote add deploy ssh://gnss-b210/home/emba/gnss-b210/repo/app.git
+git remote add deploy ssh://gnss-b210/home/emba/workspace/gnss/repo/app.git
 git add .; git commit -m "chore: initial skeleton"
 git push -u deploy main
 ```
@@ -93,8 +93,8 @@ git push -u deploy main
 
 ```powershell
 git add -A; git commit -m "feat: ..."; git push deploy main
-# 服务器 post-receive 自动 checkout 到 ~/gnss-b210/app
-ssh gnss-b210 "cd ~/gnss-b210/app && ./scripts/restart.sh"
+# 服务器 post-receive 自动 checkout 到 ~/workspace/gnss/app
+ssh gnss-b210 "cd ~/workspace/gnss/app && ./scripts/restart.sh"
 ```
 
 大文件（IQ/FPGA/日志）不进 Git；用 `scp`/SFTP 走 `data/in`。
@@ -112,11 +112,11 @@ After=network.target
 [Service]
 Type=simple
 User=emba
-WorkingDirectory=/home/emba/gnss-b210/app/backend
+WorkingDirectory=/home/emba/workspace/gnss/app/backend
 Environment=HOST=127.0.0.1
 Environment=PORT=8080
-Environment=GNSS_ROOT=/home/emba/gnss-b210
-ExecStart=/home/emba/gnss-b210/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080
+Environment=GNSS_ROOT=/home/emba/workspace/gnss
+ExecStart=/home/emba/workspace/gnss/app/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080
 Restart=always
 RestartSec=3
 [Install]
@@ -134,9 +134,9 @@ After=network.target
 [Service]
 Type=simple
 User=emba
-WorkingDirectory=/home/emba/gnss-b210/app
+WorkingDirectory=/home/emba/workspace/gnss/app
 Environment=GNSS_ALLOW_TX=1
-ExecStart=/home/emba/gnss-b210/app/cpp/build/gnss-tx --args serial=2548123 --file %i
+ExecStart=/home/emba/workspace/gnss/app/cpp/build/gnss-tx --args serial=2548123 --file %i
 Restart=no
 TimeoutStopSec=20
 KillSignal=SIGINT
@@ -237,7 +237,7 @@ gnss.lan {
 
 | 对象 | 方式 |
 |---|---|
-| 自定义 FPGA | `/home/emba/gnss-b210/fpga/usrp_b210_fpga.blackSDR.bin` + `known_good.md5` + 离线副本 |
+| 自定义 FPGA | `/home/emba/workspace/gnss/fpga/usrp_b210_fpga.blackSDR.bin` + `known_good.md5` + 离线副本 |
 | 代码 | bare 仓库快照 / Git tag |
 | 配置/校准 | `tar.zst` 备份 `data/`、`cal/`、`config.local.json` |
 | 场景/IQ | 外置盘增量备份；`data/out` 可重生成 |

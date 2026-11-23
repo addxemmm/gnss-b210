@@ -1,2 +1,2 @@
 param([string]$RemoteHost = "gnss-b210")
-ssh $RemoteHost "cd ~/gnss-b210/app && ./scripts/gnssctl.sh stop"
+ssh $RemoteHost "cd ~/workspace/gnss/app && ./scripts/gnssctl.sh stop"

@@ -2,7 +2,7 @@
 # Start/stop/restart the web console. Uses systemd when installed, otherwise
 # falls back to a PID file + nohup (for development).
 set -euo pipefail
-ROOT="${GNSS_ROOT:-$HOME/gnss-b210}"
+ROOT="${GNSS_ROOT:-$HOME/workspace/gnss}"
 APP="${GNSS_APP:-$ROOT/app}"
 PIDFILE="$ROOT/logs/web.pid"
 LOG="$ROOT/logs/web.log"

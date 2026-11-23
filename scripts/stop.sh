@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="${GNSS_ROOT:-$HOME/gnss-b210}"
+ROOT="${GNSS_ROOT:-$HOME/workspace/gnss}"
 exec "$ROOT/app/scripts/gnssctl.sh" stop

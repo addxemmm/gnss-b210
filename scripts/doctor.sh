@@ -2,7 +2,7 @@
 # Preflight checks for the GNSS-B210 host. No RF is transmitted.
 set -uo pipefail
 
-ROOT="${GNSS_ROOT:-$HOME/gnss-b210}"
+ROOT="${GNSS_ROOT:-$HOME/workspace/gnss}"
 FPGA="/usr/share/uhd/images/usrp_b210_fpga.bin"
 EXPECT="f8a3511c7a2a5d13ed07a494b49c874e"
 SERIAL="${GNSS_DEVICE_SERIAL:-2548123}"

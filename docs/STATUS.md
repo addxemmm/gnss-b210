@@ -6,14 +6,14 @@
 
 - 服务器：Ubuntu 24.04.4，i7-13700F/24 线程，31 GB RAM，137 GB 空闲；Docker 28.4、Node 22、Python 3.12、Git 2.43。
 - B210：`b210mini` 克隆，序列号 `2548123`，UHD 4.6.0，USB3 5000M，`type=b200`。
-- FPGA：自定义 blackSDR，MD5 `f8a3511c7a2a5d13ed07a494b49c874e`，与本地一致；已备份到 `/home/emba/gnss-b210/fpga/`。
+- FPGA：自定义 blackSDR，MD5 `f8a3511c7a2a5d13ed07a494b49c874e`，与本地一致；已备份到 `/home/emba/workspace/gnss/fpga/`。
 - 无 GPSDO：内部时钟，功能验证可用；定量时间/速度测试需外部 10 MHz + PPS。
 
 ### 代码与部署
 
 - 本地仓库：`C:\Onedrive\Workspace\addx\GNSS\gnss-b210`
-- 远程 bare 仓库：`/home/emba/gnss-b210/repo/app.git`
-- 部署目录：`/home/emba/gnss-b210/app`（post-receive 自动 checkout）
+- 远程 bare 仓库：`/home/emba/workspace/gnss/repo/app.git`
+- 部署目录：`/home/emba/workspace/gnss/app`（post-receive 自动 checkout）
 - SSH：`~/.ssh/id_ed25519_gnss_b210` + `~/.ssh/config` 的 `gnss-b210` 别名
 - systemd：`gnss-web.service`（enabled + active，127.0.0.1:8080）
 - sudoers：`/etc/sudoers.d/gnssctl`，允许 `emba` 免密 `systemctl`/`journalctl gnss-web`

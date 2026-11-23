@@ -9,6 +9,7 @@ import {
 } from '@ant-design/icons'
 import { Layout, Menu, Typography } from 'antd'
 import Dashboard from './pages/Dashboard'
+import Scene from './pages/Scene'
 
 const { Header, Sider, Content } = Layout
 const { Text } = Typography
@@ -65,6 +66,8 @@ export default function App() {
         <Content className="app-content">
           {page === 'dashboard' ? (
             <Dashboard />
+          ) : page === 'scene' ? (
+            <Scene />
           ) : (
             <div className="placeholder">
               <Text type="secondary">

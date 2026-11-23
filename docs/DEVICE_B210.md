@@ -45,7 +45,7 @@ uhd_find_devices
 
 - 路径：`/usr/share/uhd/images/usrp_b210_fpga.bin`
 - MD5：`f8a3511c7a2a5d13ed07a494b49c874e`
-- 备份：`/home/emba/gnss-b210/fpga/usrp_b210_fpga.blackSDR.bin`
+- 备份：`/home/emba/workspace/gnss/fpga/usrp_b210_fpga.blackSDR.bin`
 - **禁止** `uhd_images_downloader`、`apt upgrade uhd-host`、官方安装包覆盖。
 
 ### 2.3 无 GPSDO
