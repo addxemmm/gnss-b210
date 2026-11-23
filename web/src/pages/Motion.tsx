@@ -97,7 +97,7 @@ export default function Motion() {
     }
   }
 
-  const saveTrajectory = async () => {
+  const saveTrajectoryCsv = async () => {
     if (!lastRequest) return
     try {
       const meta = await saveTrajectory(lastRequest)
@@ -183,7 +183,7 @@ export default function Motion() {
             <Button type="primary" icon={<PlayCircleOutlined />} loading={loading} onClick={runPreview}>
               预览轨迹
             </Button>
-            <Button icon={<SaveOutlined />} disabled={!preview} onClick={saveTrajectory}>
+            <Button icon={<SaveOutlined />} disabled={!preview} onClick={saveTrajectoryCsv}>
               保存轨迹 CSV
             </Button>
             <Button icon={<SaveOutlined />} onClick={saveProfile}>
