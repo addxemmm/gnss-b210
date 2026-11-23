@@ -202,7 +202,9 @@ fn subframe5_data(
 
 /// Two's-complement field packing with a power-of-two LSB.
 fn signed(value: f64, lsb: f64, bits: u32) -> u32 {
-    let raw = (value / lsb).round() as i64;
+    // Truncate toward zero like the reference C implementation (a C cast),
+    // so the broadcast words match gps-sdr-sim bit-for-bit.
+    let raw = (value / lsb) as i64;
     let mask = if bits >= 32 {
         u32::MAX
     } else {
