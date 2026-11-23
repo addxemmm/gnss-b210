@@ -111,7 +111,8 @@ pub struct Geometry {
     pub range: f64,
     /// Geometric range rate (m/s), positive when receding.
     pub range_rate: f64,
-    /// Pseudorange delay `range/c + clock_bias` (s).
+    /// Pseudorange delay `range/c - clock_bias` (s).  The satellite clock
+    /// bias is subtracted: a clock that is ahead transmits the code earlier.
     pub delay: f64,
     /// Time derivative of `delay` (dimensionless).
     pub delay_rate: f64,
@@ -149,7 +150,7 @@ fn solve_delay(eph: &Ephemeris, rx_pos: [f64; 3], t_rx: f64) -> RawDelay {
         sat_vel = rotate_z_neg(st.vel, theta);
         range = norm(sub(sat_pos, rx_pos));
         clock_bias = st.clock_bias;
-        tau = range / C + clock_bias;
+        tau = range / C - clock_bias;
     }
     RawDelay {
         tau,
@@ -266,7 +267,7 @@ mod tests {
         assert!(dop.abs() < 6000.0, "doppler {dop}");
         // Transit time must equal range/c plus the broadcast clock term.
         assert!(
-            (t - g.t_tx - g.range / crate::coords::C - g.clock_bias).abs() < 1e-6,
+            (t - g.t_tx - g.range / crate::coords::C + g.clock_bias).abs() < 1e-6,
             "delay identity"
         );
     }
