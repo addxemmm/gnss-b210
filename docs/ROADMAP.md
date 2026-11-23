@@ -16,7 +16,7 @@
 
 **目标**：地图选点、路径规划、运动剖面可编辑、可预览。
 
-- MapLibre + OSM/MapTiler；provider 抽象；
+- Leaflet + OSM/Esri/Carto + 高德栅格；provider 抽象；
 - OSRM/Valhalla 路径规划；
 - 运动预设 + 自定义阶段；
 - 速度曲线/轨迹预览；

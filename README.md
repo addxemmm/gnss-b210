@@ -9,7 +9,7 @@
 | 层 | 选型 | 说明 |
 |---|---|---|
 | Web 控制台 | React 18 + TypeScript + Vite + Ant Design 5 | 地图/表单/任务/日志 |
-| 地图 | MapLibre GL JS + OSM/MapTiler，预留高德/百度适配 | 内部统一 WGS84，显示层转换 GCJ-02/BD-09 |
+| 地图 | Leaflet + OSM/Esri/Carto + 高德栅格，预留百度/Google key | 内部统一 WGS84，显示层转换 GCJ-02/BD-09 |
 | 路径规划 | OSRM / Valhalla，预留高德 | provider 抽象 |
 | 控制面后端 | Python 3.12 + FastAPI + uvicorn + Pydantic | 任务/进程/文件/WebSocket |
 | 信号核心 | Rust（workspace） | 场景编译、轨道、电文、合成 |

@@ -28,22 +28,24 @@
 - `/api/v1/health` 返回 `ok=true`，FPGA/设备/USB/磁盘全通过。
 - 页面 `http://127.0.0.1:8080`（SSH 隧道）可打开 Dashboard。
 - `gnssctl status/restart` 免密可用。
+- 地图页可用：Leaflet + OSM/Esri/Carto/高德栅格（GCJ-02）切换；点击加点；OSRM 路线规划（实测 1.99 km / 206 s / 7 步）。
 - **未发射任何 RF**；`uhd_usrp_probe` 只加载 FPGA 并读取传感器。
 
 ## 当前界面
 
 - Dashboard：设备/FPGA/UHD/USB/磁盘/GPSDO/安全状态。
-- 其他菜单（场景、运动、GNSS、星历、任务、设置）为占位，Stage B/C 实现。
+- 场景/地图：Leaflet、国内/国外免 key 底图切换、航点、OSRM 路线、保存路线。
+- 运动、GNSS、星历、任务、设置：占位，后续 Stage B/C 实现。
 
 ## 下一步
 
-1. Stage B：地图选点 + 路径规划 + 运动剖面 + 轨迹预览。
+1. Stage B 剩余：运动剖面（预设/分阶段速度/轨迹预览）、GNSS 配置、星历管理。
 2. Stage C：任务流水线（scene → IQ + truth → 日志/进度），先用 gps-sdr-sim 后端。
 3. Stage D：Rust L1 C/A 核心，替换 gps-sdr-sim。
 4. Stage G：C++/UHD 发射 + 校准 + 真实接收机。
 
 ## 需要确认
 
-- 地图 provider：高德（境内）/ MapLibre + OSM/MapTiler；是否有 key。
-- 路径规划：OSRM 公共/自托管 / Valhalla / 高德。
-- 是否现在安装 Rust toolchain（服务器暂无 cargo）并构建 `gnss-tx`。
+- 地图 provider：高德栅格（境内，GCJ-02）/ OSM/Esri/Carto（境外，WGS84）；当前免 key，后续可加高德/百度/Google key。
+- 路径规划：OSRM 公共已接入；后续可自托管 OSRM/Valhalla 或接高德 key。
+- 下一步优先：运动剖面（Stage B）还是任务流水线（Stage C）。

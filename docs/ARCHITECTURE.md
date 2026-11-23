@@ -35,7 +35,7 @@
 | 层 | 选型 | 理由 |
 |---|---|---|
 | 前端 | React 18 + TypeScript + Vite + Ant Design 5 | 生态成熟、表单/表格/地图组件齐全 |
-| 地图 | MapLibre GL JS + 瓦片 provider 抽象 | 不绑定厂商；可换 OSM/MapTiler/高德/百度 |
+| 地图 | Leaflet + 瓦片 provider 抽象 | 不绑定厂商；可换 OSM/Esri/Carto/高德/百度 |
 | 图表 | ECharts | 速度曲线、卫星天空图、任务统计 |
 | 状态 | Zustand + TanStack Query | 本地编辑状态 vs 服务端状态分离 |
 | 控制面后端 | Python 3.12 + FastAPI + uvicorn + Pydantic | 快速迭代、异步子进程、WebSocket、文件操作方便 |
@@ -114,7 +114,7 @@
 | `pages/Jobs` | 队列/进度/日志/产物 |
 | `pages/Launch` | 发射/停止/安全确认 |
 | `pages/Settings` | 地图 key、设备、token、校准 |
-| `components/MapCanvas` | MapLibre、路线/轨迹图层 |
+| `pages/Scene` | Leaflet 地图、路线/轨迹图层、航点 |
 | `components/PhaseEditor` | 阶段表/曲线 |
 | `lib/api.ts` | REST/WS 客户端 |
 | `lib/coords.ts` | WGS84/GCJ-02/BD-09 转换 |
@@ -210,7 +210,7 @@ data/
 
 - **内部/存储永远 WGS84**；只在显示/输入边界转换 GCJ-02/BD-09；
 - `MapProvider` 声明 `crs`、`styleSpec`/`tileUrl`、`attribution`、`supportsOffline`；
-- 默认：MapLibre + OSM/MapTiler；中国境内可选高德/天地图/百度；
+- 默认：Leaflet + OSM/Esri/Carto；中国境内可选高德栅格（GCJ-02）；Google 官方需要 key，v1 不启用；
 - 逆变换迭代 3 次，误差 <1 m；
 - 生成器/UHD 只接受 WGS84/ECEF，禁止偏移坐标外流。
 
