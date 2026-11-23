@@ -19,7 +19,7 @@ static_assert(sizeof(std::complex<std::int16_t>) == 4,
 constexpr std::uint64_t kComplexSampleBytes =
     static_cast<std::uint64_t>(sizeof(std::complex<std::int16_t>));
 
-std::string quoted(const std::string& path) {
+std::string quote_path(const std::string& path) {
     return "'" + path + "'";
 }
 
@@ -35,27 +35,27 @@ std::string chunk_name(std::uint64_t seq) {
 IqFile::IqFile(const std::string& path, bool loop) : loop_(loop) {
     std::error_code ec;
     if (!std::filesystem::exists(path, ec) || ec) {
-        throw std::runtime_error("input file does not exist: " + quoted(path));
+        throw std::runtime_error("input file does not exist: " + quote_path(path));
     }
     if (!std::filesystem::is_regular_file(path, ec) || ec) {
-        throw std::runtime_error("input path is not a regular file: " + quoted(path));
+        throw std::runtime_error("input path is not a regular file: " + quote_path(path));
     }
 
     const std::uintmax_t raw_size = std::filesystem::file_size(path, ec);
     if (ec) {
-        throw std::runtime_error("cannot read size of input file " + quoted(path) + ": " +
+        throw std::runtime_error("cannot read size of input file " + quote_path(path) + ": " +
                                  ec.message());
     }
     if (raw_size == 0) {
-        throw std::runtime_error("input file is empty: " + quoted(path));
+        throw std::runtime_error("input file is empty: " + quote_path(path));
     }
     if (raw_size % 2 != 0) {
         throw std::runtime_error("input file has an odd number of int16 values: " +
-                                 quoted(path));
+                                 quote_path(path));
     }
     if (raw_size % kComplexSampleBytes != 0) {
         throw std::runtime_error("input file does not contain whole I/Q pairs (expected a "
-                                 "multiple of 4 bytes): " + quoted(path));
+                                 "multiple of 4 bytes): " + quote_path(path));
     }
 
     info_.path = path;
@@ -65,21 +65,21 @@ IqFile::IqFile(const std::string& path, bool loop) : loop_(loop) {
 
     in_.open(path, std::ios::binary);
     if (!in_) {
-        throw std::runtime_error("cannot open input file: " + quoted(path));
+        throw std::runtime_error("cannot open input file: " + quote_path(path));
     }
 
     // Header sanity read: the first I/Q pair.
     std::int16_t header[2] = {0, 0};
     in_.read(reinterpret_cast<char*>(header), sizeof(header));
     if (in_.gcount() != static_cast<std::streamsize>(sizeof(header))) {
-        throw std::runtime_error("cannot read the I/Q header from: " + quoted(path));
+        throw std::runtime_error("cannot read the I/Q header from: " + quote_path(path));
     }
     info_.first_sample =
         std::complex<std::int16_t>(header[0], header[1]);
 
     rewind();
     if (!in_) {
-        throw std::runtime_error("cannot rewind input file: " + quoted(path));
+        throw std::runtime_error("cannot rewind input file: " + quote_path(path));
     }
 }
 
@@ -114,7 +114,7 @@ FollowDir::FollowDir(std::string dir, const std::atomic<bool>& stop)
     : dir_(std::move(dir)), stop_(stop) {
     std::error_code ec;
     if (!std::filesystem::is_directory(dir_, ec) || ec) {
-        throw std::runtime_error("follow directory does not exist: " + quoted(dir_));
+        throw std::runtime_error("follow directory does not exist: " + quote_path(dir_));
     }
 }
 
