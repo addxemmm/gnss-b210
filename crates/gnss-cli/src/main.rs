@@ -45,15 +45,15 @@ struct Args {
     out: PathBuf,
 
     /// Static receiver latitude (deg, WGS84)
-    #[arg(long, default_value_t = 31.2304)]
+    #[arg(long, default_value_t = 31.2304, allow_hyphen_values = true)]
     lat: f64,
 
     /// Static receiver longitude (deg, WGS84)
-    #[arg(long, default_value_t = 121.4737)]
+    #[arg(long, default_value_t = 121.4737, allow_hyphen_values = true)]
     lon: f64,
 
     /// Static receiver altitude (m, WGS84 ellipsoid)
-    #[arg(long, default_value_t = 10.0)]
+    #[arg(long, default_value_t = 10.0, allow_hyphen_values = true)]
     alt: f64,
 
     /// Optional trajectory CSV with columns t,lat,lon,alt at 10 Hz

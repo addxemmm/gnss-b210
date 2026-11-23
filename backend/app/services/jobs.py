@@ -97,9 +97,9 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         "--out", str(out),
         "--cn0", str(p.get("cn0", 45)),
         "--elev-mask", str(p.get("elev_mask", 5)),
-        "--lat", str(p.get("lat", 31.2304)),
-        "--lon", str(p.get("lon", 121.4737)),
-        "--alt", str(p.get("alt", 10)),
+        f"--lat={p.get('lat', 31.2304)}",
+        f"--lon={p.get('lon', 121.4737)}",
+        f"--alt={p.get('alt', 10)}",
     ]
     if p.get("max_sat"):
         cmd += ["--max-sat", str(int(p["max_sat"]))]
