@@ -287,6 +287,7 @@ export type QuickStatus = {
   }
   tx_allowed: boolean
   warnings: string[]
+  disk_free_gb?: number
   defaults: QuickDefaultsResolved
 }
 

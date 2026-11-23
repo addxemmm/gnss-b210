@@ -7,6 +7,7 @@ transmitter.  The console only has to send a location and a motion type.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -105,6 +106,7 @@ def status() -> dict:
         },
         "tx_allowed": settings.allow_tx,
         "warnings": h.get("warnings", []),
+        "disk_free_gb": h.get("disk_free_gb"),
         "defaults": defaults.resolved(),
     }
 
@@ -113,6 +115,16 @@ def _set_state(session: dict[str, Any], **fields: Any) -> None:
     with _lock:
         session.update(fields)
         session["updated_at"] = _now()
+
+
+def _cleanup_quick_jobs(keep: int = 6) -> None:
+    """Keep only the newest quick jobs; each 90 s IQ is ~1.8 GB."""
+    try:
+        items = [j for j in jobs.list_jobs() if j.get("params", {}).get("quick")]
+    except Exception:
+        return
+    for job in items[keep:]:
+        shutil.rmtree(jobs.job_dir(job["id"]), ignore_errors=True)
 
 
 def start(req: dict[str, Any]) -> dict:
@@ -237,6 +249,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         tx_wanted = bool(doc.get("tx_after_generate", True))
     if not tx_wanted:
         _set_state(session, state="ready", progress=1.0, message="信号已生成（未发射）")
+        _cleanup_quick_jobs()
         return
 
     if not settings.allow_tx:
@@ -246,6 +259,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
             progress=1.0,
             message="信号已生成；GNSS_ALLOW_TX=0，未发射",
         )
+        _cleanup_quick_jobs()
         return
 
     _launch_tx(session, job, params, duration, gain)
@@ -330,6 +344,7 @@ def _launch_tx(
                         "发射完成" if rc == 0 else f"发射器退出码 {rc}"
                     )
                 session["updated_at"] = _now()
+            _cleanup_quick_jobs()
 
     threading.Thread(target=runner, daemon=True).start()
 

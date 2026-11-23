@@ -417,6 +417,11 @@ export default function Console() {
           <Tag icon={<WarningOutlined />} color={device?.gpsdo ? 'green' : 'gold'}>
             {device?.gpsdo ? '外部 10 MHz/PPS' : '无 GPSDO（短测可用）'}
           </Tag>
+          {status?.disk_free_gb != null && (
+            <Tag color={status.disk_free_gb < 20 ? 'orange' : 'default'}>
+              磁盘 {status.disk_free_gb.toFixed(0)} GB
+            </Tag>
+          )}
           <span style={{ flex: 1 }} />
           <Tag color={st.color}>{st.text}</Tag>
           <Tooltip title="刷新设备与任务状态">
@@ -864,7 +869,11 @@ export default function Console() {
           <Form.Item name="ephemeris_id" label="星历文件">
             <Select
               allowClear
-              placeholder="自动使用最新上传"
+              placeholder={
+                defaults?.ephemeris
+                  ? `自动使用最新：${defaults.ephemeris.filename}`
+                  : '自动使用最新上传'
+              }
               options={(defaults?.available_ephemeris ?? []).map((e) => ({
                 value: e.id,
                 label: `${e.filename} · ${e.first_epoch?.slice(0, 16).replace('T', ' ') ?? ''}`,
