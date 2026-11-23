@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from .config import settings
+from .services import health
+
+app = FastAPI(title="GNSS-B210", version="0.1.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def require_token(request: Request) -> None:
+    if not settings.token:
+        return
+    auth = request.headers.get("authorization", "")
+    if auth != f"Bearer {settings.token}":
+        raise HTTPException(status_code=401, detail="invalid token")
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    settings.ensure_dirs()
+
+
+@app.get("/api/v1/version")
+def version() -> dict[str, str]:
+    return {"name": "gnss-b210", "version": app.version}
+
+
+@app.get("/api/v1/health")
+def health_endpoint() -> dict:
+    return health.health()
+
+
+@app.get("/api/v1/devices", dependencies=[Depends(require_token)])
+def devices() -> dict:
+    h = health.health()
+    return {
+        "devices": [
+            {
+                "id": h["device"]["serial_expected"],
+                "type": "b210",
+                "serial": h["device"]["serial_expected"],
+                "uhd_args": f"serial={h['device']['serial_expected']}",
+                "found": h["device"]["found"],
+                "usb": h["usb"],
+                "gpsdo": h["clock"]["gpsdo"],
+                "fpga_ok": h["fpga"]["ok"],
+            }
+        ]
+    }
+
+
+@app.get("/api/v1/settings", dependencies=[Depends(require_token)])
+def get_settings() -> dict:
+    return {
+        "root": str(settings.root),
+        "host": settings.host,
+        "port": settings.port,
+        "device_serial": settings.device_serial,
+        "fpga_expected_md5": settings.fpga_expected_md5,
+        "allow_tx": settings.allow_tx,
+        "web_dist": str(settings.web_dist),
+    }
+
+
+# Serve the built SPA when present. In dev, use `npm run dev` (Vite proxy).
+if settings.web_dist.exists():
+    assets = settings.web_dist / "assets"
+    if assets.exists():
+        app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+    @app.get("/{full_path:path}")
+    def spa(full_path: str) -> FileResponse:
+        candidate = settings.web_dist / full_path
+        if full_path and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(settings.web_dist / "index.html")
+
+else:
+
+    @app.get("/")
+    def root() -> dict:
+        return {
+            "message": "web/dist not built",
+            "hint": "cd web && npm install && npm run build",
+            "api": "/api/v1/health",
+        }

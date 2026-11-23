@@ -1,0 +1,65 @@
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+web/dist/
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# Rust
+target/
+**/*.rs.bk
+
+# C++
+build/
+cmake-build-*/
+*.o
+*.obj
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Runtime data
+data/
+jobs/
+logs/
+*.iq
+*.iq8
+*.sigmf-data
+*.bin
+*.C8
+*.log
+*.ndjson
+
+# FPGA binaries (keep checksums only)
+deploy/fpga/*.bin
+deploy/fpga/*.rbf
+
+# Local secrets / keys
+config.local.json
+.env
+.env.*
+*.pem
+*.key
+
+# Calibration outputs (keep templates)
+cal/*.json
+!cal/README.md

@@ -1,0 +1,11 @@
+[package]
+name = "gnss-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "gnss-sim"
+path = "src/main.rs"
+
+[dependencies]
+gnss-core = { path = "../gnss-core" }
