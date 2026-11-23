@@ -117,9 +117,9 @@ fn subframe2_data(eph: &Ephemeris) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
     let w3 = (eph.iode as u32 & 0xFF) << 16 | signed(eph.crs, 2f64.powi(-5), 16);
     let w4 = signed(eph.delta_n / PI, 2f64.powi(-43), 16) << 8 | ((m0 >> 24) & 0xFF);
     let w5 = m0 & 0xFF_FFFF;
-    let w6 = signed(eph.cuc, 2f64.powi(-29), 8) << 16 | ((e >> 24) & 0xFF);
+    let w6 = signed(eph.cuc, 2f64.powi(-29), 16) << 8 | ((e >> 24) & 0xFF);
     let w7 = e & 0xFF_FFFF;
-    let w8 = signed(eph.cus, 2f64.powi(-29), 8) << 16 | ((sqrt_a >> 24) & 0xFF);
+    let w8 = signed(eph.cus, 2f64.powi(-29), 16) << 8 | ((sqrt_a >> 24) & 0xFF);
     let w9 = sqrt_a & 0xFF_FFFF;
     let w10 = (toe & 0xFFFF) << 6 | (fit & 1) << 5 | (aodo & 0x1F);
     (w3, w4, w5, w6, w7, w8, w9, w10)

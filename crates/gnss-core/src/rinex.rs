@@ -426,7 +426,7 @@ fn parse_record(lines: &[&str]) -> Result<Option<Ephemeris>, String> {
     }
     for line in &lines[1..8] {
         for k in 0..4 {
-            values.push(field19(line, 4 + k * 19));
+            values.push(field19(line, 3 + k * 19));
         }
     }
 
