@@ -244,11 +244,46 @@ impl RinexNav {
         };
         nav.parse_header(&lines[..header_end]);
 
+        let is_v3 = lines[..header_end]
+            .iter()
+            .find(|l| l.contains("RINEX VERSION / TYPE"))
+            .map(|l| l.trim_start().starts_with('3') || l.trim_start().starts_with('4'))
+            .unwrap_or(false);
+
         let mut i = header_end + 1;
         let mut bad_records = 0usize;
         while i < lines.len() {
             if lines[i].trim().is_empty() {
                 i += 1;
+                continue;
+            }
+            if is_v3 {
+                let sys = lines[i].as_bytes().first().copied().unwrap_or(b' ');
+                let record_lines = match sys {
+                    b'R' | b'S' => 4,
+                    b'G' | b'E' | b'C' | b'J' | b'I' => 8,
+                    _ => {
+                        i += 1;
+                        continue;
+                    }
+                };
+                if i + record_lines > lines.len() {
+                    break;
+                }
+                if sys == b'G' {
+                    match parse_record_v3(&lines[i..i + record_lines]) {
+                        Ok(Some(eph)) => nav.ephemerides.push(eph),
+                        Ok(None) => bad_records += 1,
+                        Err(msg) => {
+                            if bad_records < 3 {
+                                nav.warnings
+                                    .push(format!("record at line {}: {msg}", i + 1));
+                            }
+                            bad_records += 1;
+                        }
+                    }
+                }
+                i += record_lines;
                 continue;
             }
             if i + 7 >= lines.len() {
@@ -281,15 +316,15 @@ impl RinexNav {
     fn parse_header(&mut self, header: &[&str]) {
         for line in header {
             let upper = line.to_uppercase();
-            if upper.contains("ION ALPHA") {
+            if upper.contains("ION ALPHA") || (upper.contains("IONOSPHERIC CORR") && line.starts_with("GPSA")) {
                 if let Some(vals) = parse_float_fields(line, 4) {
                     self.iono.alpha = [vals[0], vals[1], vals[2], vals[3]];
                 }
-            } else if upper.contains("ION BETA") {
+            } else if upper.contains("ION BETA") || (upper.contains("IONOSPHERIC CORR") && line.starts_with("GPSB")) {
                 if let Some(vals) = parse_float_fields(line, 4) {
                     self.iono.beta = [vals[0], vals[1], vals[2], vals[3]];
                 }
-            } else if upper.contains("DELTA-UTC") {
+            } else if upper.contains("DELTA-UTC") || (upper.contains("TIME SYSTEM CORR") && line.starts_with("GPUT")) {
                 if let Some(vals) = parse_float_fields(line, 2) {
                     self.utc_a0 = Some(vals[0]);
                     self.utc_a1 = Some(vals[1]);
@@ -413,6 +448,100 @@ fn parse_record(lines: &[&str]) -> Result<Option<Ephemeris>, String> {
     let mut toe_abs = week as f64 * 604_800.0 + toe_sow;
     let toc_abs = toc.absolute();
     // Keep toe within half a week of toc.
+    if toe_abs - toc_abs > 302_400.0 {
+        toe_abs -= 604_800.0;
+    } else if toe_abs - toc_abs < -302_400.0 {
+        toe_abs += 604_800.0;
+    }
+    let toe = GpsTime::from_absolute(toe_abs);
+
+    let health_raw = v(24).round() as i64;
+    Ok(Some(Ephemeris {
+        prn,
+        toc,
+        toe,
+        week,
+        af0: v(0),
+        af1: v(1),
+        af2: v(2),
+        tgd: v(25),
+        iode,
+        iodc: (v(26).round() as i64 & 0x3FF) as u16,
+        crs: v(4),
+        delta_n: v(5),
+        m0: v(6),
+        cuc: v(7),
+        e,
+        cus: v(9),
+        sqrt_a,
+        cic: v(12),
+        omega0: v(13),
+        cis: v(14),
+        i0: v(15),
+        crc: v(16),
+        omega: v(17),
+        omega_dot: v(18),
+        idot: v(19),
+        health: (health_raw & 0xFF) as u8,
+        ura_m: v(23),
+        fit_interval: v(28),
+        codes_l2: (v(20).round() as i64 & 0x3) as u8,
+        l2p_flag: (v(22).round() as i64 & 0x1) as u8,
+    }))
+}
+
+/// Parse one RINEX 3 GPS navigation record (first line + seven data lines).
+fn parse_record_v3(lines: &[&str]) -> Result<Option<Ephemeris>, String> {
+    if lines.len() < 8 {
+        return Err("truncated record".to_string());
+    }
+    let first = lines[0];
+    if first.trim().is_empty() {
+        return Ok(None);
+    }
+    let prn: u8 = first
+        .get(1..3)
+        .map(str::trim)
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| "missing PRN".to_string())?;
+    if !(1..=64).contains(&prn) {
+        return Err(format!("PRN {prn} out of range"));
+    }
+    let year = fixed_int(first, 4, 4).ok_or_else(|| "bad epoch year".to_string())?;
+    let month = fixed_int(first, 9, 2).unwrap_or(1).clamp(1, 12) as u32;
+    let day = fixed_int(first, 12, 2).unwrap_or(1).clamp(1, 31) as u32;
+    let hour = fixed_int(first, 15, 2).unwrap_or(0).clamp(0, 23) as u32;
+    let minute = fixed_int(first, 18, 2).unwrap_or(0).clamp(0, 59) as u32;
+    let second = fixed_float(first, 21, 2).unwrap_or(0.0).clamp(0.0, 60.0);
+    let toc = from_gps_civil(year, month, day, hour, minute, second);
+
+    let mut values = Vec::with_capacity(31);
+    for k in 0..3 {
+        values.push(field19(first, 23 + k * 19));
+    }
+    for line in &lines[1..8] {
+        for k in 0..4 {
+            values.push(field19(line, 4 + k * 19));
+        }
+    }
+
+    let v = |i: usize| values.get(i).copied().unwrap_or(0.0);
+    let iode = (v(3).round() as i64 & 0xFF) as u16;
+    let sqrt_a = v(10);
+    let e = v(8);
+    if !(4000.0..7000.0).contains(&sqrt_a) || !(0.0..0.05).contains(&e) {
+        return Ok(None);
+    }
+
+    let week_raw = v(21).round() as i32;
+    let week = if (1000..=4000).contains(&week_raw) {
+        week_raw
+    } else {
+        toc.week
+    };
+    let toe_sow = v(11).rem_euclid(604_800.0);
+    let mut toe_abs = week as f64 * 604_800.0 + toe_sow;
+    let toc_abs = toc.absolute();
     if toe_abs - toc_abs > 302_400.0 {
         toe_abs -= 604_800.0;
     } else if toe_abs - toc_abs < -302_400.0 {
