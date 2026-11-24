@@ -1384,7 +1384,7 @@ export default function Console() {
             >
               星历有效期（{fmtOffsetLabel(tzOffset)}）：{fmtOffset(defaultEph.first_epoch, tzOffset)} ～{' '}
               {fmtOffset(defaultEph.last_epoch, tzOffset)}
-              {!startWithinEph && '；当前时间超出范围，将用最新星历外推（仅用于仿真）'}
+              {!startWithinEph && '；超出范围时将用最新星历外推到目标时刻（导航电文中的时间可由接收机解出，外推轨道精度有限）'}
             </Text>
           )}
           {startMode === 'custom' && !startIso && (
