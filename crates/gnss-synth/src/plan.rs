@@ -450,7 +450,7 @@ pub fn build_beidou_channels(
     // Almanac pages for all SV IDs, not only the selected transmitters: a
     // cold receiver uses them to decide which B1I PRNs to search.
     let almanac: Vec<D1Almanac> = (1..=63u8)
-        .filter_map(|svid| nav.best_beidou(svid, start).map(D1Almanac::from_eph))
+        .filter_map(|svid| nav.best_beidou(svid, &start).map(D1Almanac::from_eph))
         .collect();
     let almanac_week = setups
         .first()
