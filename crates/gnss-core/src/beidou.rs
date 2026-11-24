@@ -742,6 +742,50 @@ mod tests {
         assert_eq!(gps.omega_ref_tow, Some(BeidouEph::bdt_sow(eph.toe)));
     }
 
+    #[test]
+    fn almanac_page_roundtrip() {
+        let eph = sample_eph();
+        let alm = D1Almanac {
+            svid: 12,
+            sqrt_a: 5282.0,
+            e: 5.0e-4,
+            omega: 0.6,
+            m0: 1.8,
+            omega0: 2.73,
+            omega_dot: -5.2e-9,
+            delta_i: 0.017,
+            toa: 4096.0,
+            a0: 1.5e-4,
+            a1: -2.0e-12,
+        };
+        let msg = D1Message::new(&eph).with_almanac(vec![alm], 66);
+        // Frame 11 -> page 12; subframe 4 carries SV 12.
+        let sf4 = msg.build_subframe(3, 11 * 30 + 18);
+        assert_eq!(read_abs(&sf4, 44, 7), 12);
+        let sqrt_a = (read_abs(&sf4, 51, 2) << 22) | read_abs(&sf4, 61, 22);
+        let expected = ((5282.0 / 2f64.powi(-11)).round() as u64) & 0x00ff_ffff;
+        assert_eq!(sqrt_a, expected);
+        for w in 1..10 {
+            let word = word_at(&sf4, w);
+            let (a, b) = deinterleave30(word);
+            assert_eq!(bch15(a >> 4), a, "almanac word {w} A parity");
+            assert_eq!(bch15(b >> 4), b, "almanac word {w} B parity");
+        }
+
+        // Frame 7 -> page 8 of subframe 5: WNa lives there.
+        let sf5 = msg.build_subframe(4, 7 * 30 + 24);
+        assert_eq!(read_abs(&sf5, 44, 7), 8);
+        assert_eq!(read_abs(&sf5, 190, 8), 66);
+    }
+
+    fn read_abs(bits: &[u8; D1_SUBFRAME_BITS], first: usize, len: u32) -> u64 {
+        let mut value = 0u64;
+        for k in 0..len as usize {
+            value = (value << 1) | u64::from(bits[first - 1 + k]);
+        }
+        value
+    }
+
     fn word_at(bits: &[u8; D1_SUBFRAME_BITS], index: usize) -> u32 {
         let mut word = 0u32;
         for k in 0..30 {
