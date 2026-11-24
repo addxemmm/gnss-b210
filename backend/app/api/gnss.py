@@ -35,8 +35,8 @@ SIGNALS = [
      "note": "C/NAV"},
     # BeiDou
     {"system": "BeiDou", "signal": "B1I", "band": "B1", "freq_mhz": 1561.098,
-     "modulation": "BPSK(2)", "min_fs_msps": 4.092, "status": "implemented",
-     "note": "D1 电文 + NH20；GEO（D2）暂不发射"},
+     "modulation": "BPSK(2)", "min_fs_msps": 4.0, "status": "implemented",
+     "note": "D1 电文 + NH20；GEO（D2）暂不发射；4 Msps 兼容 B210"},
     {"system": "BeiDou", "signal": "B1C", "band": "B1", "freq_mhz": 1575.42,
      "modulation": "BOC(1,1)+QMBOC", "min_fs_msps": 14.32, "status": "planned",
      "note": "B-CNAV1"},
