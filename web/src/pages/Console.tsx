@@ -1264,7 +1264,7 @@ export default function Console() {
               <div className="live-note">
                 <Text type="secondary" style={{ fontSize: 12 }}>
                   {mode === 'route' && routeDuration
-                    ? `路线开始先原地保持约 60 s（便于手机锁定），随后运动约 ${Math.round(routeDuration)} s；到终点后原地保持，继续发射，直到点「停止」。`
+                    ? `路线开始先原地保持约 120 s（便于手机冷启动锁定），随后运动约 ${Math.round(routeDuration)} s；到终点后原地保持，继续发射，直到点「停止」。`
                     : '每 60 s 流式生成一段并接续发射，GPS 时间连续；点「停止」结束。'}
                 </Text>
               </div>
