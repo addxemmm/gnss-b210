@@ -250,11 +250,62 @@ impl BeidouEph {
     }
 }
 
+/// One D1 almanac page entry (broadcast for one SV ID).
+#[derive(Clone, Debug)]
+pub struct D1Almanac {
+    pub svid: u8,
+    pub sqrt_a: f64,
+    pub e: f64,
+    pub omega: f64,
+    pub m0: f64,
+    pub omega0: f64,
+    pub omega_dot: f64,
+    pub delta_i: f64,
+    pub toa: f64,
+    pub a0: f64,
+    pub a1: f64,
+}
+
+impl D1Almanac {
+    /// Derive an almanac page from a broadcast ephemeris.
+    ///
+    /// `toa` is rounded to the 4096 s almanac LSB, as transmitted.  MEO/IGSO
+    /// almanacs store the inclination offset from the 0.30 semi-circle
+    /// nominal value; GEO uses a zero inclination.
+    pub fn from_eph(eph: &BeidouEph) -> Self {
+        let toa = ((Self::bdt_sow(eph.toe) / 4096.0).round() * 4096.0).rem_euclid(604_800.0);
+        let delta_i = if is_geo_sv(eph.svid) {
+            eph.i0
+        } else {
+            eph.i0 - 0.30 * PI
+        };
+        Self {
+            svid: eph.svid,
+            sqrt_a: eph.sqrt_a,
+            e: eph.e,
+            omega: eph.omega,
+            m0: eph.m0,
+            omega0: eph.omega0,
+            omega_dot: eph.omega_dot,
+            delta_i,
+            toa,
+            a0: eph.af0,
+            a1: eph.af1,
+        }
+    }
+
+    fn bdt_sow(time: GpsTime) -> f64 {
+        BeidouEph::bdt_sow(time)
+    }
+}
+
 /// D1 navigation-message generator for one satellite.
 #[derive(Clone, Debug)]
 pub struct D1Message {
     words: [[u32; 9]; 3],
     cache: Option<(i64, [u8; D1_SUBFRAME_BITS])>,
+    almanac: Vec<D1Almanac>,
+    almanac_week: u8,
 }
 
 impl D1Message {
@@ -266,7 +317,17 @@ impl D1Message {
                 eph.subframe3_words(),
             ],
             cache: None,
+            almanac: Vec::new(),
+            almanac_week: eph.bdt_week() as u8,
         }
+    }
+
+    /// Attach almanac pages (subframes 4/5) for all known SV IDs.
+    pub fn with_almanac(mut self, almanac: Vec<D1Almanac>, week: u8) -> Self {
+        self.almanac = almanac;
+        self.almanac_week = week;
+        self.cache = None;
+        self
     }
 
     /// Navigation bit (0/1) at absolute GPS transmission time `t_abs`.
@@ -313,9 +374,12 @@ impl D1Message {
 
     fn build_subframe(&self, subframe: usize, sow: i64) -> [u8; D1_SUBFRAME_BITS] {
         let mut out = [0u8; D1_SUBFRAME_BITS];
-        // Subframes 4 and 5 carry almanac/UTC pages that a position fix does
-        // not need. Emit their framing with zero data words so the preamble,
-        // subframe id and BCH parity stay valid.
+        // Subframes 1-3 carry the broadcast satellite's own data; 4/5 are
+        // subcommutated almanac pages (24 pages, one page per 30 s frame).
+        if subframe >= 3 {
+            let page = (((sow / 30).rem_euclid(24)) + 1) as u32;
+            return self.build_page(subframe, sow, page);
+        }
         let mut words = if subframe < self.words.len() {
             self.words[subframe]
         } else {
@@ -334,6 +398,125 @@ impl D1Message {
             pack_word(&mut out, i + 1, coded);
         }
         out
+    }
+
+    /// Build one subframe-4/5 almanac page.
+    fn build_page(&self, subframe: usize, sow: i64, page: u32) -> [u8; D1_SUBFRAME_BITS] {
+        let mut out = [0u8; D1_SUBFRAME_BITS];
+        let sfid = (subframe + 1) as u32;
+        let w0 = (D1_PREAMBLE << 19) | (sfid << 12) | ((((sow as u32) >> 12) & 0xff) << 4);
+        pack_word(&mut out, 0, bch30(w0));
+        // Low 12 bits of SOW occupy bits 31..42.
+        set_abs(&mut out, 31, 12, u64::from(sow as u32 & 0x0fff));
+        set_abs(&mut out, 44, 7, u64::from(page));
+
+        if subframe == 3 {
+            if let Some(alm) = self.almanac.iter().find(|a| usize::from(a.svid) == page as usize) {
+                write_almanac(&mut out, alm);
+            }
+        } else {
+            match page {
+                1..=6 => {
+                    let svid = 24 + page as u16;
+                    if let Some(alm) = self.almanac.iter().find(|a| u16::from(a.svid) == svid) {
+                        write_almanac(&mut out, alm);
+                    }
+                }
+                8 => {
+                    // Almanac week number and the page-8 copy of toa.
+                    set_abs(&mut out, 190, 8, u64::from(self.almanac_week));
+                    if let Some(alm) = self.almanac.first() {
+                        let raw = ((alm.toa / 4096.0).round() as u64) & 0xff;
+                        set_abs(&mut out, 198, 5, raw >> 3);
+                        set_abs(&mut out, 211, 3, raw & 0x7);
+                    }
+                }
+                _ => {}
+            }
+        }
+        set_abs(&mut out, 291, 2, 0); // AmEpID: basic almanac only
+        recompute_parity(&mut out);
+        out
+    }
+}
+
+/// Write `len` bits of a field into the 300-bit subframe at 1-based `first`.
+fn set_abs(bits: &mut [u8; D1_SUBFRAME_BITS], first: usize, len: u32, value: u64) {
+    let start = first - 1;
+    for k in 0..len as usize {
+        bits[start + k] = ((value >> (len as usize - 1 - k)) & 1) as u8;
+    }
+}
+
+fn raw_unsigned(value: f64, lsb: f64, bits: u32) -> u64 {
+    if !value.is_finite() || value <= 0.0 {
+        return 0;
+    }
+    let raw = (value / lsb).round() as u64;
+    raw & ((1u64 << bits) - 1)
+}
+
+fn raw_signed(value: f64, lsb: f64, bits: u32) -> u64 {
+    if !value.is_finite() {
+        return 0;
+    }
+    let raw = (value / lsb).round() as i64;
+    (raw as u64) & ((1u64 << bits) - 1)
+}
+
+/// Fill one almanac page in subframe 4/5 (pages 1..24).
+fn write_almanac(bits: &mut [u8; D1_SUBFRAME_BITS], alm: &D1Almanac) {
+    let sqrt_a = raw_unsigned(alm.sqrt_a, 2f64.powi(-11), 24);
+    set_abs(bits, 51, 2, sqrt_a >> 22);
+    set_abs(bits, 61, 22, sqrt_a & 0x3f_ffff);
+
+    set_abs(bits, 91, 11, raw_signed(alm.a1, 2f64.powi(-38), 11));
+    set_abs(bits, 102, 11, raw_signed(alm.a0, 2f64.powi(-20), 11));
+
+    let omega0 = raw_signed(alm.omega0 / PI, 2f64.powi(-23), 24);
+    set_abs(bits, 121, 22, omega0 >> 2);
+    set_abs(bits, 151, 2, omega0 & 0x3);
+    set_abs(bits, 153, 17, raw_unsigned(alm.e, 2f64.powi(-21), 17));
+
+    let delta_i = raw_signed(alm.delta_i / PI, 2f64.powi(-19), 16);
+    set_abs(bits, 170, 3, delta_i >> 13);
+    set_abs(bits, 181, 13, delta_i & 0x1fff);
+    set_abs(bits, 194, 8, raw_unsigned(alm.toa, 4096.0, 8));
+
+    let omega_dot = raw_signed(alm.omega_dot / PI, 2f64.powi(-38), 17);
+    set_abs(bits, 202, 1, omega_dot >> 16);
+    set_abs(bits, 211, 16, omega_dot & 0xffff);
+
+    let omega = raw_signed(alm.omega / PI, 2f64.powi(-23), 24);
+    set_abs(bits, 227, 6, omega >> 18);
+    set_abs(bits, 241, 18, omega & 0x3_ffff);
+
+    let m0 = raw_signed(alm.m0 / PI, 2f64.powi(-23), 24);
+    set_abs(bits, 259, 4, m0 >> 20);
+    set_abs(bits, 271, 20, m0 & 0xf_ffff);
+}
+
+/// Recompute the BCH parity of all ten words after setting data fields.
+fn recompute_parity(bits: &mut [u8; D1_SUBFRAME_BITS]) {
+    for w in 0..10usize {
+        let mut word = 0u32;
+        for k in 0..30 {
+            word = (word << 1) | bits[w * 30 + k] as u32;
+        }
+        let coded = if w == 0 {
+            bch30(word & !0x0f)
+        } else {
+            let mut a = 0u16;
+            let mut b = 0u16;
+            for m in 0..11u32 {
+                a = (a << 1) | ((word >> (29 - 2 * m)) & 1) as u16;
+                b = (b << 1) | ((word >> (28 - 2 * m)) & 1) as u16;
+            }
+            interleave30(bch15(a), bch15(b))
+        };
+        for k in 0..30 {
+            bits[w * 30 + k] = ((coded >> (29 - k)) & 1) as u8;
+        }
     }
 }
 

@@ -6,7 +6,7 @@
 //! broadcast ephemeris.
 
 use anyhow::{bail, Result};
-use gnss_core::beidou::{is_geo_sv, BeidouEph, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE};
+use gnss_core::beidou::{is_geo_sv, BeidouEph, D1Almanac, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE};
 use gnss_core::beidou_codes::b1i_code;
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
 use gnss_core::galileo::{GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE};
@@ -447,6 +447,15 @@ pub fn build_beidou_channels(
         max_satellites,
         cn0_dbhz,
     );
+    // Almanac pages for all SV IDs, not only the selected transmitters: a
+    // cold receiver uses them to decide which B1I PRNs to search.
+    let almanac: Vec<D1Almanac> = (1..=63u8)
+        .filter_map(|svid| nav.best_beidou(svid, start).map(D1Almanac::from_eph))
+        .collect();
+    let almanac_week = setups
+        .first()
+        .map(|(_, eph)| eph.bdt_week() as u8)
+        .unwrap_or(0);
     let samples_per_ms = (sample_rate / 1000.0).round() as usize;
     let total_samples = (duration * sample_rate).round() as u64;
     let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
@@ -466,7 +475,9 @@ pub fn build_beidou_channels(
             system: GnssSystem::Beidou,
             signal: "B1I",
             gal_eph: None,
-            nav: NavSource::BeidouData(D1Message::new(&eph)),
+            nav: NavSource::BeidouData(
+                D1Message::new(&eph).with_almanac(almanac.clone(), almanac_week),
+            ),
             code,
             code_len: B1I_CHIPS,
             chip_rate: B1I_CHIP_RATE,
