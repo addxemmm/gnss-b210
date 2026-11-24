@@ -511,7 +511,19 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
             // Code phase is f_ca*(t - tau); over one millisecond the code
             // advances one code length minus the delay-rate contribution.
             let d_delay = 1e-3 - delay_delta;
-            let code0 = (-channel.chip_rate * delay0).rem_euclid(channel.code_len as f64);
+            // Code phase at the start of this 1 ms step.  GPS/BDS codes repeat
+            // every millisecond, so the elapsed-time term is a whole number of
+            // code periods and can be omitted.  Galileo E1 has a 4 ms code
+            // period, so dropping it would jump the code phase by a quarter
+            // period every millisecond and destroy correlation.
+            let code_period_s = channel.code_len as f64 / channel.chip_rate;
+            let epoch_chips = if (code_period_s - 1.0e-3).abs() < 1.0e-9 {
+                0.0
+            } else {
+                (k as f64 - 1.0) * 1.0e-3 * channel.chip_rate
+            };
+            let code0 =
+                (epoch_chips - channel.chip_rate * delay0).rem_euclid(channel.code_len as f64);
             let code_span = channel.chip_rate * d_delay;
             let phase0 = (-std::f64::consts::TAU * channel.carrier_hz * delay0)
                 .rem_euclid(std::f64::consts::TAU);
@@ -526,16 +538,18 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                     }
                 }
                 NavSource::GalileoData(nav) => {
-                    let bit = nav.symbol_at(tx0 + 1.0e-3);
+                    // Sample the middle of the millisecond, not the next
+                    // millisecond: E1-B symbols are 4 ms long.
+                    let bit = nav.symbol_at(tx0 + 0.5e-3);
                     if bit == 0 {
-                        1.0
-                    } else {
                         -1.0
+                    } else {
+                        1.0
                     }
                 }
                 NavSource::GalileoPilot => {
                     let chips = e1c_secondary();
-                    let idx = ((tx0 + 1.0e-3) / 0.004).floor() as i64;
+                    let idx = ((tx0 + 0.5e-3) / 0.004).floor() as i64;
                     let v = chips[idx.rem_euclid(25) as usize];
                     v as f64
                 }
