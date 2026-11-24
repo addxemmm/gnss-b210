@@ -118,16 +118,26 @@ Base：`/api/v1`；所有响应 `application/json`；错误 `{code,message,detai
   "lon": 36.8172,
   "alt": 1795,
   "preset": "car_city",
-  "duration_s": 30,
+  "motion_speed_mps": 10,
+  "motion_accel_mps2": 1.5,
+  "motion_decel_mps2": 1.5,
+  "stop_at_end_s": 10,
+  "duration_s": 300,
   "tx": true,
   "loop": true,
-  "geometry": {"type": "LineString", "coordinates": [[36.8172,-1.2864],[36.8272,-1.2864]]}
+  "geometry": {"type": "LineString", "coordinates": [[36.8172,-1.2864],[36.8272,-1.2864]]},
+  "segments": [
+    {"geometry": {"type": "LineString", "coordinates": [[36.8172,-1.2864],[36.8222,-1.2864]]}, "speed_mps": 10, "stop_s": 20},
+    {"geometry": {"type": "LineString", "coordinates": [[36.8222,-1.2864],[36.8242,-1.2864]]}, "speed_mps": 3}
+  ]
 }
 ```
 
 - `mode=static` 时忽略 `geometry`；`mode=route` 时必需 `geometry` 和 `preset`。
+- `segments` 可选；提供后按段生成轨迹，每段可覆盖 `speed_mps/accel_mps2/decel_mps2/stop_s`，留空用任务级/预设值。`stop_s>0` 在该段终点停车等待。非持续任务会把 `duration_s` 自动延长到覆盖整条路线。
+- `motion_speed_mps/motion_accel_mps2/motion_decel_mps2/stop_at_end_s` 为任务级覆盖，留空用预设。
 - `signal` 目前仅支持 `GPS L1 C/A`，其它返回 400。
-- `loop=true`（默认）启用持续流式发射：每 60 s 生成一段到 `/dev/shm`，`gnss-tx --follow-dir` 连续播放并在播完后删除；直到 `/quick/stop`。`duration_s` 在持续模式下不限制总时长。
+- `loop=true`（默认）启用持续流式发射：每 300 s 生成一段到 `/dev/shm`，`gnss-tx --follow-dir` 连续播放并在播完后删除；直到 `/quick/stop`。`duration_s` 在持续模式下不限制总时长。
 - `loop=false` 时按 `duration_s` 单次生成 + 发射。
 - `duration_s/cn0/gain` 省略则用默认参数；`start` 省略则用星历有效期中点。
 - `tx=true` 且 `GNSS_ALLOW_TX=0` 返回 `403`；已有任务运行时返回 `409`。
