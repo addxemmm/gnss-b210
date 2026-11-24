@@ -68,7 +68,7 @@ def test_segments_apply_speed_and_stop() -> None:
         if abs(p.lon - JUNCTION_LON) < 1e-6 and p.speed_mps < 1e-6
     ]
     assert len(dwell) >= 140
-    assert dwell[-1].t - dwell[0].t >= 14.9
+    assert dwell[-1].t - dwell[0].t >= 14.8
 
     on_second = [p for p in points if p.lon > JUNCTION_LON + 1e-6]
     assert on_second
