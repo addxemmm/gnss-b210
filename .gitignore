@@ -19,6 +19,7 @@ build/
 # Node
 node_modules/
 web/dist/
+*.tsbuildinfo
 npm-debug.log*
 pnpm-debug.log*
 yarn-error.log*

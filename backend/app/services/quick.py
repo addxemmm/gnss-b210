@@ -19,7 +19,7 @@ from typing import Any
 
 from ..config import settings
 from ..motion_models import MotionProfile, TrajectoryRequest
-from . import defaults, health, jobs, trajectory
+from . import cleanup, defaults, health, jobs, trajectory
 
 _lock = threading.Lock()
 _session: dict[str, Any] | None = None
@@ -153,30 +153,25 @@ def _set_state(session: dict[str, Any], **fields: Any) -> None:
 
 
 def _cleanup_quick_jobs(keep: int = 6) -> None:
-    """Keep only the newest quick jobs; each 90 s IQ is ~1.8 GB."""
-    try:
-        items = [j for j in jobs.list_jobs() if j.get("params", {}).get("quick")]
-    except Exception:
-        return
-    for job in items[keep:]:
-        shutil.rmtree(jobs.job_dir(job["id"]), ignore_errors=True)
-    try:
-        active = _session.get("stream_dir") if _session else None
-        live = sorted(
-            jobs.jobs_dir().glob("live_*"),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
-        for old in live[4:]:
-            if str(old) != active:
-                shutil.rmtree(old, ignore_errors=True)
-        shm = Path("/dev/shm")
-        if shm.is_dir():
-            for old in shm.glob("gnss_live_*"):
-                if str(old) != active:
-                    shutil.rmtree(old, ignore_errors=True)
-    except Exception:
-        return
+    """Apply the retention policy; see ``services.cleanup``.
+
+    Retention used to be hard-coded here (newest 6 quick jobs).  It now lives
+    in ``data/config/storage.json`` so the operator can tune it from the
+    console, and so the CLI/background sweep share exactly the same rules.
+    """
+    cleanup.after_job()
+
+
+def active_ids() -> dict[str, str]:
+    """Identifiers that the cleanup service must not touch."""
+    with _lock:
+        session = _session
+        if not session or session.get("state") in {"ready", "done", "failed", "stopped"}:
+            return {}
+        return {
+            "job_id": str(session.get("job_id") or ""),
+            "stream_dir": str(session.get("stream_dir") or ""),
+        }
 
 
 def start(req: dict[str, Any]) -> dict:
@@ -283,6 +278,10 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         warnings = meta_traj.get("warnings") or []
         if warnings:
             params["warnings"] = warnings
+
+    # Reclaim old data before a run instead of filling the disk and failing.
+    need_s = min(duration, LIVE_CHUNK_S) if params["loop"] else duration
+    cleanup.ensure_space(cleanup.estimate_iq_bytes(need_s, fs))
 
     if params["loop"]:
         tx_wanted = req.get("tx")

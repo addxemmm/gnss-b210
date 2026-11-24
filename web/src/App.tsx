@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import {
   ApiOutlined,
   DashboardOutlined,
+  DatabaseOutlined,
   ExperimentOutlined,
   GlobalOutlined,
   PlayCircleOutlined,
@@ -17,6 +18,7 @@ import Gnss from './pages/Gnss'
 import Ephemeris from './pages/Ephemeris'
 import Jobs from './pages/Jobs'
 import Settings from './pages/Settings'
+import Storage from './pages/Storage'
 import { useAppStore, type PageKey } from './store/appStore'
 
 const { Header, Sider, Content } = Layout
@@ -27,6 +29,7 @@ const items = [
   { type: 'group' as const, label: '监控', children: [
     { key: 'dashboard', icon: <DashboardOutlined />, label: '设备状态' },
     { key: 'jobs', icon: <PlayCircleOutlined />, label: '任务 / 发射' },
+    { key: 'storage', icon: <DatabaseOutlined />, label: '存储 / 清理' },
   ] },
   { type: 'group' as const, label: '高级配置', children: [
     { key: 'scene', icon: <GlobalOutlined />, label: '场景 / 地图' },
@@ -87,6 +90,8 @@ export default function App() {
             <Ephemeris />
           ) : page === 'jobs' ? (
             <Jobs />
+          ) : page === 'storage' ? (
+            <Storage />
           ) : page === 'settings' ? (
             <Settings />
           ) : (

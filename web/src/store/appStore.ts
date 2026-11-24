@@ -8,6 +8,7 @@ export type PageKey =
   | 'gnss'
   | 'ephemeris'
   | 'jobs'
+  | 'storage'
   | 'settings'
 
 export type StaticPoint = {

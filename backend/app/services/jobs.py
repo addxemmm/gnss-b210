@@ -11,6 +11,7 @@ from typing import Any
 
 from ..config import settings
 from ..storage import atomic_write_json, read_json
+from . import cleanup
 
 _lock = threading.Lock()
 _procs: dict[str, subprocess.Popen[str]] = {}
@@ -147,6 +148,7 @@ def _reader(job_id: str, proc: subprocess.Popen[str]) -> None:
     job["artifacts"] = sorted(p.name for p in out.glob("*") if p.is_file()) if out.exists() else []
     _write(job)
     _append_event(job_id, {"ts": _now(), "type": "state", "state": job["state"]})
+    cleanup.after_job()
 
 
 def start_job(job_id: str) -> dict[str, Any]:
@@ -168,6 +170,22 @@ def start_job(job_id: str) -> dict[str, Any]:
         job["error"] = f"rinex not found: {rinex}"
         job["ended_at"] = _now()
         _write(job)
+        return job
+
+    # Reclaim old jobs when needed so the IQ does not fill the filesystem.
+    try:
+        cleanup.ensure_space(
+            cleanup.estimate_iq_bytes(
+                float(job["params"].get("duration_s", 30)),
+                float(job["params"].get("fs", 5_000_000)),
+            )
+        )
+    except RuntimeError as exc:
+        job["state"] = "failed"
+        job["error"] = str(exc)
+        job["ended_at"] = _now()
+        _write(job)
+        _append_event(job_id, {"ts": _now(), "type": "state", "state": "failed"})
         return job
 
     cmd = _build_cmd(job)
