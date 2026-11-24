@@ -446,6 +446,114 @@ body,
   border-style: dashed !important;
 }
 
+.signal-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 6px;
+}
+
+.signal-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 8px 9px;
+  border: 1px solid #e8edf3;
+  border-radius: 10px;
+  background: #fff;
+  color: #3a4552;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.signal-tile:hover {
+  border-color: #91caff;
+  background: #f7fbff;
+}
+
+.signal-tile.active {
+  border-color: #1677ff;
+  background: linear-gradient(180deg, #eef7ff, #ffffff);
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.12);
+}
+
+.signal-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #1677ff;
+  margin-bottom: 2px;
+}
+
+.signal-dot.galileo {
+  background: #722ed1;
+}
+
+.signal-dot.beidou {
+  background: #13c2c2;
+}
+
+.signal-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.signal-sub {
+  font-size: 10.5px;
+  color: #6b7683;
+}
+
+.signal-meta {
+  font-size: 10px;
+  color: #8c96a3;
+  white-space: nowrap;
+}
+
+.signal-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: #4b5563;
+}
+
+.console-time-card {
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 70%);
+}
+
+.time-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.time-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border: 1px solid #eef2f6;
+  border-radius: 8px;
+  background: #fbfdff;
+}
+
+.time-grid span {
+  font-size: 10.5px;
+  color: #8c96a3;
+}
+
+.time-grid b {
+  font-size: 11px;
+  color: #26313d;
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
 @media (max-width: 1180px) {
   .console {
     flex-direction: column;

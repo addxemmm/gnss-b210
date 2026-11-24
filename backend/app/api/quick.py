@@ -27,6 +27,10 @@ class QuickStart(BaseModel):
     duration_s: float | None = Field(default=None, gt=0, le=600)
     fs: float | None = Field(default=None, ge=2_000_000, le=61_440_000)
     cn0: float | None = Field(default=None, ge=20, le=60)
+    max_sat: int | None = Field(default=None, ge=1, le=32)
+    gal_max_sat: int | None = Field(default=None, ge=0, le=32)
+    bds_max_sat: int | None = Field(default=None, ge=0, le=32)
+    route_hold_s: float | None = Field(default=None, ge=0, le=300)
     gain: float | None = Field(default=None, ge=0, le=89.75)
     atten_db: float | None = Field(default=None, ge=0, le=90)
     tx: bool | None = None

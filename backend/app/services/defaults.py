@@ -27,7 +27,7 @@ DEFAULT_DOC: dict = {
     "gal_max_sat": 8,
     "bds_max_sat": 12,
     "route_hold_s": 120.0,
-    "gain": 20.0,
+    "gain": 85.0,
     "atten_db": 0.0,
     # "now" -> current UTC; "ephemeris" -> middle of the nav file
     "start_mode": "now",
@@ -35,6 +35,60 @@ DEFAULT_DOC: dict = {
     "loop": True,
     "tx_after_generate": True,
 }
+
+# Per-constellation RF/baseband defaults.  The console applies these when the
+# operator switches system, so a B1I task does not inherit GPS gain/rate.
+SIGNAL_PROFILES: dict[str, dict] = {
+    "GPS L1 C/A": {
+        "fs": 2_500_000.0,
+        "cn0": 45.0,
+        "gain": 85.0,
+        "atten_db": 0.0,
+        "duration_s": 90.0,
+        "loop": True,
+        "route_hold_s": 120.0,
+        "max_sat": 12,
+        "gal_max_sat": 8,
+        "bds_max_sat": 10,
+        "mcr_hz": 40_000_000,
+        "modulation": "BPSK(1)",
+        "note": "基准链路；手机实测 3D Fix",
+    },
+    "Galileo E1": {
+        "fs": 2_500_000.0,
+        "cn0": 45.0,
+        "gain": 85.0,
+        "atten_db": 0.0,
+        "duration_s": 90.0,
+        "loop": True,
+        "route_hold_s": 120.0,
+        "max_sat": 12,
+        "gal_max_sat": 8,
+        "bds_max_sat": 10,
+        "mcr_hz": 40_000_000,
+        "modulation": "BOC(1,1) / CBOC",
+        "note": "E1-B/E1-C；Galileo-only PVT 仍在校正",
+    },
+    "BeiDou B1I": {
+        "fs": 4_092_000.0,
+        "cn0": 50.0,
+        "gain": 89.75,
+        "atten_db": 0.0,
+        "duration_s": 90.0,
+        "loop": True,
+        "route_hold_s": 180.0,
+        "max_sat": 12,
+        "gal_max_sat": 8,
+        "bds_max_sat": 10,
+        "mcr_hz": 40_920_000,
+        "modulation": "BPSK(2)",
+        "note": "MCR 40.92 MHz；手机实测 10/10、3D Fix",
+    },
+}
+
+
+def profile_for(signal: str) -> dict:
+    return SIGNAL_PROFILES.get(signal, SIGNAL_PROFILES["GPS L1 C/A"])
 
 EDITABLE = set(DEFAULT_DOC)
 
@@ -140,5 +194,6 @@ def resolved() -> dict:
         "defaults": doc,
         "ephemeris": meta,
         "start": resolve_start(meta),
+        "signal_profiles": SIGNAL_PROFILES,
         "available_ephemeris": [_ensure_span(item) for item in eph_service.list_ephemeris()],
     }

@@ -32,6 +32,7 @@ import {
   EnvironmentOutlined,
   ExperimentOutlined,
   FolderOpenOutlined,
+  GlobalOutlined,
   PauseCircleOutlined,
   PlayCircleFilled,
   PlusOutlined,
@@ -60,6 +61,7 @@ import {
   getMotionPresets,
   getQuickStatus,
   getRoutes,
+  getTimeScales,
   previewMotion,
   saveQuickDefaults,
   startQuickSim,
@@ -71,6 +73,8 @@ import {
   type QuickSession,
   type QuickStatus,
   type RouteItem,
+  type SignalProfile,
+  type TimeScales,
 } from '../lib/api'
 
 const { Text } = Typography
@@ -160,6 +164,25 @@ function fmtUtc(iso: string | null | undefined): string {
   return d.toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
 }
 
+function toLocalInput(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours(),
+  )}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+function isoFromLocal(value: string): string {
+  if (!value) return ''
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString()
+}
+
+function fmtTow(tow: number): string {
+  return `${tow.toFixed(1)} s`
+}
+
 function shortState(state?: string): { text: string; color: string } {
   switch (state) {
     case 'queued':
@@ -245,6 +268,14 @@ export default function Console() {
   const [cn0, setCn0] = useState<number | null>(null)
   const [gain, setGain] = useState<number | null>(null)
   const [atten, setAtten] = useState<number | null>(null)
+  const [fs, setFs] = useState<number | null>(null)
+  const [galMaxSat, setGalMaxSat] = useState<number | null>(null)
+  const [bdsMaxSat, setBdsMaxSat] = useState<number | null>(null)
+  const [routeHold, setRouteHold] = useState<number | null>(null)
+  const [startMode, setStartMode] = useState<'now' | 'ephemeris' | 'custom'>('now')
+  const [customStart, setCustomStart] = useState('')
+  const [timeScales, setTimeScales] = useState<TimeScales | null>(null)
+  const [profileApplied, setProfileApplied] = useState<string | null>(null)
   const [txAfterGenerate, setTxAfterGenerate] = useState(true)
   const [starting, setStarting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -254,6 +285,8 @@ export default function Console() {
   )
   const [form] = Form.useForm<QuickDefaults>()
   const planSeq = useRef(0)
+  const lastProfileSignal = useRef('')
+  const startInitialized = useRef(false)
 
   const staticPoint = useAppStore((s) => s.staticPoint)
   const setStaticPoint = useAppStore((s) => s.setStaticPoint)
@@ -264,7 +297,7 @@ export default function Console() {
   const running = ['queued', 'generating', 'starting_tx', 'transmitting'].includes(
     sessionState ?? '',
   )
-  const clock = useClock(sessionState === 'transmitting')
+  const clock = useClock(true)
 
   const provider = providerById(providerId)
   const centerWgs = mode === 'static' ? point : waypoints[0] ?? point
@@ -354,19 +387,92 @@ export default function Console() {
   }, [displayQueue, displayRoute, displayWaypoints])
 
   const defaults = status?.defaults
-  const effDuration = duration ?? defaults?.defaults.duration_s ?? 90
-  const effCn0 = cn0 ?? defaults?.defaults.cn0 ?? 45
-  const effGain = gain ?? defaults?.defaults.gain ?? 20
-  const effAtten = atten ?? defaults?.defaults.atten_db ?? 0
-  const effLoop = loop ?? defaults?.defaults.loop ?? true
-  const effFs = defaults?.defaults.fs ?? 2_500_000
+  const profiles = defaults?.signal_profiles ?? {}
+  const activeProfile = profiles[signal]
+  const effDuration = duration ?? activeProfile?.duration_s ?? defaults?.defaults.duration_s ?? 90
+  const effCn0 = cn0 ?? activeProfile?.cn0 ?? defaults?.defaults.cn0 ?? 45
+  const effGain = gain ?? activeProfile?.gain ?? defaults?.defaults.gain ?? 85
+  const effAtten = atten ?? activeProfile?.atten_db ?? defaults?.defaults.atten_db ?? 0
+  const effLoop = loop ?? activeProfile?.loop ?? defaults?.defaults.loop ?? true
+  const effFs = fs ?? activeProfile?.fs ?? defaults?.defaults.fs ?? 2_500_000
+  const effGalMax = galMaxSat ?? activeProfile?.gal_max_sat ?? defaults?.defaults.gal_max_sat ?? 8
+  const effBdsMax = bdsMaxSat ?? activeProfile?.bds_max_sat ?? defaults?.defaults.bds_max_sat ?? 10
+  const effRouteHold = routeHold ?? activeProfile?.route_hold_s ?? defaults?.defaults.route_hold_s ?? 120
   const signalInfo = useMemo(
     () => (caps?.signals ?? []).find((s) => `${s.system} ${s.signal}` === signal),
     [caps, signal],
   )
   const effFsUsed = Math.max(effFs, (signalInfo?.min_fs_msps ?? 0) * 1e6)
   const defaultEph = defaults?.ephemeris
-  const signalStart = defaults?.start
+  const now10 = Math.floor(clock / 10_000) * 10_000
+  const ephMid = useMemo(() => {
+    const first = defaultEph?.first_epoch
+    const last = defaultEph?.last_epoch
+    if (!first || !last) return ''
+    const a = new Date(first).getTime()
+    const b = new Date(last).getTime()
+    if (Number.isNaN(a) || Number.isNaN(b) || b <= a) return ''
+    return new Date(a + (b - a) / 2).toISOString()
+  }, [defaultEph?.first_epoch, defaultEph?.last_epoch])
+  const startIso =
+    startMode === 'custom'
+      ? isoFromLocal(customStart)
+      : startMode === 'ephemeris'
+        ? ephMid
+        : new Date(now10).toISOString()
+
+  const applyProfile = (sig: string, notify: boolean) => {
+    const p: SignalProfile | undefined = profiles[sig]
+    if (!p) return
+    setFs(p.fs)
+    setCn0(p.cn0)
+    setGain(p.gain)
+    setAtten(p.atten_db)
+    setDuration(p.duration_s)
+    setLoop(p.loop)
+    setGalMaxSat(p.gal_max_sat)
+    setBdsMaxSat(p.bds_max_sat)
+    setRouteHold(p.route_hold_s)
+    setProfileApplied(sig)
+    if (notify) message.success(`已应用 ${sig} 推荐参数`)
+  }
+
+  const changeSignal = (value: string) => {
+    lastProfileSignal.current = value
+    setSignal(value)
+    applyProfile(value, true)
+  }
+
+  useEffect(() => {
+    if (!activeProfile || lastProfileSignal.current === signal) return
+    lastProfileSignal.current = signal
+    applyProfile(signal, false)
+  }, [activeProfile, signal])
+
+  useEffect(() => {
+    let cancelled = false
+    getTimeScales(startIso || undefined)
+      .then((s) => {
+        if (!cancelled) setTimeScales(s)
+      })
+      .catch(() => {
+        if (!cancelled) setTimeScales(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [startIso])
+
+  useEffect(() => {
+    const mode = defaults?.defaults.start_mode
+    if (mode && !startInitialized.current) {
+      startInitialized.current = true
+      setStartMode(mode)
+      if (mode === 'custom' && defaults?.defaults.start) {
+        setCustomStart(toLocalInput(defaults.defaults.start))
+      }
+    }
+  }, [defaults?.defaults.start_mode, defaults?.defaults.start])
 
   const refresh = async () => {
     try {
@@ -443,29 +549,17 @@ export default function Console() {
     }
   }, [combinedCoords, combinedGeometry, hasRoute, motionProfile, segments, point.alt])
 
-  const signalOptions = useMemo(() => {
-    const signals = caps?.signals ?? []
-    const order = ['GPS', 'Galileo', 'BeiDou', 'GLONASS', 'SBAS', 'QZSS', 'NavIC']
-    return order
-      .map((system) => ({
-        label: system,
-        options: signals
-          .filter((s) => s.system === system)
-          .map((s) => ({
-            value: `${s.system} ${s.signal}`,
-            label: `${s.signal} · ${s.freq_mhz} MHz${s.status === 'implemented' ? '' : '（规划中）'}`,
-            disabled: s.status !== 'implemented',
-          })),
-      }))
-      .filter((g) => g.options.length > 0)
-  }, [caps])
-
   const signalImplemented = useMemo(
     () =>
       (caps?.signals ?? []).some(
         (s) => `${s.system} ${s.signal}` === signal && s.status === 'implemented',
       ),
     [caps, signal],
+  )
+
+  const implementedSignals = useMemo(
+    () => (caps?.signals ?? []).filter((s) => s.status === 'implemented'),
+    [caps],
   )
 
   const planRoute = async (pts: Waypoint[]) => {
@@ -712,7 +806,13 @@ export default function Console() {
       motion_decel_mps2: motionDecel ?? undefined,
       stop_at_end_s: stopAtEnd ?? undefined,
       duration_s: effDuration,
+      fs: effFsUsed,
       cn0: effCn0,
+      max_sat: activeProfile?.max_sat ?? defaults?.defaults.max_sat ?? 12,
+      gal_max_sat: effGalMax,
+      bds_max_sat: effBdsMax,
+      route_hold_s: effRouteHold,
+      start: startMode === 'now' ? undefined : startIso || undefined,
       gain: effGain,
       atten_db: effAtten,
       tx: txAfterGenerate,
@@ -1079,51 +1179,147 @@ export default function Console() {
             <Tag color={signalImplemented ? 'blue' : 'orange'}>{signal}</Tag>
           </Space>
           <Divider style={{ margin: '10px 0' }} />
-          <Space direction="vertical" size={6} style={{ width: '100%' }}>
-            <div className="kv">
-              <span>GNSS 方式</span>
-              <Select
-                size="small"
-                value={signal}
-                onChange={(v) => setSignal(v)}
-                options={signalOptions}
-                style={{ width: 196 }}
-                popupMatchSelectWidth={false}
-                title="一次只发单系统；GPS / Galileo / BeiDou B1I 已实现，其余为规划中"
-              />
-            </div>
-            <div className="kv">
-              <span>信号</span>
-              <b>
+          <Text type="secondary" style={{ fontSize: 11.5 }}>
+            GNSS 系统（一次只发一个）
+          </Text>
+          <div className="signal-picker">
+            {implementedSignals.map((s) => {
+              const key = `${s.system} ${s.signal}`
+              const p = profiles[key]
+              const active = signal === key
+              return (
+                <button
+                  key={key}
+                  className={`signal-tile ${active ? 'active' : ''}`}
+                  onClick={() => changeSignal(key)}
+                  title={p?.note ?? key}
+                >
+                  <span className={`signal-dot ${s.system.toLowerCase()}`} />
+                  <span className="signal-title">{s.system}</span>
+                  <span className="signal-sub">{s.signal}</span>
+                  <span className="signal-meta">
+                    {p ? `${(p.fs / 1e6).toFixed(3).replace(/\.?0+$/, '')} Msps` : `${s.freq_mhz} MHz`}
+                    {p ? ` · ${p.gain} dB` : ''}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+          <div className="signal-summary">
+            <Space size={6} wrap>
+              <Tag color={signalImplemented ? 'blue' : 'orange'}>{signal}</Tag>
+              <span>
                 {effFsUsed / 1e6} Msps · {signalInfo?.freq_mhz ?? 1575.42} MHz ·{' '}
-                {signalInfo?.modulation ?? 'BPSK(1)'}
-              </b>
-            </div>
-            <div className="kv">
-              <span>信号时间</span>
-              <b>{fmtUtc(signalStart)}</b>
-            </div>
-            <div className="kv">
-              <span>星历</span>
-              <b>{defaultEph ? defaultEph.filename : '未上传'}</b>
-            </div>
-            <div className="kv">
-              <span>默认参数</span>
-              <b>{effLoop ? '持续发射' : `${effDuration} s`} · C/N0 {effCn0} · gain {effGain} dB · 衰减 {effAtten} dB</b>
-            </div>
+                {activeProfile?.modulation ?? signalInfo?.modulation ?? 'BPSK(1)'}
+              </span>
+            </Space>
+            <Text type="secondary" style={{ fontSize: 11.5 }}>
+              {effLoop ? '持续发射' : `${effDuration} s`} · C/N0 {effCn0} · gain {effGain} dB ·
+              衰减 {effAtten} dB
+            </Text>
+          </div>
+          <div className="kv">
+            <span>星历</span>
+            <b>{defaultEph ? defaultEph.filename : '未上传'}</b>
+          </div>
+          <Space style={{ width: '100%', justifyContent: 'space-between', marginTop: 6 }}>
+            <Button
+              size="small"
+              type="link"
+              style={{ paddingInline: 0 }}
+              onClick={() => applyProfile(signal, true)}
+              disabled={!activeProfile}
+            >
+              应用 {signal} 推荐参数
+            </Button>
+            <Button size="small" icon={<SettingOutlined />} onClick={openDefaults}>
+              默认参数
+            </Button>
           </Space>
+          {profileApplied && (
+            <Text type="success" style={{ fontSize: 11.5, display: 'block', marginTop: 2 }}>
+              已自动套用：{profileApplied}
+            </Text>
+          )}
           <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
             已实现：GPS L1 C/A、Galileo E1、BeiDou B1I（单系统）；GLONASS / QZSS / NavIC 规划中。
           </Text>
-          <Button
+        </Card>
+
+        <Card
+          size="small"
+          className="console-card console-time-card"
+          styles={{ body: { padding: 14 } }}
+        >
+          <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+            <Space>
+              <GlobalOutlined style={{ color: '#1677ff' }} />
+              <Text strong>仿真时间</Text>
+            </Space>
+            <Tag color="geekblue">写入导航电文</Tag>
+          </Space>
+          <Segmented
             block
             size="small"
-            style={{ marginTop: 10 }}
-            icon={<SettingOutlined />}
-            onClick={openDefaults}
-          >
-            默认参数（只需配置一次）
-          </Button>
+            style={{ marginTop: 8 }}
+            value={startMode}
+            onChange={(v) => {
+              const next = v as 'now' | 'ephemeris' | 'custom'
+              setStartMode(next)
+              if (next === 'custom' && !customStart) {
+                setCustomStart(toLocalInput(new Date().toISOString()))
+              }
+            }}
+            options={[
+              { label: '当前时间', value: 'now' },
+              { label: '星历中点', value: 'ephemeris', disabled: !ephMid },
+              { label: '自定义', value: 'custom' },
+            ]}
+          />
+          {startMode === 'custom' && (
+            <Input
+              type="datetime-local"
+              step="1"
+              size="small"
+              style={{ width: '100%', marginTop: 8 }}
+              value={customStart}
+              onChange={(e) => setCustomStart(e.target.value)}
+            />
+          )}
+          <div className="time-grid">
+            <div>
+              <span>UTC</span>
+              <b>{fmtUtc(timeScales?.utc ?? startIso)}</b>
+            </div>
+            <div>
+              <span>GPS</span>
+              <b>
+                W{timeScales?.gps.week ?? '—'} · {timeScales ? fmtTow(timeScales.gps.tow) : '—'}
+              </b>
+            </div>
+            <div>
+              <span>Galileo</span>
+              <b>
+                W{timeScales?.galileo.week ?? '—'} ·{' '}
+                {timeScales ? fmtTow(timeScales.galileo.tow) : '—'}
+              </b>
+            </div>
+            <div>
+              <span>BeiDou</span>
+              <b>
+                W{timeScales?.bds.week ?? '—'} · {timeScales ? fmtTow(timeScales.bds.tow) : '—'}
+              </b>
+            </div>
+          </div>
+          <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
+            选择的时间会写入所选系统的导航电文；终端定位后会显示该仿真时间。GPS/Galileo 与 UTC
+            相差 {timeScales?.leap_seconds ?? 18} s，BDT 比 GPS 慢 14 s。
+          </Text>
+          {startMode === 'custom' && !startIso && (
+            <Text type="danger" style={{ fontSize: 12 }}>
+              请选择有效的自定义时间
+            </Text>
+          )}
         </Card>
 
         <Card size="small" className="console-card" styles={{ body: { padding: 14 } }}>
@@ -1461,8 +1657,8 @@ export default function Console() {
               <div className="live-note">
                 <Text type="secondary" style={{ fontSize: 12 }}>
                   {mode === 'route' && routeDuration
-                    ? `路线开始先原地保持约 120 s（便于手机冷启动锁定），随后运动约 ${Math.round(routeDuration)} s；到终点后原地保持，继续发射，直到点「停止」。`
-                    : '每 60 s 流式生成一段并接续发射，GPS 时间连续；点「停止」结束。'}
+                    ? `路线开始先原地保持约 ${Math.round(effRouteHold)} s（便于手机冷启动锁定），随后运动约 ${Math.round(routeDuration)} s；到终点后原地保持，继续发射，直到点「停止」。`
+                    : `每 180 s 流式生成一段并接续发射，GPS 时间连续；点「停止」结束。`}
                 </Text>
               </div>
             ) : (
@@ -1513,6 +1709,7 @@ export default function Console() {
                       <Progress percent={100} showInfo={false} status="active" strokeColor="#52c41a" />
                       <Text type="secondary" style={{ fontSize: 12 }}>
                         持续发射 {txElapsed.toFixed(1)} s · 已生成 {session?.chunks_generated ?? 0} 段
+                        {session?.sim_start ? ` · 仿真 ${fmtUtc(session.sim_start)}` : ''}
                         {session?.cn0 != null ? ` · C/N0 ${session.cn0}` : ''}
                         {session?.gain != null ? ` · gain ${session.gain} dB` : ''}
                         {session?.atten_db != null ? ` · 衰减 ${session.atten_db} dB` : ''}
@@ -1550,7 +1747,9 @@ export default function Console() {
                 icon={<PlayCircleFilled />}
                 loading={starting}
                 onClick={() => startSim()}
-                disabled={mode === 'route' && !hasRoute}
+                disabled={
+                  (mode === 'route' && !hasRoute) || (startMode === 'custom' && !startIso)
+                }
               >
                 {effLoop ? '开始持续模拟' : '开始模拟'}
               </Button>
@@ -1618,14 +1817,10 @@ export default function Console() {
                     <Button
                       block
                       size="small"
-                      onClick={() => {
-                        setCn0(null)
-                        setGain(null)
-                        setAtten(null)
-                        message.success('已恢复调试参数：C/N0 45 · gain 85 · 衰减 0')
-                      }}
+                      onClick={() => applyProfile(signal, true)}
+                      disabled={!activeProfile}
                     >
-                      恢复调试好的参数（45 / 85 / 0）
+                      恢复 {signal} 推荐参数
                     </Button>
                     <Text type="secondary" style={{ fontSize: 12 }}>
                       这些值只影响本次任务；长期默认值在「默认参数」里改。

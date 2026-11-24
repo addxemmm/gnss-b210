@@ -274,6 +274,23 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     session["gain"] = gain
     session["atten_db"] = atten
     session["ephemeris_id"] = meta.get("id")
+    session["sim_start"] = start_time
+    max_sat = int(req.get("max_sat") if req.get("max_sat") is not None else doc["max_sat"])
+    gal_max_sat = int(
+        req.get("gal_max_sat")
+        if req.get("gal_max_sat") is not None
+        else doc.get("gal_max_sat", 8)
+    )
+    bds_max_sat = int(
+        req.get("bds_max_sat")
+        if req.get("bds_max_sat") is not None
+        else doc.get("bds_max_sat", 10)
+    )
+    route_hold_s = float(
+        req.get("route_hold_s")
+        if req.get("route_hold_s") is not None
+        else doc.get("route_hold_s", 120.0)
+    )
 
     params: dict[str, Any] = {
         "name": req.get("name") or f"{req['mode']}-{req['lat']:.4f},{req['lon']:.4f}",
@@ -288,9 +305,10 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "alt": req["alt"],
         "cn0": cn0,
         "elev_mask": float(doc["elev_mask"]),
-        "max_sat": int(doc["max_sat"]),
-        "gal_max_sat": int(doc.get("gal_max_sat", 8)),
-        "bds_max_sat": int(req.get("bds_max_sat") or doc.get("bds_max_sat", 12)),
+        "max_sat": max_sat,
+        "gal_max_sat": gal_max_sat,
+        "bds_max_sat": bds_max_sat,
+        "route_hold_s": route_hold_s,
         "galileo": galileo,
         "beidou": beidou,
         "no_gps": signal.startswith(("Galileo", "BeiDou")),
@@ -334,7 +352,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
             rate_hz=10.0,
         )
         meta_traj = trajectory.save_trajectory(
-            treq, hold_s=float(doc.get("route_hold_s", 120.0))
+            treq, hold_s=route_hold_s
         )
         if not params["loop"]:
             # Non-streaming jobs must cover the whole route; extend the

@@ -238,6 +238,21 @@ export async function previewMotion(req: TrajectoryRequest): Promise<TrajectoryR
 
 // ---- one-click console ----
 
+export type SignalProfile = {
+  fs: number
+  cn0: number
+  gain: number
+  atten_db: number
+  duration_s: number
+  loop: boolean
+  route_hold_s: number
+  max_sat: number
+  gal_max_sat: number
+  bds_max_sat: number
+  mcr_hz: number
+  modulation: string
+  note: string
+}
 export type QuickDefaults = {
   ephemeris_id: string | null
   signal: string
@@ -248,6 +263,8 @@ export type QuickDefaults = {
   elev_mask: number
   max_sat: number
   gal_max_sat?: number
+  bds_max_sat?: number
+  route_hold_s?: number
   gain: number
   atten_db: number
   start_mode: 'now' | 'ephemeris' | 'custom'
@@ -260,6 +277,7 @@ export type QuickDefaultsResolved = {
   defaults: QuickDefaults
   ephemeris: EphemerisMeta | null
   start: string
+  signal_profiles?: Record<string, SignalProfile>
   available_ephemeris: EphemerisMeta[]
 }
 
@@ -299,6 +317,7 @@ export type QuickSession = {
   gain?: number
   atten_db?: number
   ephemeris_id?: string
+  sim_start?: string
   age_s?: number
   error?: string | null
   job_error?: string | null
@@ -340,7 +359,13 @@ export type QuickStartPayload = {
   motion_decel_mps2?: number
   stop_at_end_s?: number
   duration_s?: number
+  fs?: number
   cn0?: number
+  max_sat?: number
+  gal_max_sat?: number
+  bds_max_sat?: number
+  route_hold_s?: number
+  start?: string
   gain?: number
   atten_db?: number
   tx?: boolean
@@ -377,6 +402,26 @@ export async function saveQuickDefaults(
       body: JSON.stringify(patch),
     }),
   )
+}
+
+export type TimeScale = {
+  week: number
+  week_mod: number
+  tow: number
+  datetime: string
+}
+
+export type TimeScales = {
+  utc: string
+  leap_seconds: number
+  gps: TimeScale
+  galileo: TimeScale
+  bds: TimeScale
+}
+
+export async function getTimeScales(utc?: string): Promise<TimeScales> {
+  const q = utc ? `?utc=${encodeURIComponent(utc)}` : ''
+  return json(await fetch(`/api/v1/time/scales${q}`, { cache: 'no-store' }))
 }
 
 // ---- geocoding ----

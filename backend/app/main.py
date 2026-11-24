@@ -13,6 +13,7 @@ from .api.motion import router as motion_router
 from .api.quick import router as quick_router
 from .api.routes import router as routes_router
 from .api.storage import router as storage_router
+from .api.time import router as time_router
 from .api.trajectory import router as trajectory_router
 from .config import settings
 from .services import cleanup, health
@@ -27,6 +28,7 @@ app.include_router(motion_router)
 app.include_router(trajectory_router)
 app.include_router(quick_router)
 app.include_router(storage_router)
+app.include_router(time_router)
 
 app.add_middleware(
     CORSMiddleware,
