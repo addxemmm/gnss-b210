@@ -167,6 +167,13 @@ export async function getMotionPresets(): Promise<MotionPreset[]> {
 
 export type TrajectoryRequest = {
   geometry: { type: 'LineString'; coordinates: [number, number][] }
+  segments?: Array<{
+    geometry: { type: 'LineString'; coordinates: [number, number][] }
+    speed_mps?: number
+    accel_mps2?: number
+    decel_mps2?: number
+    stop_s?: number
+  }>
   profile: Record<string, unknown>
   altitude_m?: number
   rate_hz?: number
@@ -313,6 +320,13 @@ export type QuickStartPayload = {
   lon: number
   alt: number
   geometry?: { type: 'LineString'; coordinates: [number, number][] } | null
+  segments?: Array<{
+    geometry: { type: 'LineString'; coordinates: [number, number][] }
+    speed_mps?: number
+    accel_mps2?: number
+    decel_mps2?: number
+    stop_s?: number
+  }>
   preset?: string
   motion_speed_mps?: number
   motion_accel_mps2?: number

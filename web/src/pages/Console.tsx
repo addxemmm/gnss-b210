@@ -93,6 +93,8 @@ type QueueSegment = {
   duration_s: number
   start: Waypoint
   end: Waypoint
+  speed_mps?: number
+  stop_s?: number
 }
 
 const PRESET_META: Record<string, { label: string; emoji: string }> = {
@@ -421,6 +423,11 @@ export default function Console() {
     let cancelled = false
     previewMotion({
       geometry: combinedGeometry,
+      segments: segments.map((s) => ({
+        geometry: s.geometry,
+        speed_mps: s.speed_mps,
+        stop_s: s.stop_s,
+      })),
       profile: motionProfile,
       altitude_m: point.alt,
       rate_hz: 10,
@@ -434,7 +441,7 @@ export default function Console() {
     return () => {
       cancelled = true
     }
-  }, [combinedCoords, combinedGeometry, hasRoute, motionProfile, point.alt])
+  }, [combinedCoords, combinedGeometry, hasRoute, motionProfile, segments, point.alt])
 
   const signalOptions = useMemo(() => {
     const signals = caps?.signals ?? []
@@ -531,6 +538,13 @@ export default function Console() {
 
   const removeQueueSegment = (id: string) => {
     setQueue((prev) => prev.filter((s) => s.id !== id))
+  }
+
+  const updateQueueSegment = (
+    id: string,
+    patch: Partial<Pick<QueueSegment, 'speed_mps' | 'stop_s'>>,
+  ) => {
+    setQueue((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))
   }
 
   const moveQueueSegment = (index: number, dir: -1 | 1) => {
@@ -678,6 +692,14 @@ export default function Console() {
             ? combinedGeometry
             : straightGeometry(waypoints)
           : null,
+      segments:
+        payloadMode === 'route'
+          ? segments.map((s) => ({
+              geometry: s.geometry,
+              speed_mps: s.speed_mps,
+              stop_s: s.stop_s,
+            }))
+          : undefined,
     }
     setStarting(true)
     try {
@@ -1277,6 +1299,36 @@ export default function Console() {
                         {seg.start.lat.toFixed(4)}, {seg.start.lon.toFixed(4)} →{' '}
                         {seg.end.lat.toFixed(4)}, {seg.end.lon.toFixed(4)}
                       </span>
+                      <div className="queue-motion">
+                        <InputNumber
+                          size="small"
+                          min={0.2}
+                          max={100}
+                          step={0.5}
+                          style={{ width: 64 }}
+                          value={seg.speed_mps}
+                          placeholder="速度"
+                          onChange={(v) =>
+                            updateQueueSegment(seg.id, {
+                              speed_mps: v == null ? undefined : Number(v),
+                            })
+                          }
+                        />
+                        <InputNumber
+                          size="small"
+                          min={0}
+                          max={3600}
+                          step={5}
+                          style={{ width: 58 }}
+                          value={seg.stop_s}
+                          placeholder="停 s"
+                          onChange={(v) =>
+                            updateQueueSegment(seg.id, {
+                              stop_s: v == null ? undefined : Number(v),
+                            })
+                          }
+                        />
+                      </div>
                       <Space size={0}>
                         <Button
                           type="text"

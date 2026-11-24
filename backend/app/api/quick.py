@@ -23,6 +23,7 @@ class QuickStart(BaseModel):
     motion_accel_mps2: float | None = Field(default=None, gt=0, le=10)
     motion_decel_mps2: float | None = Field(default=None, gt=0, le=10)
     stop_at_end_s: float | None = Field(default=None, ge=0, le=3600)
+    segments: list[dict] | None = None
     duration_s: float | None = Field(default=None, gt=0, le=600)
     fs: float | None = Field(default=None, ge=2_000_000, le=61_440_000)
     cn0: float | None = Field(default=None, ge=20, le=60)

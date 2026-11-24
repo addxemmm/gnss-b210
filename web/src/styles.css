@@ -347,6 +347,12 @@ body,
   min-width: 0;
 }
 
+.queue-motion {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .queue-meta b {
   color: #1f2937;
   font-size: 12px;

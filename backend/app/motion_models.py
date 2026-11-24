@@ -74,10 +74,21 @@ class MotionProfile(BaseModel):
     stop_at_end_s: float = Field(default=0.0, ge=0, le=3600)
 
 
+class TrajectorySegment(BaseModel):
+    """One queued route leg with optional per-leg motion overrides."""
+
+    geometry: dict[str, Any]
+    speed_mps: float | None = Field(default=None, gt=0, le=100)
+    accel_mps2: float | None = Field(default=None, gt=0, le=10)
+    decel_mps2: float | None = Field(default=None, gt=0, le=10)
+    stop_s: float = Field(default=0.0, ge=0, le=3600)
+
+
 class TrajectoryRequest(BaseModel):
     """A GeoJSON LineString plus motion profile and sampling settings."""
 
-    geometry: dict[str, Any]
+    geometry: dict[str, Any] | None = None
+    segments: list[TrajectorySegment] = Field(default_factory=list)
     profile: MotionProfile = Field(default_factory=MotionProfile)
     altitude_m: float = Field(default=10.0, ge=-500.0, le=20000.0)
     rate_hz: float = Field(default=10.0, gt=0, le=100)

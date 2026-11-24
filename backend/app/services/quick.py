@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import settings
-from ..motion_models import MotionProfile, TrajectoryRequest
+from ..motion_models import MotionProfile, TrajectoryRequest, TrajectorySegment
 from . import cleanup, defaults, health, jobs, trajectory
 
 _lock = threading.Lock()
@@ -275,9 +275,23 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     }
 
     if req["mode"] == "route":
-        geometry = req.get("geometry")
-        if not geometry or len(geometry.get("coordinates", [])) < 2:
-            raise RuntimeError("路径模式至少要两个点")
+        segments = req.get("segments") or []
+        if segments:
+            coords: list[list[float]] = []
+            for seg in segments:
+                seg_coords = (seg.get("geometry") or {}).get("coordinates") or []
+                for coord in seg_coords:
+                    if not coords or list(coord) != coords[-1]:
+                        coords.append([float(coord[0]), float(coord[1])])
+            geometry = {"type": "LineString", "coordinates": coords}
+            if len(coords) < 2:
+                raise RuntimeError("路径模式至少要两个点")
+            parsed_segments = [TrajectorySegment(**seg) for seg in segments]
+        else:
+            geometry = req.get("geometry")
+            parsed_segments = []
+            if not geometry or len(geometry.get("coordinates", [])) < 2:
+                raise RuntimeError("路径模式至少要两个点")
         preset = req.get("preset") or "car_city"
         profile = MotionProfile(
             preset=preset,  # type: ignore[arg-type]
@@ -288,6 +302,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         )
         treq = TrajectoryRequest(
             geometry=geometry,
+            segments=parsed_segments,
             profile=profile,
             altitude_m=float(req["alt"]),
             rate_hz=10.0,

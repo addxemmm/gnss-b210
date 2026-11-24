@@ -514,9 +514,179 @@ def _validate(
         )
 
 
+def _generate_segmented(req: TrajectoryRequest) -> TrajectoryResponse:
+    """Build a continuous trajectory from queued legs with per-leg speed/stop."""
+    preset = _plan_preset(req.profile)
+    default_speed = req.profile.target_speed_mps or preset.target_speed_mps
+    default_accel = req.profile.accel_mps2 or preset.accel_mps2
+    default_decel = req.profile.decel_mps2 or preset.decel_mps2
+
+    coords: list[tuple[float, float]] = []
+    limits: list[tuple[float, float, float, float, float]] = []
+    total = 0.0
+    for seg in req.segments:
+        raw = [(float(c[0]), float(c[1])) for c in seg.geometry["coordinates"]]
+        if coords and raw and raw[0] == coords[-1]:
+            raw = raw[1:]
+        if not raw:
+            continue
+        coords.extend(raw)
+        seg_poly = _Polyline(raw, req.altitude_m)
+        total += seg_poly.total
+        limits.append(
+            (
+                total,
+                seg.speed_mps or default_speed,
+                seg.accel_mps2 or default_accel,
+                seg.decel_mps2 or default_decel,
+                seg.stop_s,
+            )
+        )
+    if len(coords) < 2 or total < SHORT_ROUTE_M:
+        poly = _Polyline(coords or [(0.0, 0.0)], req.altitude_m)
+        return TrajectoryResponse(
+            points=[_single_point(poly)],
+            distance_m=round(total, 3),
+            duration_s=0.0,
+            warnings=["segmented route is too short; returning a stationary point"],
+        )
+
+    poly = _Polyline(coords, req.altitude_m)
+    total = poly.total
+    warnings: list[str] = []
+    # Normalize boundaries to the combined polyline length.
+    scale = total / limits[-1][0] if limits and limits[-1][0] > 0 else 1.0
+    bounds = [(end * scale, v, a, d, stop) for end, v, a, d, stop in limits]
+    final_stop = max(0.0, req.profile.stop_at_end_s)
+
+    ds = 0.5
+    n = max(2, int(math.ceil(total / ds)) + 1)
+    s_grid = [min(i * ds, total) for i in range(n)]
+    boundaries = [b[0] for b in bounds]
+
+    def limit_at(s: float) -> tuple[float, float, float, float]:
+        i = min(len(bounds) - 1, bisect.bisect_left(boundaries, s))
+        end, v, a, d, stop = bounds[i]
+        return v, a, d, stop
+
+    # Blocks separated by stops; each block starts and ends at zero speed.
+    block_ends = [b[0] for b in bounds if b[4] > 0.0]
+    if not block_ends or block_ends[-1] < total - 1e-6:
+        block_ends.append(total)
+
+    points: list[TrajectoryPoint] = []
+    clock = 0.0
+    block_start = 0.0
+    for block_end in block_ends:
+        if block_end <= block_start + 1e-9:
+            continue
+        i0 = bisect.bisect_left(s_grid, block_start)
+        i1 = bisect.bisect_right(s_grid, block_end) - 1
+        idx = list(range(i0, i1 + 1))
+        if len(idx) < 2:
+            block_start = block_end
+            continue
+        ss = [s_grid[i] for i in idx]
+        m = len(ss)
+        v = [0.0] * m
+        for j in range(1, m):
+            lim, a, _, _ = limit_at(ss[j])
+            v[j] = min(lim, math.sqrt(max(0.0, v[j - 1] ** 2 + 2.0 * a * (ss[j] - ss[j - 1]))))
+        speed_end = 0.0
+        for j in range(m - 2, -1, -1):
+            lim, _, d, _ = limit_at(ss[j])
+            v[j] = min(v[j], math.sqrt(max(0.0, v[j + 1] ** 2 + 2.0 * d * (ss[j + 1] - ss[j]))))
+        v[0] = 0.0
+        v[-1] = speed_end
+
+        ts = [0.0] * m
+        for j in range(m - 1):
+            avg = 0.5 * (v[j] + v[j + 1])
+            dt = (ss[j + 1] - ss[j]) / avg if avg > 1e-6 else 0.0
+            ts[j + 1] = ts[j] + dt
+        block_duration = ts[-1]
+
+        step = 1.0 / req.rate_hz
+        t = 0.0
+        while t <= block_duration + 1e-9:
+            j = min(m - 2, max(0, bisect.bisect_right(ts, t) - 1))
+            span = ts[j + 1] - ts[j]
+            f = 0.0 if span <= 1e-12 else max(0.0, min(1.0, (t - ts[j]) / span))
+            s = ss[j] + (ss[j + 1] - ss[j]) * f
+            speed = v[j] + (v[j + 1] - v[j]) * f
+            accel = (v[j + 1] ** 2 - v[j] ** 2) / (2.0 * max(1e-9, ss[j + 1] - ss[j]))
+            lat, lon, (x, y, z) = poly.to_geodetic(s)
+            phase = "cruise"
+            if speed < 0.05:
+                phase = "stop"
+            elif accel > 0.05:
+                phase = "accel"
+            elif accel < -0.05:
+                phase = "decel"
+            points.append(
+                TrajectoryPoint(
+                    t=round(clock + t, 4),
+                    lat=round(lat, 7),
+                    lon=round(lon, 7),
+                    alt=round(poly.altitude, 3),
+                    x=round(x, 3),
+                    y=round(y, 3),
+                    z=round(z, 3),
+                    speed_mps=round(speed, 4),
+                    heading_deg=round(poly.heading(s), 3),
+                    accel_mps2=round(accel, 4),
+                    phase=phase,
+                )
+            )
+            t += step
+        clock += block_duration
+        # Dwell at a stop boundary (the final stop comes from the last leg).
+        stop_s = 0.0
+        for end, _, _, _, stop in bounds:
+            if abs(end - block_end) < 1e-6:
+                stop_s = stop
+                break
+        if abs(block_end - total) < 1e-6:
+            stop_s = max(stop_s, final_stop)
+        if stop_s > 0.0:
+            hold_t = 0.0
+            while hold_t < stop_s - 1e-9:
+                hold_t += step
+                lat, lon, (x, y, z) = poly.to_geodetic(block_end)
+                points.append(
+                    TrajectoryPoint(
+                        t=round(clock + hold_t, 4),
+                        lat=round(lat, 7),
+                        lon=round(lon, 7),
+                        alt=round(poly.altitude, 3),
+                        x=round(x, 3),
+                        y=round(y, 3),
+                        z=round(z, 3),
+                        speed_mps=0.0,
+                        heading_deg=round(poly.heading(block_end), 3),
+                        accel_mps2=0.0,
+                        phase="stop",
+                    )
+                )
+            clock += stop_s
+        block_start = block_end
+
+    duration = points[-1].t if points else 0.0
+    return TrajectoryResponse(
+        points=points,
+        distance_m=round(total, 3),
+        duration_s=round(duration, 3),
+        warnings=warnings,
+    )
+
+
 def generate_trajectory(req: TrajectoryRequest) -> TrajectoryResponse:
     """Build a sampled trajectory from a GeoJSON LineString and a profile."""
 
+    if req.segments:
+        return _generate_segmented(req)
+    if not req.geometry or not req.geometry.get("coordinates"):
+        raise ValueError("geometry or segments required")
     coordinates = [
         (float(coord[0]), float(coord[1])) for coord in req.geometry["coordinates"]
     ]
