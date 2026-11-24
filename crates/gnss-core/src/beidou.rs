@@ -154,8 +154,7 @@ impl BeidouEph {
         eph.toc = target;
         eph.week = target.week;
         eph.m0 = (self.m0 + n * dt + PI).rem_euclid(2.0 * PI) - PI;
-        eph.omega0 =
-            (self.omega0 + self.omega_dot * dt + PI).rem_euclid(2.0 * PI) - PI;
+        eph.omega0 = (self.omega0 + self.omega_dot * dt + PI).rem_euclid(2.0 * PI) - PI;
         eph.i0 = self.i0 + self.idot * dt;
         eph.af0 = self.af0 + self.af1 * dt + self.af2 * dt * dt;
         eph
@@ -763,6 +762,28 @@ mod tests {
         // The orbit node uses the BDT toe, not the GPS-scale toe.
         let gps = eph.as_ephemeris();
         assert_eq!(gps.omega_ref_tow, Some(BeidouEph::bdt_sow(eph.toe)));
+    }
+
+    #[test]
+    fn retiming_preserves_ephemeris_state() {
+        let eph = sample_eph();
+        let target = GpsTime {
+            week: eph.week,
+            tow: eph.toe.tow + 3600.0,
+        };
+        let a = eph.as_ephemeris().state(target.absolute());
+        let b = eph
+            .retimed_to(target)
+            .as_ephemeris()
+            .state(target.absolute());
+        for k in 0..3 {
+            assert!(
+                (a.pos[k] - b.pos[k]).abs() < 1.0,
+                "axis {k}: {} vs {}",
+                a.pos[k],
+                b.pos[k]
+            );
+        }
     }
 
     #[test]

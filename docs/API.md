@@ -108,6 +108,8 @@ Base：`/api/v1`；所有响应 `application/json`；错误 `{code,message,detai
 | GET | `/quick/defaults` | 默认参数 + 星历 + 解析出的起始时间 + `signal_profiles` |
 | PUT | `/quick/defaults` | 保存默认参数（只需配置一次） |
 | GET | `/time/scales?utc=...` | UTC 转 GPS / Galileo GST / BDT 周与周内秒，供任务台仿真时间卡片使用 |
+| GET | `/settings` | 运行配置 + UI 设置（时区、自动外推、自动系统参数） |
+| PUT | `/settings/ui` | 保存显示时区等 UI 设置 |
 
 `POST /quick/start`：
 

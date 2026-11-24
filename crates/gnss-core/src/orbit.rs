@@ -257,6 +257,27 @@ mod tests {
     }
 
     #[test]
+    fn retiming_preserves_state_at_target() {
+        let nav = sample_nav();
+        let eph = &nav.ephemerides[0];
+        let target = crate::time::GpsTime {
+            week: eph.week,
+            tow: eph.toe.tow + 3600.0,
+        };
+        let shifted = eph.retimed_to(target);
+        let a = eph.state(target.absolute());
+        let b = shifted.state(target.absolute());
+        for k in 0..3 {
+            assert!(
+                (a.pos[k] - b.pos[k]).abs() < 1.0,
+                "axis {k}: {} vs {}",
+                a.pos[k],
+                b.pos[k]
+            );
+        }
+    }
+
+    #[test]
     fn geometry_has_expected_ranges() {
         let nav = sample_nav();
         let eph = &nav.ephemerides[0];

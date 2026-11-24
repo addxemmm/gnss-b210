@@ -310,6 +310,7 @@ export default function Console() {
   const [customStart, setCustomStart] = useState('')
   const [timeScales, setTimeScales] = useState<TimeScales | null>(null)
   const [tzOffset, setTzOffset] = useState(480)
+  const [autoSignalProfile, setAutoSignalProfile] = useState(true)
   const [profileApplied, setProfileApplied] = useState<string | null>(null)
   const [txAfterGenerate, setTxAfterGenerate] = useState(true)
   const [starting, setStarting] = useState(false)
@@ -486,11 +487,11 @@ export default function Console() {
   const changeSignal = (value: string) => {
     lastProfileSignal.current = value
     setSignal(value)
-    applyProfile(value, true)
+    if (autoSignalProfile) applyProfile(value, true)
   }
 
   useEffect(() => {
-    if (!activeProfile || lastProfileSignal.current === signal) return
+    if (!autoSignalProfile || !activeProfile || lastProfileSignal.current === signal) return
     lastProfileSignal.current = signal
     applyProfile(signal, false)
   }, [activeProfile, signal])
@@ -539,7 +540,10 @@ export default function Console() {
     getGnssCapabilities().then(setCaps).catch(() => setCaps(null))
     getRoutes().then(setRoutes).catch(() => setRoutes([]))
     getAppSettings()
-      .then((s) => setTzOffset(s.ui.timezone_offset_min))
+      .then((s) => {
+        setTzOffset(s.ui.timezone_offset_min)
+        setAutoSignalProfile(s.ui.auto_signal_profile)
+      })
       .catch(() => setTzOffset(480))
   }, [])
 
