@@ -210,7 +210,9 @@ impl BeidouEph {
         w[7] = place(w[7], crs, 12, 10);
         w[7] = place(w[7], sqrt_a >> 20, 0, 12);
         w[8] = place(w[8], sqrt_a, 2, 20);
-        w[8] = place(w[8], toe >> 18, 0, 2);
+        // toe is a 17-bit field with an 8 s LSB: high two bits here, low
+        // fifteen bits in subframe 3.
+        w[8] = place(w[8], toe >> 15, 0, 2);
         w
     }
 
@@ -226,8 +228,9 @@ impl BeidouEph {
         let omega = quantize(self.omega / PI, 2f64.powi(-31));
 
         let mut w = [0u32; 9];
-        w[0] = place(w[0], toe >> 8, 0, 10);
-        w[1] = place(w[1], toe >> 3, 17, 5);
+        // toe low 15 bits: ten bits here, five bits at the top of w[1].
+        w[0] = place(w[0], toe >> 5, 0, 10);
+        w[1] = place(w[1], toe, 17, 5);
         w[1] = place(w[1], i0 >> 15, 0, 17);
         w[2] = place(w[2], i0, 7, 15);
         w[2] = place(w[2], cic >> 11, 0, 7);
@@ -500,6 +503,25 @@ mod tests {
         assert_eq!(((high << 12) | low) & 0xfffff, sow);
         let sfid = (word0 >> 12) & 0x7;
         assert_eq!(sfid, 2);
+    }
+
+    #[test]
+    fn toe_is_split_across_subframes_2_and_3() {
+        let eph = sample_eph();
+        let msg = D1Message::new(&eph);
+        let bits2 = msg.build_subframe(1, 100_002);
+        let bits3 = msg.build_subframe(2, 100_008);
+
+        let info = |bits: &[u8; D1_SUBFRAME_BITS], w: usize| -> u32 {
+            let (a, b) = deinterleave30(word_at(bits, w));
+            (((a >> 4) as u32) << 11) | ((b >> 4) as u32)
+        };
+        let high2 = info(&bits2, 9) & 0x3;
+        let low10 = info(&bits3, 1) & 0x3ff;
+        let low5 = (info(&bits3, 2) >> 17) & 0x1f;
+        let decoded = (high2 << 15) | (low10 << 5) | low5;
+        let expected = (BeidouEph::bdt_sow(eph.toe) / 8.0).round() as u32;
+        assert_eq!(decoded, expected);
     }
 
     #[test]
