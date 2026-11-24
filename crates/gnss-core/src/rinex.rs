@@ -98,7 +98,7 @@ impl Ephemeris {
         eph.toc = target;
         eph.week = target.week;
         eph.m0 = wrap_pi(self.m0 + n * dt);
-        eph.omega0 = wrap_pi(self.omega0 + (self.omega_dot - OMEGA_E) * dt);
+        eph.omega0 = wrap_pi(self.omega0 + self.omega_dot * dt);
         eph.i0 = self.i0 + self.idot * dt;
         eph.af0 = self.af0 + self.af1 * dt + self.af2 * dt * dt;
         if self.omega_ref_tow.is_some() {

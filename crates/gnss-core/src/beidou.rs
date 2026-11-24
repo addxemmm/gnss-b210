@@ -11,7 +11,7 @@
 
 use std::f64::consts::PI;
 
-use crate::rinex::{Ephemeris, MU, OMEGA_E};
+use crate::rinex::{Ephemeris, MU};
 use crate::time::GpsTime;
 
 /// B1I carrier frequency (Hz).
@@ -155,7 +155,7 @@ impl BeidouEph {
         eph.week = target.week;
         eph.m0 = (self.m0 + n * dt + PI).rem_euclid(2.0 * PI) - PI;
         eph.omega0 =
-            (self.omega0 + (self.omega_dot - OMEGA_E) * dt + PI).rem_euclid(2.0 * PI) - PI;
+            (self.omega0 + self.omega_dot * dt + PI).rem_euclid(2.0 * PI) - PI;
         eph.i0 = self.i0 + self.idot * dt;
         eph.af0 = self.af0 + self.af1 * dt + self.af2 * dt * dt;
         eph

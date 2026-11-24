@@ -5,7 +5,7 @@
 //! November 2025): E1 CBOC modulation, rate-1/2 convolutional FEC, 30x8
 //! block interleaving, CRC-24Q and the nominal I/NAV word layouts.
 
-use crate::rinex::{Ephemeris, MU, OMEGA_E};
+use crate::rinex::{Ephemeris, MU};
 use crate::time::GpsTime;
 
 /// Galileo E1 primary code length (chips).
@@ -121,7 +121,7 @@ impl GalileoEph {
         eph.week = target.week;
         eph.m0 = (self.m0 + n * dt + std::f64::consts::PI).rem_euclid(2.0 * std::f64::consts::PI)
             - std::f64::consts::PI;
-        eph.omega0 = (self.omega0 + (self.omega_dot - OMEGA_E) * dt + std::f64::consts::PI)
+        eph.omega0 = (self.omega0 + self.omega_dot * dt + std::f64::consts::PI)
             .rem_euclid(2.0 * std::f64::consts::PI)
             - std::f64::consts::PI;
         eph.i0 = self.i0 + self.idot * dt;
