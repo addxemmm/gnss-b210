@@ -74,7 +74,8 @@
 - **2026-11-23 手机 3D Fix 成功**：In Use 9，模拟位置 Nairobi；参数 2.5 Msps / MCR 40 MHz / gain 20 / 数字衰减 0 / CN0 45 / 最新星历。GNSS-SDR 独立验证位置 -1.2864, 36.8172, 1794 m。
 - 定位关键修复：伪距钟差符号 `range/c - clock_bias`、GPS 奇偶链跨子帧（word10）、Cuc/Cus 16 位、TGD 高字节、page18/25 每帧、MCR 40、最新星历。
 - **2026-11-23 双系统手机实测（仅诊断）**：可见 12 颗 GPS + 4 颗 Galileo，In Use 12，但 3D Fix 在成功/无定位间跳动；因此按需求改为**单系统**，当前默认发射 GPS-only，手机恢复稳定。组合模式仅保留在底层，不在 UI 提供。
-- **2026-11-23 Galileo E1 自研链路**：E1-B/E1-C 4092 碼、CBOC(6,1,1/11)（窄带退化为 BOC(1,1)）、I/NAV 字 1-6、CRC-24Q、卷积码/交织均按 OS SIS ICD 实现并通过 ICD FEC 向量测试。GNSS-SDR 可稳定捕获/跟踪并解码 Galileo 星历、IONO/UTC，CRC 正确；但 **Galileo-only 伪距仍有 1–3 ms 的码周期/时刻模糊**，PVT 位置错误（约 16 km 残差），正在定位。
+- **2026-11-23/24 Galileo E1 自研链路（已修复并验证）**：E1-B/E1-C 4092 碼、CBOC(6,1,1/11)（窄带退化为 BOC(1,1)）、I/NAV 字 1-6、CRC-24Q、卷积码/交织均按 OS SIS ICD 实现并通过 ICD FEC 向量测试。GNSS-SDR 可捕获/跟踪并解码 Galileo 星历、IONO/UTC，CRC 正确。**2026-11-24 修复 Galileo-only 定位问题**：根因是 E1 码周期为 4 ms，`plan_channel` 每 1 ms 步进时丢掉了 elapsed 项，码相位每毫秒跳 1023 chips（1/4 周期），接收机无法相关；同时修正 I/NAV 奇数秒页起始、15 页/30 s 字分配、SSP 0x04/0x2B/0x2F、word 0 的 WN/TOW、E1-B 数据极性，以及 I/NAV/CS25 的采样点。GNSS-SDR 静态与运动均定位正确，手机 Mi 10 Galileo-only **6 可见 / 5–6 参与 / 3D Fix / hAcc 3.8 m**。
+- **2026-11-24 Galileo 手机与运动实测**：直播 IQ 由 GNSS-SDR 锁定 E05/E08/E13/E15/E34 并定位；手机在重启/清 aiding 后 Galileo-only 可见 6、参与 5–6、3D Fix，静态位置 39.335714, -98.900803, hAcc 3.8 m；60 s 运动（600 m 向北）GNSS-SDR 轨迹跟随到 39.3411，手机在终点重新获得 Fix（39.3411），速度归零。关键操作：切换信号/星座后手机需重启或清 aiding 才能全空搜索；Galileo 首次锁定和星历解码约需 30–90 s。
 - **2026-11-24 BeiDou B1I 自研链路（GNSS-SDR 验证通过）**：RINEX 3 C 记录、BDT 时间、B1I 主码、D1 子帧 1/2/3 电文（BCH 校验 + 交织，逐位对照 ICD 与参考实现验证）、NH20 二级码、4.092 Msps 最小采样率、1561.098 MHz 载波；CLI/后端/Web 已接入单系统 B1I 选项。GNSS-SDR 0.0.19 可捕获/跟踪、解码 DNAV 星历/历书并完成 B1I-only PVT：静态 Nairobi 平均误差约北向 -6 m / 东向 +16 m，末次 fix -1.28649, 36.81737, 1810 m（7 颗）；150 s 运动轨迹也能跟随到终点。**关键修复**：D1 `toe` 是 17 位、8 s LSB、跨子帧 2/3 拆分（此前误写成 20 位拆分，接收机解出的 toe 小 8 倍，导致 PVT 完全失败）；BDS 轨道 Ω 节点必须使用 BDT toe 而不是 GPS 时间 toe（否则固定东向约 6.5 km 偏差）；D1 子帧 4/5 已实现 SV1–24/25–30 历书页与 WNa，完整一轮 12 分钟。B210 发射 B1I 必须用 **40.92 MHz MCR**（40 MHz 只能得到 4.0 Msps，`gnss-tx` 会拒绝）。GEO（D2）、扩展历书 31–63、UTC/系统时差与 B1C/B2a/B2b/B3I 仍为规划中。
 - **关键修复**：BOC/CBOC 子载波必须锁定到码片网格（用连续码相位计算），不能按 ms 边界重置，否则跟踪立即失锁。
 - **2026-11-24 远端 Nairobi 手机 3D Fix 成功**：新增 GPS **almanac 子帧 4/5**（按 PRN 偏移页序列，1–3 帧收齐）；手机飞行模式 + 清 aiding data 后全空搜索，配合 gain 85/衰减 0/最新星历，Nairobi 静态 **10–11 颗、3D Fix、3–4 m**，位置 -1.2864, 36.8172。手机物理位置在中国，已证明远端欺骗可行。
@@ -96,7 +97,7 @@
 
 ## 下一步
 
-1. 修复 Galileo-only 伪距码周期/时刻模糊，使 Galileo 单系统也能 3D Fix；在修复前手机测试请用 GPS-only。
+1. Galileo-only 已在 GNSS-SDR 和手机 Mi 10 上验证 3D Fix（静态 + 运动）；后续做长时间稳定性、Galileo 运动段连续跟踪优化。
 2. 继续多星座：BeiDou D1 扩展历书 31–63、UTC/系统时差、GEO D2、B1C/B2a/B2b/B3I；GPS L1C/L5、Galileo E5a/E5b。
 3. BeiDou B1I 手机定位已成功；下一步做 B1I 路线运动实测，并把 89.75 dB / `bds_max_sat=10` 固化为 B1I 推荐配置。
 4. 电离层/对流层、多径、动态选星、校准。
