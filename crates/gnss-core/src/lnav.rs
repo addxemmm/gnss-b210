@@ -21,6 +21,29 @@ pub const SECONDS_PER_SUBFRAME: f64 = 6.0;
 pub const TLM_PREAMBLE: u32 = 0b1000_1011;
 const PI: f64 = std::f64::consts::PI;
 
+/// Coarse GPS almanac for all 32 PRNs, used to populate subframe 4/5 pages.
+///
+/// The phone needs these pages to know which simulated satellites are above
+/// the horizon; without them it may only search its locally assisted set.
+#[derive(Clone, Debug, Default)]
+pub struct Almanac {
+    sats: Vec<Option<Ephemeris>>,
+}
+
+impl Almanac {
+    pub fn from_sats(sats: Vec<Option<Ephemeris>>) -> Self {
+        Self { sats }
+    }
+
+    pub fn get(&self, prn: u8) -> Option<&Ephemeris> {
+        if prn == 0 {
+            return None;
+        }
+        self.sats.get((prn - 1) as usize).and_then(|e| e.as_ref())
+    }
+}
+
+
 /// Build a 300-bit subframe for the given subframe/page number.
 ///
 /// `subframe` is 1..=5, `page` is 1..=25 (only meaningful for 4/5), and
@@ -34,7 +57,19 @@ pub fn build_subframe(
     page: u8,
     sf_start_tow: f64,
 ) -> [u8; BITS_PER_SUBFRAME] {
-    build_subframe_prev(eph, utc, iono, week, subframe, page, sf_start_tow, 0, 0).0
+    build_subframe_prev_alm(
+        eph,
+        utc,
+        iono,
+        week,
+        subframe,
+        page,
+        sf_start_tow,
+        0,
+        0,
+        &Almanac::default(),
+    )
+    .0
 }
 
 /// Build one subframe while carrying the previous word's D29/D30 parity state.
@@ -49,6 +84,25 @@ pub fn build_subframe_prev(
     sf_start_tow: f64,
     prev29_in: u8,
     prev30_in: u8,
+) -> ([u8; BITS_PER_SUBFRAME], (u8, u8)) {
+    build_subframe_prev_alm(
+        eph, utc, iono, week, subframe, page, sf_start_tow, prev29_in, prev30_in,
+        &Almanac::default(),
+    )
+}
+
+/// Build one subframe, including almanac pages in subframes 4/5.
+pub fn build_subframe_prev_alm(
+    eph: &Ephemeris,
+    utc: &UtcParams,
+    iono: &IonoParams,
+    week: i32,
+    subframe: u8,
+    page: u8,
+    sf_start_tow: f64,
+    prev29_in: u8,
+    prev30_in: u8,
+    almanac: &Almanac,
 ) -> ([u8; BITS_PER_SUBFRAME], (u8, u8)) {
     let mut words = [0u32; WORDS_PER_SUBFRAME];
     let mut prev29 = prev29_in & 1;
@@ -75,8 +129,8 @@ pub fn build_subframe_prev(
         1 => subframe1_data(eph, wk),
         2 => subframe2_data(eph),
         3 => subframe3_data(eph),
-        4 => subframe4_data(iono, utc, 18),
-        5 => subframe5_data(week, 25, sf_start_tow),
+        4 => subframe4_data(iono, utc, page, sf_start_tow, almanac),
+        5 => subframe5_data(week, page, sf_start_tow, almanac),
         _ => (0, 0, 0, 0, 0, 0, 0, 0),
     };
 
@@ -165,14 +219,11 @@ fn subframe4_data(
     iono: &IonoParams,
     utc: &UtcParams,
     page: u8,
+    sf_start_tow: f64,
+    almanac: &Almanac,
 ) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
-    let (data_id, sv_id) = match page {
-        18 => (1u32, 56u32),
-        25 => (1u32, 63u32),
-        _ => (1u32, 57u32),
-    };
-    let header = (data_id << 6) | sv_id;
     if page == 18 {
+        let header = (1u32 << 6) | 56u32;
         let alpha0 = signed(iono.alpha[0], 2f64.powi(-30), 8);
         let alpha1 = signed(iono.alpha[1], 2f64.powi(-27), 8);
         let alpha2 = signed(iono.alpha[2], 2f64.powi(-24), 8);
@@ -195,8 +246,10 @@ fn subframe4_data(
             | ((utc.dt_lsf as u8 as u32) & 0xFF);
         let w10 = ((utc.wn_lsf as u32) & 0xFF) << 14;
         (w3, w4, w5, w6, w7, w8, w9, w10)
+    } else if (1..=24).contains(&page) {
+        almanac_words(page, almanac.get(page), sf_start_tow)
     } else {
-        // Reserved/empty page: valid header and zero payload.
+        let header = (1u32 << 6) | 63u32;
         (header << 16, 0, 0, 0, 0, 0, 0, 0)
     }
 }
@@ -205,18 +258,68 @@ fn subframe5_data(
     week: i32,
     page: u8,
     sf_start_tow: f64,
+    almanac: &Almanac,
 ) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
     if page == 25 {
         let header = (1u32 << 6) | 51u32;
         let wna = (week.rem_euclid(256)) as u32;
-        // Toa (8 bits) then WNa (8 bits).  All-zero health words = healthy.
         let toa = ((sf_start_tow / 4096.0).round() as i64).rem_euclid(256) as u32;
         let w3 = header << 16 | (toa << 8) | wna;
         (w3, 0, 0, 0, 0, 0, 0, 0)
+    } else if (1..=8).contains(&page) {
+        let prn = 24 + page;
+        almanac_words(prn, almanac.get(prn), sf_start_tow)
     } else {
         let header = (1u32 << 6) | (page as u32 & 0x3F);
         (header << 16, 0, 0, 0, 0, 0, 0, 0)
     }
+}
+
+/// Pack one 192-bit GPS almanac page (data ID = 1, SV ID = PRN).
+fn almanac_words(prn: u8, eph: Option<&Ephemeris>, sf_start_tow: f64) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+    let mut bits: Vec<u8> = Vec::with_capacity(192);
+    let mut put = |value: u32, n: u32| {
+        for i in (0..n).rev() {
+            bits.push(((value >> i) & 1) as u8);
+        }
+    };
+    put(1, 2); // data ID
+    put(prn as u32, 6); // SV ID
+    let toa = ((sf_start_tow / 4096.0).round() as i64).rem_euclid(256) as u32;
+    if let Some(eph) = eph {
+        put((eph.health as u32) & 0x3F, 6);
+        put(((eph.e / 2f64.powi(-21)) as u32) & 0xFFFF, 16);
+        put(toa, 8);
+        put(signed(eph.i0 / PI, 2f64.powi(-19), 16), 16);
+        put(signed(eph.omega_dot / PI, 2f64.powi(-38), 16), 16);
+        put(((eph.sqrt_a / 2f64.powi(-11)) as u32) & 0xFF_FFFF, 24);
+        put(signed(eph.omega0 / PI, 2f64.powi(-23), 24), 24);
+        put(signed(eph.omega / PI, 2f64.powi(-23), 24), 24);
+        put(signed(eph.m0 / PI, 2f64.powi(-23), 24), 24);
+        put(signed(eph.af0, 2f64.powi(-20), 11), 11);
+        put(signed(eph.af1, 2f64.powi(-38), 11), 11);
+    } else {
+        put(0x3F, 6); // unhealthy / no data
+        put(0, 16);
+        put(toa, 8);
+        put(0, 16);
+        put(0, 16);
+        put(0, 24);
+        put(0, 24);
+        put(0, 24);
+        put(0, 24);
+        put(0, 11);
+        put(0, 11);
+    }
+    while bits.len() < 192 {
+        bits.push(0);
+    }
+    let word = |i: usize| -> u32 {
+        bits[i * 24..i * 24 + 24]
+            .iter()
+            .fold(0u32, |acc, &b| (acc << 1) | b as u32)
+    };
+    (word(0), word(1), word(2), word(3), word(4), word(5), word(6), word(7))
 }
 
 /// Two's-complement field packing with a power-of-two LSB.
@@ -326,6 +429,7 @@ pub struct NavMessage {
     utc: UtcParams,
     iono: IonoParams,
     week: i32,
+    almanac: Almanac,
     cache: Option<Cache>,
 }
 
@@ -339,11 +443,22 @@ struct Cache {
 
 impl NavMessage {
     pub fn new(eph: Ephemeris, utc: UtcParams, iono: IonoParams, week: i32) -> Self {
+        Self::new_with_almanac(eph, utc, iono, week, Almanac::default())
+    }
+
+    pub fn new_with_almanac(
+        eph: Ephemeris,
+        utc: UtcParams,
+        iono: IonoParams,
+        week: i32,
+        almanac: Almanac,
+    ) -> Self {
         Self {
             eph,
             utc,
             iono,
             week,
+            almanac,
             cache: None,
         }
     }
@@ -378,14 +493,18 @@ impl NavMessage {
             let mut prev30 = prev.1;
             let mut bits = Vec::with_capacity(FRAME_BITS);
             let frame_start_tow = frame_start_ms as f64 / 1000.0;
+            // Offset the page sequence by PRN so different satellites deliver
+            // different almanac pages in the same frame; a receiver can then
+            // collect the whole almanac in a few frames instead of 12.5 min.
+            let frame_index = frame_start_ms.div_euclid(30_000);
+            let seq = ((frame_index + self.eph.prn as i64).rem_euclid(25) + 1) as u8;
             for k in 0..5u8 {
                 let subframe = k + 1;
                 let page = match subframe {
-                    4 => 18,
-                    5 => 25,
+                    4 | 5 => seq,
                     _ => 1,
                 };
-                let (sf, next) = build_subframe_prev(
+                let (sf, next) = build_subframe_prev_alm(
                     &self.eph,
                     &self.utc,
                     &self.iono,
@@ -395,6 +514,7 @@ impl NavMessage {
                     frame_start_tow + 6.0 * k as f64,
                     prev29,
                     prev30,
+                    &self.almanac,
                 );
                 bits.extend_from_slice(&sf);
                 prev29 = next.0;

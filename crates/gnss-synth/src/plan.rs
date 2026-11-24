@@ -9,7 +9,7 @@ use anyhow::{bail, Result};
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
 use gnss_core::galileo::{E1_CHIP_RATE, E1_CHIPS, GalileoEph, GalileoUtc, InavMessage};
 use gnss_core::galileo_codes::{e1_code, e1c_secondary};
-use gnss_core::lnav::NavMessage;
+use gnss_core::lnav::{Almanac, NavMessage};
 use gnss_core::orbit::{doppler_from_delay_rate, solve_geometry, Geometry};
 use gnss_core::rinex::{Ephemeris, RinexNav, UtcParams};
 use gnss_core::time::GpsTime;
@@ -215,6 +215,11 @@ pub fn build_channels(
         leap_seconds,
     );
     let iono = nav.iono;
+    let almanac = Almanac::from_sats(
+        (1..=32u8)
+            .map(|prn| nav.best_for_prn(prn, &start).cloned())
+            .collect(),
+    );
     let samples_per_ms = (sample_rate / 1000.0).round() as usize;
     let total_samples = (duration * sample_rate).round() as u64;
     let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
@@ -227,7 +232,13 @@ pub fn build_channels(
         // sigma_iq = 1, so A^2 = 2 * CN0 / fs  (complex baseband).
         let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
         let amplitude = (2.0 * cn0_linear / sample_rate).sqrt();
-        let nav_msg = NavMessage::new(setup.eph.clone(), utc, iono, setup.eph.week);
+        let nav_msg = NavMessage::new_with_almanac(
+            setup.eph.clone(),
+            utc,
+            iono,
+            setup.eph.week,
+            almanac.clone(),
+        );
         let mut channel = Channel {
             setup,
             system: GnssSystem::Gps,
