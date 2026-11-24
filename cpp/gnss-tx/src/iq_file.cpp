@@ -165,9 +165,15 @@ std::size_t FollowDir::read(std::complex<std::int16_t>* dst, std::size_t max_sam
         in_.close();
         in_.clear();
         if (!current_.empty()) {
-            std::error_code ec;
-            std::filesystem::remove(current_, ec);
+            // Unlinking a multi-GB tmpfs file can block for milliseconds and
+            // starve the USRP.  Let a detached thread free it while we open the
+            // next chunk immediately.
+            const std::string retired = current_;
             current_.clear();
+            std::thread([retired]() {
+                std::error_code ec;
+                std::filesystem::remove(retired, ec);
+            }).detach();
         }
         ++next_seq_;
     }
