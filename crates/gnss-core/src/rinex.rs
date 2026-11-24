@@ -263,20 +263,59 @@ impl RinexNav {
     /// an IGS precise product.
     pub fn retimed_to(&self, target: GpsTime) -> Self {
         let mut nav = self.clone();
-        nav.ephemerides = self
-            .ephemerides
-            .iter()
-            .map(|eph| eph.retimed_to(target))
+        let target_abs = target.absolute();
+        let mut gps_prns: Vec<u8> = self.ephemerides.iter().map(|e| e.prn).collect();
+        gps_prns.sort_unstable();
+        gps_prns.dedup();
+        nav.ephemerides = gps_prns
+            .into_iter()
+            .filter_map(|prn| {
+                self.ephemerides
+                    .iter()
+                    .filter(|e| e.prn == prn)
+                    .min_by(|a, b| {
+                        (a.toe_abs() - target_abs)
+                            .abs()
+                            .total_cmp(&(b.toe_abs() - target_abs).abs())
+                    })
+                    .map(|e| e.retimed_to(target))
+            })
             .collect();
-        nav.galileo = self
-            .galileo
-            .iter()
-            .map(|eph| eph.retimed_to(target))
+
+        let mut gal_prns: Vec<u8> = self.galileo.iter().map(|e| e.svid).collect();
+        gal_prns.sort_unstable();
+        gal_prns.dedup();
+        nav.galileo = gal_prns
+            .into_iter()
+            .filter_map(|svid| {
+                self.galileo
+                    .iter()
+                    .filter(|e| e.svid == svid)
+                    .min_by(|a, b| {
+                        (a.toe.absolute() - target_abs)
+                            .abs()
+                            .total_cmp(&(b.toe.absolute() - target_abs).abs())
+                    })
+                    .map(|e| e.retimed_to(target))
+            })
             .collect();
-        nav.beidou = self
-            .beidou
-            .iter()
-            .map(|eph| eph.retimed_to(target))
+
+        let mut bds_svids: Vec<u8> = self.beidou.iter().map(|e| e.svid).collect();
+        bds_svids.sort_unstable();
+        bds_svids.dedup();
+        nav.beidou = bds_svids
+            .into_iter()
+            .filter_map(|svid| {
+                self.beidou
+                    .iter()
+                    .filter(|e| e.svid == svid)
+                    .min_by(|a, b| {
+                        (a.toe.absolute() - target_abs)
+                            .abs()
+                            .total_cmp(&(b.toe.absolute() - target_abs).abs())
+                    })
+                    .map(|e| e.retimed_to(target))
+            })
             .collect();
         nav
     }
