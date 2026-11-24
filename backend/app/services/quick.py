@@ -50,6 +50,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _live_chunk_seconds(fs: float) -> float:
+    """Chunk length that keeps a few IQ chunks inside /dev/shm.
+
+    GPS at 2.5 Msps fits the historical 300 s (about 3 GB per chunk).  B1I
+    at 4.092 Msps produces 4.9 GB per 300 s chunk, so three buffered chunks
+    no longer fit in a 16 GB tmpfs.  Target about 3 GB per chunk instead.
+    """
+    return float(max(60, min(300, int(3_000_000_000.0 / (4.0 * fs)) // 10 * 10)))
+
+
 def _mcr_for_rate(fs: float) -> int:
     """Choose a B210 master clock rate that reproduces ``fs`` exactly.
 
@@ -255,6 +265,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     signal = (req.get("signal") or doc["signal"]).strip()
     galileo, beidou, carrier, min_fs = _signal_defaults(signal)
     fs = max(float(req.get("fs") or doc["fs"]), min_fs)
+    chunk_s = _live_chunk_seconds(fs)
     gain = float(req.get("gain") if req.get("gain") is not None else doc["gain"])
     atten = float(req.get("atten_db") if req.get("atten_db") is not None else doc["atten_db"])
     cn0 = float(req.get("cn0") or doc["cn0"])
@@ -269,6 +280,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "rinex": meta["path"],
         "start": start_time,
         "duration_s": duration,
+        "chunk_s": chunk_s,
         "fs": fs,
         "freq": carrier,
         "lat": req["lat"],
@@ -343,7 +355,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
             params["warnings"] = warnings
 
     # Reclaim old data before a run instead of filling the disk and failing.
-    need_s = min(duration, LIVE_CHUNK_S) if params["loop"] else duration
+    need_s = min(duration, chunk_s) if params["loop"] else duration
     cleanup.ensure_space(cleanup.estimate_iq_bytes(need_s, fs))
 
     if params["loop"]:
@@ -493,11 +505,12 @@ def _plan_chunk(
     index: int,
     params: dict[str, Any],
 ) -> dict[str, Any]:
-    offset = index * LIVE_CHUNK_S
+    chunk_s = float(params.get("chunk_s", LIVE_CHUNK_S))
+    offset = index * chunk_s
     if rows:
         if offset < rows[-1][0]:
             traj = stream_dir / f"traj_{index:06d}.csv"
-            _write_slice(rows, offset, LIVE_CHUNK_S, traj)
+            _write_slice(rows, offset, chunk_s, traj)
             lat, lon, alt = _lerp(rows, offset)
             return {"trajectory": traj, "lat": lat, "lon": lon, "alt": alt}
         lat, lon, alt = rows[-1][1], rows[-1][2], rows[-1][3]
@@ -520,9 +533,9 @@ def _generate_live_chunk(
         "--rinex",
         str(params["rinex"]),
         "--start",
-        _add_seconds(str(params["start"]), index * LIVE_CHUNK_S),
+        _add_seconds(str(params["start"]), index * float(params.get("chunk_s", LIVE_CHUNK_S))),
         "--duration",
-        str(LIVE_CHUNK_S),
+        str(float(params.get("chunk_s", LIVE_CHUNK_S))),
         "--fs",
         str(params["fs"]),
         "--freq",
@@ -648,8 +661,10 @@ def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> N
     meta_dir = jobs.jobs_dir() / f"live_{stamp}"
     meta_dir.mkdir(parents=True, exist_ok=True)
     shm = Path("/dev/shm")
+    chunk_s = float(params.get("chunk_s", LIVE_CHUNK_S))
+    chunk_bytes = cleanup.estimate_iq_bytes(chunk_s, float(params["fs"]))
     try:
-        shm_ok = shm.is_dir() and shutil.disk_usage(shm).free > 6 * 1024**3
+        shm_ok = shm.is_dir() and shutil.disk_usage(shm).free > 3 * chunk_bytes + 1024**3
     except OSError:
         shm_ok = False
     stream_dir = (shm if shm_ok else jobs.jobs_dir()) / f"gnss_live_{stamp}"
@@ -676,8 +691,9 @@ def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> N
     error: str | None = None
     stopped_early = False
 
+    chunk_s = float(params.get("chunk_s", LIVE_CHUNK_S))
     try:
-        while not stop.is_set() and index * LIVE_CHUNK_S < LIVE_TX_CAP_S:
+        while not stop.is_set() and index * chunk_s < LIVE_TX_CAP_S:
             while _count_chunks(stream_dir) >= LIVE_MAX_AHEAD and not stop.is_set():
                 time.sleep(0.25)
             if stop.is_set():
