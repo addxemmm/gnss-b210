@@ -673,6 +673,12 @@ def _generate_segmented(req: TrajectoryRequest) -> TrajectoryResponse:
             clock += stop_s
         block_start = block_end
 
+    dedup: list[TrajectoryPoint] = []
+    for p in points:
+        if dedup and p.t <= dedup[-1].t + 1e-9:
+            continue
+        dedup.append(p)
+    points = dedup
     duration = points[-1].t if points else 0.0
     return TrajectoryResponse(
         points=points,
