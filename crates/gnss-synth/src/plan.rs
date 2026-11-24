@@ -252,6 +252,11 @@ pub fn build_channels(
             amplitude,
             steps: Vec::with_capacity(n_ms),
         };
+        // Warm up the LNAV parity chain with the previous frame so a chunk
+        // boundary does not reset D29/D30 in the middle of the stream.
+        if let NavSource::Gps(nav) = &mut channel.nav {
+            let _ = nav.bit_at(start.absolute() - 30.0);
+        }
         plan_channel(&mut channel, start, path, n_ms);
         channels.push(channel);
     }
