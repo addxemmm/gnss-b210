@@ -57,6 +57,7 @@ import { fromWgs84, toWgs84, type LatLon } from '../lib/coords'
 import { useAppStore } from '../store/appStore'
 import {
   geocode,
+  getAppSettings,
   getGnssCapabilities,
   getMotionPresets,
   getQuickStatus,
@@ -164,19 +165,52 @@ function fmtUtc(iso: string | null | undefined): string {
   return d.toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
 }
 
-function toLocalInput(iso: string): string {
+function toLocalInput(iso: string, offsetMin = 480): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
+  const shifted = new Date(d.getTime() + offsetMin * 60_000)
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-    d.getHours(),
-  )}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(
+    shifted.getUTCDate(),
+  )}T${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}:${pad(
+    shifted.getUTCSeconds(),
+  )}`
 }
 
-function isoFromLocal(value: string): string {
+function isoFromLocal(value: string, offsetMin = 480): string {
   if (!value) return ''
-  const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? '' : d.toISOString()
+  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/)
+  if (!m) return ''
+  const ms = Date.UTC(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    Number(m[4]),
+    Number(m[5]),
+    Number(m[6] ?? 0),
+  )
+  return new Date(ms - offsetMin * 60_000).toISOString()
+}
+
+function fmtOffset(iso: string | null | undefined, offsetMin: number): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const shifted = new Date(d.getTime() + offsetMin * 60_000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(
+    shifted.getUTCDate(),
+  )} ${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}:${pad(
+    shifted.getUTCSeconds(),
+  )}`
+}
+
+function fmtOffsetLabel(offsetMin: number): string {
+  const sign = offsetMin >= 0 ? '+' : '-'
+  const abs = Math.abs(offsetMin)
+  const h = Math.floor(abs / 60)
+  const m = abs % 60
+  return m ? `UTC${sign}${h}:${String(m).padStart(2, '0')}` : `UTC${sign}${h}`
 }
 
 function fmtTow(tow: number): string {
@@ -275,6 +309,7 @@ export default function Console() {
   const [startMode, setStartMode] = useState<'now' | 'ephemeris' | 'custom'>('now')
   const [customStart, setCustomStart] = useState('')
   const [timeScales, setTimeScales] = useState<TimeScales | null>(null)
+  const [tzOffset, setTzOffset] = useState(480)
   const [profileApplied, setProfileApplied] = useState<string | null>(null)
   const [txAfterGenerate, setTxAfterGenerate] = useState(true)
   const [starting, setStarting] = useState(false)
@@ -290,6 +325,7 @@ export default function Console() {
 
   const staticPoint = useAppStore((s) => s.staticPoint)
   const setStaticPoint = useAppStore((s) => s.setStaticPoint)
+  const setPage = useAppStore((s) => s.setPage)
   const point = staticPoint ?? DEFAULT_POINT
 
   const session: QuickSession | null = status?.session ?? null
@@ -416,7 +452,7 @@ export default function Console() {
   }, [defaultEph?.first_epoch, defaultEph?.last_epoch])
   const startIso =
     startMode === 'custom'
-      ? isoFromLocal(customStart)
+      ? isoFromLocal(customStart, tzOffset)
       : startMode === 'ephemeris'
         ? ephMid
         : new Date(now10).toISOString()
@@ -479,10 +515,10 @@ export default function Console() {
       startInitialized.current = true
       setStartMode(mode)
       if (mode === 'custom' && defaults?.defaults.start) {
-        setCustomStart(toLocalInput(defaults.defaults.start))
+        setCustomStart(toLocalInput(defaults.defaults.start, tzOffset))
       }
     }
-  }, [defaults?.defaults.start_mode, defaults?.defaults.start])
+  }, [defaults?.defaults.start_mode, defaults?.defaults.start, tzOffset])
 
   const refresh = async () => {
     try {
@@ -502,6 +538,9 @@ export default function Console() {
     getMotionPresets().then(setPresets).catch(() => setPresets([]))
     getGnssCapabilities().then(setCaps).catch(() => setCaps(null))
     getRoutes().then(setRoutes).catch(() => setRoutes([]))
+    getAppSettings()
+      .then((s) => setTzOffset(s.ui.timezone_offset_min))
+      .catch(() => setTzOffset(480))
   }, [])
 
   useEffect(() => {
@@ -1242,9 +1281,14 @@ export default function Console() {
             >
               应用 {signal} 推荐参数
             </Button>
-            <Button size="small" icon={<SettingOutlined />} onClick={openDefaults}>
-              默认参数
-            </Button>
+            <Space size={4}>
+              <Button size="small" onClick={openDefaults}>
+                快速默认
+              </Button>
+              <Button size="small" icon={<SettingOutlined />} onClick={() => setPage('settings')}>
+                设置
+              </Button>
+            </Space>
           </Space>
           {profileApplied && (
             <Text type="success" style={{ fontSize: 11.5, display: 'block', marginTop: 2 }}>
@@ -1277,7 +1321,7 @@ export default function Console() {
               const next = v as 'now' | 'ephemeris' | 'custom'
               setStartMode(next)
               if (next === 'custom' && !customStart) {
-                setCustomStart(toLocalInput(new Date().toISOString()))
+                setCustomStart(toLocalInput(new Date().toISOString(), tzOffset))
               }
             }}
             options={[
@@ -1297,6 +1341,10 @@ export default function Console() {
             />
           )}
           <div className="time-grid">
+            <div>
+              <span>本地 {fmtOffsetLabel(tzOffset)}</span>
+              <b>{fmtOffset(timeScales?.utc ?? startIso, tzOffset)}</b>
+            </div>
             <div>
               <span>UTC</span>
               <b>{fmtUtc(timeScales?.utc ?? startIso)}</b>
@@ -1330,8 +1378,9 @@ export default function Console() {
               type={startWithinEph ? 'secondary' : 'danger'}
               style={{ fontSize: 11.5, display: 'block', marginTop: 3 }}
             >
-              星历有效期：{fmtUtc(defaultEph.first_epoch)} ～ {fmtUtc(defaultEph.last_epoch)}
-              {!startWithinEph && '；当前时间超出范围，请改时间或获取最新星历'}
+              星历有效期（{fmtOffsetLabel(tzOffset)}）：{fmtOffset(defaultEph.first_epoch, tzOffset)} ～{' '}
+              {fmtOffset(defaultEph.last_epoch, tzOffset)}
+              {!startWithinEph && '；当前时间超出范围，将用最新星历外推（仅用于仿真）'}
             </Text>
           )}
           {startMode === 'custom' && !startIso && (
@@ -1728,7 +1777,9 @@ export default function Console() {
                       <Progress percent={100} showInfo={false} status="active" strokeColor="#52c41a" />
                       <Text type="secondary" style={{ fontSize: 12 }}>
                         持续发射 {txElapsed.toFixed(1)} s · 已生成 {session?.chunks_generated ?? 0} 段
-                        {session?.sim_start ? ` · 仿真 ${fmtUtc(session.sim_start)}` : ''}
+                        {session?.sim_start
+                          ? ` · 仿真 ${fmtOffset(session.sim_start, tzOffset)} ${fmtOffsetLabel(tzOffset)}`
+                          : ''}
                         {session?.cn0 != null ? ` · C/N0 ${session.cn0}` : ''}
                         {session?.gain != null ? ` · gain ${session.gain} dB` : ''}
                         {session?.atten_db != null ? ` · 衰减 ${session.atten_db} dB` : ''}
@@ -1768,8 +1819,7 @@ export default function Console() {
                 onClick={() => startSim()}
                 disabled={
                   (mode === 'route' && !hasRoute) ||
-                  (startMode === 'custom' && !startIso) ||
-                  !startWithinEph
+                  (startMode === 'custom' && !startIso)
                 }
               >
                 {effLoop ? '开始持续模拟' : '开始模拟'}

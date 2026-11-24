@@ -11,7 +11,7 @@
 
 use std::f64::consts::PI;
 
-use crate::rinex::Ephemeris;
+use crate::rinex::{Ephemeris, MU, OMEGA_E};
 use crate::time::GpsTime;
 
 /// B1I carrier frequency (Hz).
@@ -140,6 +140,25 @@ impl BeidouEph {
     /// BDT week number as transmitted (13 bits).
     pub fn bdt_week(&self) -> u16 {
         (self.week - BDT_WEEK_OFFSET).rem_euclid(1 << 13) as u16
+    }
+
+    /// Move the broadcast reference epochs to `target` for arbitrary-time
+    /// synthetic scenarios.  Mean anomaly, node and inclination are advanced
+    /// with the broadcast rates; the D1 message is rebuilt from the result.
+    pub fn retimed_to(&self, target: GpsTime) -> Self {
+        let dt = crate::rinex::wrap_half_week(target.absolute() - self.toe.absolute());
+        let a = self.sqrt_a * self.sqrt_a;
+        let n = (MU / (a * a * a)).sqrt() + self.delta_n;
+        let mut eph = self.clone();
+        eph.toe = target;
+        eph.toc = target;
+        eph.week = target.week;
+        eph.m0 = (self.m0 + n * dt + PI).rem_euclid(2.0 * PI) - PI;
+        eph.omega0 =
+            (self.omega0 + (self.omega_dot - OMEGA_E) * dt + PI).rem_euclid(2.0 * PI) - PI;
+        eph.i0 = self.i0 + self.idot * dt;
+        eph.af0 = self.af0 + self.af1 * dt + self.af2 * dt * dt;
+        eph
     }
 
     /// Seconds of the BDT week for a GPS-scale instant.

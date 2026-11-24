@@ -19,7 +19,7 @@ from typing import Any
 
 from ..config import settings
 from ..motion_models import MotionProfile, TrajectoryRequest, TrajectorySegment
-from . import cleanup, defaults, health, jobs, trajectory
+from . import cleanup, defaults, health, jobs, trajectory, ui_settings
 
 _lock = threading.Lock()
 _session: dict[str, Any] | None = None
@@ -57,31 +57,24 @@ def _parse_utc(value: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-def _validate_start(start_time: str, meta: dict) -> None:
-    """Reject a start time outside the uploaded navigation file.
-
-    All constellation selectors only use ephemerides near the requested
-    instant.  A date outside the file span produces an opaque gnss-sim error
-    (or no satellites); fail early with an actionable message instead.
-    """
+def _needs_retime(start_time: str, meta: dict) -> bool:
+    """True when the requested instant is outside the uploaded nav file."""
     first = meta.get("first_epoch")
     last = meta.get("last_epoch")
     if not first or not last:
-        return
+        return False
     try:
         start = _parse_utc(start_time)
         lo = _parse_utc(str(first))
         hi = _parse_utc(str(last))
     except ValueError:
-        return
-    if start < lo or start > hi:
-        raise RuntimeError(
-            "仿真起始时间 "
-            f"{start.isoformat().replace('+00:00', 'Z')} 超出当前星历有效期 "
-            f"{lo.isoformat().replace('+00:00', 'Z')} ～ "
-            f"{hi.isoformat().replace('+00:00', 'Z')}；"
-            "请先「获取最新星历」，或把自定义时间改到该范围内"
-        )
+        return False
+    return start < lo or start > hi
+
+
+def _validate_start(start_time: str, meta: dict) -> None:
+    """Deprecated compatibility shim; arbitrary times are retimed instead."""
+    _needs_retime(start_time, meta)
 
 
 def _live_chunk_seconds(fs: float) -> float:
@@ -295,7 +288,12 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     if not meta:
         raise RuntimeError("还没有星历文件，请先在「高级 → 星历」上传")
     start_time = req.get("start") or defaults.resolve_start(meta)
-    _validate_start(start_time, meta)
+    retime = _needs_retime(start_time, meta)
+    if retime and not ui_settings.load().get("auto_retime", True):
+        raise RuntimeError(
+            "仿真时间超出当前星历有效期，且设置中关闭了自动外推；"
+            "请获取最新星历，或在设置中启用「超出星历时间自动外推」"
+        )
     duration = float(req.get("duration_s") or doc["duration_s"])
     signal = (req.get("signal") or doc["signal"]).strip()
     galileo, beidou, carrier, min_fs = _signal_defaults(signal)
@@ -310,6 +308,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     session["atten_db"] = atten
     session["ephemeris_id"] = meta.get("id")
     session["sim_start"] = start_time
+    session["retime"] = retime
     max_sat = int(req.get("max_sat") if req.get("max_sat") is not None else doc["max_sat"])
     gal_max_sat = int(
         req.get("gal_max_sat")
@@ -331,6 +330,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "name": req.get("name") or f"{req['mode']}-{req['lat']:.4f},{req['lon']:.4f}",
         "rinex": meta["path"],
         "start": start_time,
+        "retime": retime,
         "duration_s": duration,
         "chunk_s": chunk_s,
         "fs": fs,
@@ -613,6 +613,8 @@ def _generate_live_chunk(
         cmd += ["--beidou", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("no_gps"):
         cmd += ["--no-gps"]
+    if params.get("retime"):
+        cmd += ["--retime"]
     if plan.get("trajectory"):
         cmd += ["--trajectory", str(plan["trajectory"])]
     with (stream_dir / "generate.log").open("a", encoding="utf-8") as log:

@@ -110,6 +110,8 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         cmd += ["--beidou", "--bds-max-sat", str(int(p.get("bds_max_sat", 12)))]
     if p.get("no_gps"):
         cmd += ["--no-gps"]
+    if p.get("retime"):
+        cmd += ["--retime"]
     if p.get("atten_db"):
         cmd += ["--tx-backoff-db", str(float(p["atten_db"]))]
     if p.get("trajectory"):

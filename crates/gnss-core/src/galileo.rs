@@ -5,7 +5,7 @@
 //! November 2025): E1 CBOC modulation, rate-1/2 convolutional FEC, 30x8
 //! block interleaving, CRC-24Q and the nominal I/NAV word layouts.
 
-use crate::rinex::Ephemeris;
+use crate::rinex::{Ephemeris, MU, OMEGA_E};
 use crate::time::GpsTime;
 
 /// Galileo E1 primary code length (chips).
@@ -106,6 +106,27 @@ impl GalileoEph {
             codes_l2: 0,
             l2p_flag: 0,
         }
+    }
+
+    /// Move the broadcast reference epochs to `target` for arbitrary-time
+    /// synthetic scenarios.  The same shifted elements feed both the signal
+    /// and the I/NAV message.
+    pub fn retimed_to(&self, target: GpsTime) -> Self {
+        let dt = crate::rinex::wrap_half_week(target.absolute() - self.toe.absolute());
+        let a = self.sqrt_a * self.sqrt_a;
+        let n = (MU / (a * a * a)).sqrt() + self.delta_n;
+        let mut eph = self.clone();
+        eph.toe = target;
+        eph.toc = target;
+        eph.week = target.week;
+        eph.m0 = (self.m0 + n * dt + std::f64::consts::PI).rem_euclid(2.0 * std::f64::consts::PI)
+            - std::f64::consts::PI;
+        eph.omega0 = (self.omega0 + (self.omega_dot - OMEGA_E) * dt + std::f64::consts::PI)
+            .rem_euclid(2.0 * std::f64::consts::PI)
+            - std::f64::consts::PI;
+        eph.i0 = self.i0 + self.idot * dt;
+        eph.af0 = self.af0 + self.af1 * dt + self.af2 * dt * dt;
+        eph
     }
 
     /// SISA index from the broadcast value in metres.

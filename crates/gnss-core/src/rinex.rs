@@ -82,6 +82,31 @@ impl Ephemeris {
         self.sqrt_a * self.sqrt_a
     }
 
+    /// Return a copy whose reference epochs are moved to `target`.
+    ///
+    /// Only the broadcast mean anomaly and node are advanced; this is intended
+    /// for synthetic scenarios outside the uploaded navigation file, not for
+    /// precise orbit determination.  The generated signal and its navigation
+    /// message use the same shifted elements, so a receiver stays self-
+    /// consistent even when the target date is outside the RINEX span.
+    pub fn retimed_to(&self, target: GpsTime) -> Self {
+        let dt = wrap_half_week(target.absolute() - self.toe_abs());
+        let a = self.semi_major_axis();
+        let n = (MU / (a * a * a)).sqrt() + self.delta_n;
+        let mut eph = self.clone();
+        eph.toe = target;
+        eph.toc = target;
+        eph.week = target.week;
+        eph.m0 = wrap_pi(self.m0 + n * dt);
+        eph.omega0 = wrap_pi(self.omega0 + (self.omega_dot - OMEGA_E) * dt);
+        eph.i0 = self.i0 + self.idot * dt;
+        eph.af0 = self.af0 + self.af1 * dt + self.af2 * dt * dt;
+        if self.omega_ref_tow.is_some() {
+            eph.omega_ref_tow = Some((target.tow - 14.0).rem_euclid(604_800.0));
+        }
+        eph
+    }
+
     /// Broadcast L1 clock bias, including relativistic correction and TGD.
     ///
     /// IS-GPS-200 §20.3.3.3.3.1 eq. (1)-(2) and §20.3.3.3.3.2:
@@ -161,6 +186,11 @@ pub fn wrap_half_week(dt: f64) -> f64 {
     d
 }
 
+fn wrap_pi(angle: f64) -> f64 {
+    let two_pi = 2.0 * std::f64::consts::PI;
+    (angle + std::f64::consts::PI).rem_euclid(two_pi) - std::f64::consts::PI
+}
+
 /// Ionospheric coefficients (IS-GPS-200 §20.3.3.5.2.5, subframe 4 page 18).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct IonoParams {
@@ -226,6 +256,31 @@ pub struct RinexNav {
 }
 
 impl RinexNav {
+    /// Return a navigation set whose records are shifted to `target`.
+    ///
+    /// Useful when the operator asks for an arbitrary simulation instant
+    /// outside the uploaded daily file.  This is a synthetic propagation, not
+    /// an IGS precise product.
+    pub fn retimed_to(&self, target: GpsTime) -> Self {
+        let mut nav = self.clone();
+        nav.ephemerides = self
+            .ephemerides
+            .iter()
+            .map(|eph| eph.retimed_to(target))
+            .collect();
+        nav.galileo = self
+            .galileo
+            .iter()
+            .map(|eph| eph.retimed_to(target))
+            .collect();
+        nav.beidou = self
+            .beidou
+            .iter()
+            .map(|eph| eph.retimed_to(target))
+            .collect();
+        nav
+    }
+
     /// Parse a RINEX 2 GPS navigation file.
     pub fn parse_file(path: &Path) -> Result<Self, String> {
         let text = fs::read_to_string(path)

@@ -5,6 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from pydantic import BaseModel, Field
+
 from .api.ephemeris import router as ephemeris_router
 from .api.geocode import router as geocode_router
 from .api.gnss import router as gnss_router
@@ -16,7 +18,7 @@ from .api.storage import router as storage_router
 from .api.time import router as time_router
 from .api.trajectory import router as trajectory_router
 from .config import settings
-from .services import cleanup, health
+from .services import cleanup, health, ui_settings
 
 app = FastAPI(title="GNSS-B210", version="0.1.0")
 app.include_router(routes_router)
@@ -82,6 +84,13 @@ def devices() -> dict:
     }
 
 
+class UiSettingsPatch(BaseModel):
+    timezone_offset_min: int | None = Field(default=None, ge=-720, le=840)
+    time_format: str | None = None
+    auto_retime: bool | None = None
+    auto_signal_profile: bool | None = None
+
+
 @app.get("/api/v1/settings", dependencies=[Depends(require_token)])
 def get_settings() -> dict:
     return {
@@ -92,7 +101,13 @@ def get_settings() -> dict:
         "fpga_expected_md5": settings.fpga_expected_md5,
         "allow_tx": settings.allow_tx,
         "web_dist": str(settings.web_dist),
+        "ui": ui_settings.load(),
     }
+
+
+@app.put("/api/v1/settings/ui", dependencies=[Depends(require_token)])
+def put_ui_settings(req: UiSettingsPatch) -> dict:
+    return ui_settings.save(req.model_dump(exclude_unset=True))
 
 
 # Serve the built SPA when present. In dev, use `npm run dev` (Vite proxy).

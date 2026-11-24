@@ -97,6 +97,10 @@ struct Args {
     #[arg(long, default_value_t = 12)]
     bds_max_sat: usize,
 
+    /// Shift the broadcast ephemerides to --start when the file does not cover it
+    #[arg(long)]
+    retime: bool,
+
     /// Deterministic noise seed
     #[arg(long, default_value_t = 42)]
     seed: u64,
@@ -159,6 +163,14 @@ fn main() -> Result<()> {
     let start = utc_str_to_gps(&args.start, leap_seconds)
         .map_err(|e| anyhow::anyhow!(e))
         .with_context(|| format!("invalid --start {}", args.start))?;
+    let nav = if args.retime {
+        if !args.quiet {
+            eprintln!("note: retiming broadcast ephemerides to --start (synthetic)");
+        }
+        nav.retimed_to(start)
+    } else {
+        nav
+    };
 
     let this_year = {
         let (y, _, _, _, _, _) = gnss_core::time::utc_civil_from_gps(&start, leap_seconds);

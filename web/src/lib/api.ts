@@ -377,6 +377,10 @@ export async function getQuickStatus(): Promise<QuickStatus> {
   return json(await fetch('/api/v1/quick/status', { cache: 'no-store' }))
 }
 
+export async function getQuickDefaults(): Promise<QuickDefaultsResolved> {
+  return json(await fetch('/api/v1/quick/defaults', { cache: 'no-store' }))
+}
+
 export async function startQuickSim(payload: QuickStartPayload): Promise<QuickSession> {
   return json(
     await fetch('/api/v1/quick/start', {
@@ -421,6 +425,40 @@ export type TimeScales = {
 export async function getTimeScales(utc?: string): Promise<TimeScales> {
   const q = utc ? `?utc=${encodeURIComponent(utc)}` : ''
   return json(await fetch(`/api/v1/time/scales${q}`, { cache: 'no-store' }))
+}
+
+// ---- app/UI settings ----
+
+export type UiSettings = {
+  timezone_offset_min: number
+  time_format: string
+  auto_retime: boolean
+  auto_signal_profile: boolean
+}
+
+export type AppSettings = {
+  root: string
+  host: string
+  port: number
+  device_serial: string
+  fpga_expected_md5: string
+  allow_tx: boolean
+  web_dist: string
+  ui: UiSettings
+}
+
+export async function getAppSettings(): Promise<AppSettings> {
+  return json(await fetch('/api/v1/settings'))
+}
+
+export async function saveUiSettings(patch: Partial<UiSettings>): Promise<UiSettings> {
+  return json(
+    await fetch('/api/v1/settings/ui', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    }),
+  )
 }
 
 // ---- geocoding ----
