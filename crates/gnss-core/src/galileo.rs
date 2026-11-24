@@ -30,6 +30,9 @@ pub const GST_WEEK_OFFSET: i32 = 1024;
 /// Galileo I/NAV page-part synchronisation pattern.
 pub const INAV_SYNC: [u8; 10] = [0, 1, 0, 1, 1, 0, 0, 0, 0, 0];
 
+/// I/NAV word type broadcast on each of the 15 nominal 2 s pages (30 s cycle).
+const E1_WORD_ALLOCATION: [u8; 15] = [2, 4, 6, 7, 8, 17, 19, 16, 0, 22, 1, 3, 5, 0, 16];
+
 /// One Galileo broadcast ephemeris (I/NAV or F/NAV record from RINEX 3).
 #[derive(Clone, Debug)]
 pub struct GalileoEph {
@@ -209,7 +212,10 @@ impl InavMessage {
     /// Data symbol for the 4 ms code period starting at absolute GPS time
     /// `t_abs`.  One page-part symbol spans exactly one 4 ms code period.
     pub fn symbol_at(&mut self, t_abs: f64) -> u8 {
-        let page_start = (t_abs / 2.0).floor() * 2.0;
+        // E1 I/NAV nominal pages start on odd GPS seconds.  The reference
+        // applies a +1 s bias before page/part numbering; equivalently the
+        // page containing `t_abs` starts at 2*floor((t+1)/2)-1.
+        let page_start = 2.0 * ((t_abs + 1.0) / 2.0).floor() - 1.0;
         let key = page_start.round() as i64;
         if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {
             self.cache = Some((key, self.page_symbols(page_start)));
@@ -220,24 +226,29 @@ impl InavMessage {
     }
 
     /// Build the 500 symbols of the nominal page starting at `page_start`
-    /// (an even GPS second).
+    /// (an odd GPS second).
     fn page_symbols(&self, page_start: f64) -> [u8; 500] {
-        let page_number = ((page_start / 2.0) as i64).rem_euclid(8);
-        let word_type = match page_number {
-            0 => 1,
-            1 => 2,
-            2 => 3,
-            3 => 4,
-            4 => 5,
-            5 => 6,
-            _ => 0,
-        };
         let tow = page_start.rem_euclid(604_800.0).round() as i64;
+        let page = (tow.rem_euclid(30) / 2) as usize;
+        let subframe = ((tow + 360).rem_euclid(720) / 30) as usize;
+        let mut word_type = E1_WORD_ALLOCATION[page];
+        if word_type > 20 {
+            word_type = 63;
+        }
+        // Words 7/8 and 17/19 toggle in odd subframes (words 9/10, 18/20).
+        if subframe % 2 == 1 {
+            if word_type == 7 || word_type == 8 {
+                word_type += 2;
+            }
+            if word_type == 17 || word_type == 19 {
+                word_type += 1;
+            }
+        }
         let word = self.build_word(word_type, tow);
-        let ssp = match ((page_start / 2.0) as i64).rem_euclid(3) {
-            0 => [0u8, 0, 0, 0, 0, 1, 0, 0], // SSP1
-            1 => [0u8, 0, 1, 0, 1, 0, 1, 1], // SSP2
-            _ => [0u8, 0, 1, 0, 1, 1, 1, 1], // SSP3
+        let ssp = match page % 3 {
+            0 => [0u8, 0, 0, 0, 0, 1, 0, 0], // SSP1 / 0x04
+            1 => [0u8, 0, 1, 0, 1, 0, 1, 1], // SSP2 / 0x2B
+            _ => [0u8, 0, 1, 0, 1, 1, 1, 1], // SSP3 / 0x2F
         };
         let mut out = [0u8; 500];
         let (even, odd) = build_page_parts(&word, &ssp);
@@ -252,10 +263,15 @@ impl InavMessage {
         w.u64(word_type as u64, 6);
         match word_type {
             0 => {
-                // Spare word: only the type is meaningful.
-                for _ in 0..122 {
+                // Spare word: the last 32 bits carry GST week and TOW.
+                for _ in 0..90 {
                     w.bit(0);
                 }
+                w.u64(
+                    ((self.week - GST_WEEK_OFFSET).rem_euclid(1 << 12)) as u64,
+                    12,
+                );
+                w.u64(tow.rem_euclid(604_800) as u64, 20);
             }
             1 => {
                 w.u64(self.eph.iodnav as u64, 10);
