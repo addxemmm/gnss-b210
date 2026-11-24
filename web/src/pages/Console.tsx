@@ -1894,7 +1894,8 @@ export default function Console() {
               <Form.Item name="fs" label="采样率 Msps">
                 <Select
                   options={[
-                    { value: 2_500_000, label: '2.5 Msps（推荐，匹配 gps-sdr-sim）' },
+                    { value: 2_500_000, label: '2.5 Msps（GPS/Galileo）' },
+                    { value: 4_092_000, label: '4.092 Msps（BeiDou B1I）' },
                     { value: 5_000_000, label: '5 Msps' },
                     { value: 10_000_000, label: '10 Msps' },
                   ]}
@@ -1914,8 +1915,20 @@ export default function Console() {
               </Form.Item>
             </Col>
             <Col span={12}>
+              <Form.Item name="bds_max_sat" label="BeiDou 最多卫星数">
+                <InputNumber min={4} max={32} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={12}>
+            <Col span={12}>
               <Form.Item name="atten_db" label="数字衰减 dB（手机贴太近才用）">
                 <InputNumber min={0} max={90} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="route_hold_s" label="路线起始保持 s">
+                <InputNumber min={0} max={300} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
           </Row>
