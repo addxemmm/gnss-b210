@@ -365,7 +365,6 @@ export type QuickStartPayload = {
   gal_max_sat?: number
   bds_max_sat?: number
   route_hold_s?: number
-  start?: string
   gain?: number
   atten_db?: number
   tx?: boolean
