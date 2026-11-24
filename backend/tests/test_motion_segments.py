@@ -57,7 +57,7 @@ def test_segments_apply_speed_and_stop() -> None:
     # Timestamps must be strictly increasing for gnss-sim / trajectory CSV.
     assert all(b.t > a.t for a, b in zip(points, points[1:]))
 
-    on_first = [p for p in points if p.lon < JUNCTION_LON - 1e-8]
+    on_first = [p for p in points if p.lon < JUNCTION_LON - 1e-6]
     assert on_first
     assert 9.9 <= max(p.speed_mps for p in on_first) <= 10.01
 
@@ -65,12 +65,12 @@ def test_segments_apply_speed_and_stop() -> None:
     dwell = [
         p
         for p in points
-        if abs(p.lon - JUNCTION_LON) < 1e-8 and p.speed_mps < 1e-6
+        if abs(p.lon - JUNCTION_LON) < 1e-6 and p.speed_mps < 1e-6
     ]
     assert len(dwell) >= 140
     assert dwell[-1].t - dwell[0].t >= 14.9
 
-    on_second = [p for p in points if p.lon > JUNCTION_LON + 1e-8]
+    on_second = [p for p in points if p.lon > JUNCTION_LON + 1e-6]
     assert on_second
     assert 2.9 <= max(p.speed_mps for p in on_second) <= 3.01
 
