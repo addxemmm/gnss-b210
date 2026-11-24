@@ -1413,6 +1413,7 @@ export default function Console() {
                 </Text>
               )}
 
+              {queue.length > 0 && (
                 <Button
                   size="small"
                   danger
