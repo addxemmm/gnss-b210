@@ -77,6 +77,7 @@ impl GalileoEph {
             prn: self.svid,
             toc: self.toc,
             toe: self.toe,
+            omega_ref_tow: None,
             week: self.week,
             af0: self.af0,
             af1: self.af1,

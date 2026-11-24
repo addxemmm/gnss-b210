@@ -49,7 +49,8 @@ impl Ephemeris {
         let u = phi + du;
         let r = a * one_minus_e_cos + dr;
         let inc = self.i0 + self.idot * tk + di;
-        let omega_node = self.omega0 + (self.omega_dot - OMEGA_E) * tk - OMEGA_E * self.toe.tow;
+        let omega_ref = self.omega_ref_tow.unwrap_or(self.toe.tow);
+        let omega_node = self.omega0 + (self.omega_dot - OMEGA_E) * tk - OMEGA_E * omega_ref;
 
         let du_dot = 2.0 * (self.cus * cos_2phi - self.cuc * sin_2phi) * vdot;
         let dr_dot = 2.0 * (self.crs * cos_2phi - self.crc * sin_2phi) * vdot;

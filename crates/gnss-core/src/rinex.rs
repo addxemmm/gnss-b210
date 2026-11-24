@@ -21,6 +21,10 @@ pub struct Ephemeris {
     pub toc: GpsTime,
     /// Ephemeris reference epoch (GPS time).
     pub toe: GpsTime,
+    /// Time-of-week used in the Ω node reference term.  BeiDou defines the
+    /// node at its BDT toe, which is 14 s behind GPS time; GPS/Galileo use
+    /// their own toe.
+    pub omega_ref_tow: Option<f64>,
     /// GPS week associated with `toe` / `toc` as transmitted.
     pub week: i32,
 
@@ -575,6 +579,7 @@ fn parse_record(lines: &[&str]) -> Result<Option<Ephemeris>, String> {
         toc,
         toe,
         week,
+        omega_ref_tow: None,
         af0: v(0),
         af1: v(1),
         af2: v(2),
@@ -668,6 +673,7 @@ fn parse_record_v3(lines: &[&str]) -> Result<Option<Ephemeris>, String> {
         toc,
         toe,
         week,
+        omega_ref_tow: None,
         af0: v(0),
         af1: v(1),
         af2: v(2),

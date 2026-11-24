@@ -106,6 +106,7 @@ impl BeidouEph {
             prn: self.svid,
             toc: self.toc,
             toe: self.toe,
+            omega_ref_tow: Some(Self::bdt_sow(self.toe)),
             week: self.week,
             af0: self.af0,
             af1: self.af1,
@@ -553,6 +554,9 @@ mod tests {
         // 100000 GPS seconds -> 99986 BDT seconds; the field stores /8.
         let toc = BeidouEph::bdt_sow(eph.toc) / 8.0;
         assert!((toc - (100_000.0 - 14.0) / 8.0).abs() < 1e-9);
+        // The orbit node uses the BDT toe, not the GPS-scale toe.
+        let gps = eph.as_ephemeris();
+        assert_eq!(gps.omega_ref_tow, Some(BeidouEph::bdt_sow(eph.toe)));
     }
 
     fn word_at(bits: &[u8; D1_SUBFRAME_BITS], index: usize) -> u32 {
