@@ -17,7 +17,7 @@
 | 验证 | Python + GNSS-SDR/RTKLIB/u-blox | 相关/PSD/PVT/时间 |
 | 存储 | 文件系统（JSON/NDJSON/CSV/SigMF） | 不使用重型数据库 |
 | 部署 | 原生 systemd（默认）+ Docker（可选） | Linux 优先，Windows 后续 |
-| 同步 | Git bare repo + SSH key | Windows ↔ Linux |
+| 同步 | GitHub 私有库（`origin`）+ 服务器 bare repo（`deploy`） | Windows ↔ Linux |
 
 ## 目录
 
