@@ -310,9 +310,15 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         meta_traj = trajectory.save_trajectory(
             treq, hold_s=float(doc.get("route_hold_s", 120.0))
         )
-        if not params["loop"] and duration > meta_traj["duration_s"] + 1e-9:
-            trajectory.extend_hold(Path(meta_traj["path"]), duration)
-            meta_traj["duration_s"] = duration
+        if not params["loop"]:
+            # Non-streaming jobs must cover the whole route; extend the
+            # duration rather than silently truncating the motion.
+            if meta_traj["duration_s"] > duration + 1e-9:
+                duration = float(meta_traj["duration_s"])
+                params["duration_s"] = duration
+            if duration > meta_traj["duration_s"] + 1e-9:
+                trajectory.extend_hold(Path(meta_traj["path"]), duration)
+                meta_traj["duration_s"] = duration
         params["trajectory"] = meta_traj["path"]
         params["trajectory_id"] = meta_traj["id"]
         params["preset"] = preset

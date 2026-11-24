@@ -143,6 +143,13 @@ export type RouteItem = {
   distance_m: number
   duration_s: number
   waypoints?: { lat: number; lon: number }[]
+  segments?: Array<{
+    geometry: { type: 'LineString'; coordinates: [number, number][] }
+    distance_m?: number
+    duration_s?: number
+    speed_mps?: number
+    stop_s?: number
+  }>
 }
 
 export async function getRoutes(): Promise<RouteItem[]> {

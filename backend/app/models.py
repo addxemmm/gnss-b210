@@ -45,3 +45,4 @@ class RouteSaveRequest(BaseModel):
     duration_s: float = 0.0
     steps: list[RouteStep] = []
     waypoints: list[Waypoint] = []
+    segments: list[dict] = Field(default_factory=list)

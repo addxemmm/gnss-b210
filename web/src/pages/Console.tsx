@@ -582,6 +582,13 @@ export default function Console() {
           duration_s: routeDuration ?? 0,
           steps: [],
           waypoints: segments.flatMap((s) => [s.start, s.end]),
+          segments: segments.map((s) => ({
+            geometry: s.geometry,
+            distance_m: s.distance_m,
+            duration_s: s.duration_s,
+            speed_mps: s.speed_mps,
+            stop_s: s.stop_s,
+          })),
         }),
       })
       if (!r.ok) throw new Error(await r.text())
@@ -597,6 +604,30 @@ export default function Console() {
   const loadRoute = (route: RouteItem) => {
     const coords = route.geometry.coordinates
     if (coords.length < 2) return
+    if (route.segments && route.segments.length > 0) {
+      const restored: QueueSegment[] = route.segments.map((seg, i) => {
+        const segCoords = seg.geometry.coordinates
+        return {
+          id: `seg_${Date.now()}_${i}`,
+          geometry: seg.geometry,
+          distance_m: seg.distance_m ?? 0,
+          duration_s: seg.duration_s ?? 0,
+          start: { lat: segCoords[0][1], lon: segCoords[0][0] },
+          end: {
+            lat: segCoords[segCoords.length - 1][1],
+            lon: segCoords[segCoords.length - 1][0],
+          },
+          speed_mps: seg.speed_mps,
+          stop_s: seg.stop_s,
+        }
+      })
+      setQueue(restored)
+      setWaypoints([restored[restored.length - 1].end])
+      setPlan(null)
+      setLoadRouteOpen(false)
+      message.success(`已加载路线「${route.name ?? route.id}」（${restored.length} 段）`)
+      return
+    }
     const seg: QueueSegment = {
       id: `seg_${Date.now()}`,
       geometry: route.geometry,
@@ -1376,7 +1407,12 @@ export default function Console() {
                 </div>
               )}
 
-              {queue.length > 0 && (
+              {segments.length > 0 && (
+                <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 4 }}>
+                  每段可单独设置速度（m/s）和停留（s）；留空使用运动预设，停留 &gt; 0 会在该段终点停车。
+                </Text>
+              )}
+
                 <Button
                   size="small"
                   danger
