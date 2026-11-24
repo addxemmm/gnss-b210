@@ -36,7 +36,7 @@ LIVE_TX_CAP_S = 8 * 3600.0
 SIGNAL_RF: dict[str, tuple[float, float]] = {
     "GPS L1 C/A": (1_575_420_000.0, 2_500_000.0),
     "Galileo E1": (1_575_420_000.0, 2_500_000.0),
-    "BeiDou B1I": (1_561_098_000.0, 4_000_000.0),
+    "BeiDou B1I": (1_561_098_000.0, 4_092_000.0),
 }
 
 
@@ -48,6 +48,20 @@ def _signal_defaults(signal: str) -> tuple[bool, bool, float, float]:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _mcr_for_rate(fs: float) -> int:
+    """Choose a B210 master clock rate that reproduces ``fs`` exactly.
+
+    The B210 decimates by an integer factor.  40 MHz works for 2.5/5 Msps
+    (factors 16/8) but yields 4.0 Msps for a requested 4.092 Msps, which
+    fails gnss-tx's rate check and breaks B1I.  40.92 MHz / 10 = 4.092.
+    """
+    base = 40_000_000
+    ratio = base / fs
+    if abs(ratio - round(ratio)) > 1e-6:
+        base = int(round(fs * 10.0))
+    return min(61_440_000, max(40_000_000, base))
 
 
 def _tx_bin() -> Path:
@@ -582,7 +596,7 @@ def _spawn_live_tx(
     if not tx_bin.exists():
         raise RuntimeError(f"gnss-tx 未编译：{tx_bin}")
     fs = float(params["fs"])
-    mcr = min(61_440_000, max(40_000_000, int(fs * 8)))
+    mcr = _mcr_for_rate(fs)
     cmd = [
         str(tx_bin),
         "--follow-dir",
@@ -762,7 +776,7 @@ def _launch_tx(
         _set_state(session, state="failed", message=f"gnss-tx 未编译：{tx_bin}")
         return
     fs = float(params["fs"])
-    mcr = min(61_440_000, max(40_000_000, int(fs * 8)))
+    mcr = _mcr_for_rate(fs)
     cmd = [
         str(tx_bin),
         "--file",
