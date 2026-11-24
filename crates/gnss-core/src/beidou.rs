@@ -411,7 +411,11 @@ impl D1Message {
         set_abs(&mut out, 44, 7, u64::from(page));
 
         if subframe == 3 {
-            if let Some(alm) = self.almanac.iter().find(|a| usize::from(a.svid) == page as usize) {
+            if let Some(alm) = self
+                .almanac
+                .iter()
+                .find(|a| usize::from(a.svid) == page as usize)
+            {
                 write_almanac(&mut out, alm);
             }
         } else {

@@ -6,7 +6,9 @@
 //! broadcast ephemeris.
 
 use anyhow::{bail, Result};
-use gnss_core::beidou::{is_geo_sv, BeidouEph, D1Almanac, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE};
+use gnss_core::beidou::{
+    is_geo_sv, BeidouEph, D1Almanac, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE,
+};
 use gnss_core::beidou_codes::b1i_code;
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
 use gnss_core::galileo::{GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE};
