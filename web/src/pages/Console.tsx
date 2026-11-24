@@ -232,6 +232,10 @@ export default function Console() {
   const geoSeq = useRef(0)
   const [planning, setPlanning] = useState(false)
   const [preset, setPreset] = useState('car_city')
+  const [motionSpeed, setMotionSpeed] = useState<number | null>(null)
+  const [motionAccel, setMotionAccel] = useState<number | null>(null)
+  const [motionDecel, setMotionDecel] = useState<number | null>(null)
+  const [stopAtEnd, setStopAtEnd] = useState<number | null>(null)
   const [signal, setSignal] = useState(IMPLEMENTED_SIGNAL)
   const [duration, setDuration] = useState<number | null>(null)
   const [loop, setLoop] = useState<boolean | null>(null)
@@ -399,6 +403,15 @@ export default function Console() {
     status?.defaults?.defaults?.atten_db,
   ])
 
+  const motionProfile = useMemo(() => {
+    const p: Record<string, unknown> = { preset }
+    if (motionSpeed != null) p.target_speed_mps = motionSpeed
+    if (motionAccel != null) p.accel_mps2 = motionAccel
+    if (motionDecel != null) p.decel_mps2 = motionDecel
+    if (stopAtEnd != null) p.stop_at_end_s = stopAtEnd
+    return p
+  }, [preset, motionSpeed, motionAccel, motionDecel, stopAtEnd])
+
   // Expected motion duration for the queued route + preset.
   useEffect(() => {
     if (!hasRoute) {
@@ -408,7 +421,7 @@ export default function Console() {
     let cancelled = false
     previewMotion({
       geometry: combinedGeometry,
-      profile: { preset },
+      profile: motionProfile,
       altitude_m: point.alt,
       rate_hz: 10,
     })
@@ -421,7 +434,7 @@ export default function Console() {
     return () => {
       cancelled = true
     }
-  }, [combinedCoords, combinedGeometry, hasRoute, preset, point.alt])
+  }, [combinedCoords, combinedGeometry, hasRoute, motionProfile, point.alt])
 
   const signalOptions = useMemo(() => {
     const signals = caps?.signals ?? []
@@ -649,6 +662,10 @@ export default function Console() {
       lon: target.lon,
       alt: target.alt ?? point.alt ?? 10,
       preset,
+      motion_speed_mps: motionSpeed ?? undefined,
+      motion_accel_mps2: motionAccel ?? undefined,
+      motion_decel_mps2: motionDecel ?? undefined,
+      stop_at_end_s: stopAtEnd ?? undefined,
       duration_s: effDuration,
       cn0: effCn0,
       gain: effGain,
@@ -1126,6 +1143,97 @@ export default function Console() {
                 当前预设目标速度{' '}
                 {presets.find((p) => p.id === preset)?.target_speed_mps ?? '—'} m/s，加减速由后端自动规划。
               </Text>
+
+              <Collapse
+                ghost
+                size="small"
+                style={{ marginTop: 4 }}
+                items={[
+                  {
+                    key: 'motion',
+                    label: (
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        高级运动参数（速度 / 加减速 / 终点停留）
+                      </Text>
+                    ),
+                    children: (
+                      <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                        <Row gutter={8}>
+                          <Col span={12}>
+                            <Text type="secondary" style={{ fontSize: 11 }}>
+                              目标速度 m/s{ motionSpeed != null ? `（${(motionSpeed * 3.6).toFixed(0)} km/h）` : ''}
+                            </Text>
+                            <InputNumber
+                              min={0.2}
+                              max={100}
+                              step={0.5}
+                              style={{ width: '100%' }}
+                              value={motionSpeed}
+                              placeholder={`预设 ${presets.find((p) => p.id === preset)?.target_speed_mps ?? ''}`}
+                              onChange={(v) => setMotionSpeed(v ?? null)}
+                            />
+                          </Col>
+                          <Col span={12}>
+                            <Text type="secondary" style={{ fontSize: 11 }}>
+                              终点停留 s
+                            </Text>
+                            <InputNumber
+                              min={0}
+                              max={3600}
+                              step={5}
+                              style={{ width: '100%' }}
+                              value={stopAtEnd}
+                              placeholder="0"
+                              onChange={(v) => setStopAtEnd(v ?? null)}
+                            />
+                          </Col>
+                        </Row>
+                        <Row gutter={8}>
+                          <Col span={12}>
+                            <Text type="secondary" style={{ fontSize: 11 }}>
+                              加速度 m/s²
+                            </Text>
+                            <InputNumber
+                              min={0.1}
+                              max={10}
+                              step={0.1}
+                              style={{ width: '100%' }}
+                              value={motionAccel}
+                              placeholder={`预设 ${presets.find((p) => p.id === preset)?.accel_mps2 ?? ''}`}
+                              onChange={(v) => setMotionAccel(v ?? null)}
+                            />
+                          </Col>
+                          <Col span={12}>
+                            <Text type="secondary" style={{ fontSize: 11 }}>
+                              减速度 m/s²
+                            </Text>
+                            <InputNumber
+                              min={0.1}
+                              max={10}
+                              step={0.1}
+                              style={{ width: '100%' }}
+                              value={motionDecel}
+                              placeholder={`预设 ${presets.find((p) => p.id === preset)?.decel_mps2 ?? ''}`}
+                              onChange={(v) => setMotionDecel(v ?? null)}
+                            />
+                          </Col>
+                        </Row>
+                        <Button
+                          size="small"
+                          onClick={() => {
+                            setMotionSpeed(null)
+                            setMotionAccel(null)
+                            setMotionDecel(null)
+                            setStopAtEnd(null)
+                          }}
+                        >
+                          按预设重置
+                        </Button>
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
 
               <Divider style={{ margin: '10px 0 8px' }} />
               <Space style={{ width: '100%', justifyContent: 'space-between' }}>

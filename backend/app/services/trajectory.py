@@ -58,3 +58,28 @@ def save_trajectory(req: TrajectoryRequest, hold_s: float = 0.0) -> dict:
     }
     atomic_write_json(traj_dir() / f"{tid}.json", meta)
     return meta
+
+
+def extend_hold(path: Path, duration_s: float, step_s: float = 0.1) -> float:
+    """Append a stationary hold at the last fix until ``duration_s``."""
+    rows: list[tuple[float, float, float, float]] = []
+    with path.open("r", encoding="utf-8") as f:
+        next(f, None)
+        for line in f:
+            parts = line.strip().split(",")
+            if len(parts) >= 4:
+                rows.append(
+                    (float(parts[0]), float(parts[1]), float(parts[2]), float(parts[3]))
+                )
+    if not rows:
+        return 0.0
+    last = rows[-1]
+    target = max(float(duration_s), last[0])
+    t = last[0] + step_s
+    with path.open("a", encoding="utf-8") as f:
+        while t < target - 1e-9:
+            f.write(f"{t:.6f},{last[1]:.9f},{last[2]:.9f},{last[3]:.3f}\n")
+            t += step_s
+        if target > last[0] + 1e-9:
+            f.write(f"{target:.6f},{last[1]:.9f},{last[2]:.9f},{last[3]:.3f}\n")
+    return target

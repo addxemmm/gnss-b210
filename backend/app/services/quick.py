@@ -279,7 +279,13 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         if not geometry or len(geometry.get("coordinates", [])) < 2:
             raise RuntimeError("路径模式至少要两个点")
         preset = req.get("preset") or "car_city"
-        profile = MotionProfile(preset=preset)  # type: ignore[arg-type]
+        profile = MotionProfile(
+            preset=preset,  # type: ignore[arg-type]
+            target_speed_mps=req.get("motion_speed_mps"),
+            accel_mps2=req.get("motion_accel_mps2"),
+            decel_mps2=req.get("motion_decel_mps2"),
+            stop_at_end_s=float(req.get("stop_at_end_s") or 0.0),
+        )
         treq = TrajectoryRequest(
             geometry=geometry,
             profile=profile,
@@ -287,8 +293,11 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
             rate_hz=10.0,
         )
         meta_traj = trajectory.save_trajectory(
-            treq, hold_s=float(doc.get("route_hold_s", 20.0))
+            treq, hold_s=float(doc.get("route_hold_s", 120.0))
         )
+        if not params["loop"] and duration > meta_traj["duration_s"] + 1e-9:
+            trajectory.extend_hold(Path(meta_traj["path"]), duration)
+            meta_traj["duration_s"] = duration
         params["trajectory"] = meta_traj["path"]
         params["trajectory_id"] = meta_traj["id"]
         params["preset"] = preset

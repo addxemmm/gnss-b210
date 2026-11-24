@@ -314,6 +314,10 @@ export type QuickStartPayload = {
   alt: number
   geometry?: { type: 'LineString'; coordinates: [number, number][] } | null
   preset?: string
+  motion_speed_mps?: number
+  motion_accel_mps2?: number
+  motion_decel_mps2?: number
+  stop_at_end_s?: number
   duration_s?: number
   cn0?: number
   gain?: number
