@@ -105,8 +105,9 @@ Base：`/api/v1`；所有响应 `application/json`；错误 `{code,message,detai
 | POST | `/quick/start` | 一键生成并发射；立即返回会话，后台线程执行 |
 | POST | `/quick/stop` | 停止当前生成/发射进程 |
 | GET | `/quick/log?lines=60` | 发射器日志尾部 |
-| GET | `/quick/defaults` | 默认参数 + 星历 + 解析出的起始时间 |
+| GET | `/quick/defaults` | 默认参数 + 星历 + 解析出的起始时间 + `signal_profiles` |
 | PUT | `/quick/defaults` | 保存默认参数（只需配置一次） |
+| GET | `/time/scales?utc=...` | UTC 转 GPS / Galileo GST / BDT 周与周内秒，供任务台仿真时间卡片使用 |
 
 `POST /quick/start`：
 
@@ -123,6 +124,14 @@ Base：`/api/v1`；所有响应 `application/json`；错误 `{code,message,detai
   "motion_decel_mps2": 1.5,
   "stop_at_end_s": 10,
   "duration_s": 300,
+  "fs": 4092000,
+  "cn0": 50,
+  "gain": 89.75,
+  "atten_db": 0,
+  "max_sat": 12,
+  "bds_max_sat": 10,
+  "route_hold_s": 180,
+  "start": "2026-11-24T05:30:00Z",
   "tx": true,
   "loop": true,
   "geometry": {"type": "LineString", "coordinates": [[36.8172,-1.2864],[36.8272,-1.2864]]},
@@ -136,8 +145,10 @@ Base：`/api/v1`；所有响应 `application/json`；错误 `{code,message,detai
 - `mode=static` 时忽略 `geometry`；`mode=route` 时必需 `geometry` 和 `preset`。
 - `segments` 可选；提供后按段生成轨迹，每段可覆盖 `speed_mps/accel_mps2/decel_mps2/stop_s`，留空用任务级/预设值。`stop_s>0` 在该段终点停车等待。非持续任务会把 `duration_s` 自动延长到覆盖整条路线。
 - `motion_speed_mps/motion_accel_mps2/motion_decel_mps2/stop_at_end_s` 为任务级覆盖，留空用预设。
-- `signal` 目前仅支持 `GPS L1 C/A`，其它返回 400。
-- `loop=true`（默认）启用持续流式发射：每 300 s 生成一段到 `/dev/shm`，`gnss-tx --follow-dir` 连续播放并在播完后删除；直到 `/quick/stop`。`duration_s` 在持续模式下不限制总时长。
+- `signal` 支持 `GPS L1 C/A`、`Galileo E1`、`BeiDou B1I`，一次只发一个系统；其它返回 400。
+- `start` 为 UTC ISO 时间；省略时用默认参数里的 `start_mode`（当前时间/星历中点/自定义）。该时间会写入所选系统的导航电文。
+- `fs/cn0/gain/max_sat/gal_max_sat/bds_max_sat/route_hold_s` 可覆盖默认值；前端选择系统时会自动套用 `signal_profiles`。
+- `loop=true`（默认）启用持续流式发射：分块写入 `/dev/shm`（GPS 2.5 Msps 为 300 s，B1I 4.092 Msps 自适应为 180 s），`gnss-tx --follow-dir` 连续播放并在播完后删除；直到 `/quick/stop`。`duration_s` 在持续模式下不限制总时长。
 - `loop=false` 时按 `duration_s` 单次生成 + 发射。
 - `duration_s/cn0/gain` 省略则用默认参数；`start` 省略则用星历有效期中点。
 - `tx=true` 且 `GNSS_ALLOW_TX=0` 返回 `403`；已有任务运行时返回 `409`。
