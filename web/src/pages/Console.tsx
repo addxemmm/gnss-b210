@@ -420,6 +420,16 @@ export default function Console() {
       : startMode === 'ephemeris'
         ? ephMid
         : new Date(now10).toISOString()
+  const ephFirstMs = defaultEph?.first_epoch ? new Date(defaultEph.first_epoch).getTime() : NaN
+  const ephLastMs = defaultEph?.last_epoch ? new Date(defaultEph.last_epoch).getTime() : NaN
+  const startMs = startIso ? new Date(startIso).getTime() : NaN
+  const startWithinEph =
+    !defaultEph ||
+    (Number.isFinite(ephFirstMs) &&
+      Number.isFinite(ephLastMs) &&
+      Number.isFinite(startMs) &&
+      startMs >= ephFirstMs &&
+      startMs <= ephLastMs)
 
   const applyProfile = (sig: string, notify: boolean) => {
     const p: SignalProfile | undefined = profiles[sig]
@@ -1315,6 +1325,15 @@ export default function Console() {
             选择的时间会写入所选系统的导航电文；终端定位后会显示该仿真时间。GPS/Galileo 与 UTC
             相差 {timeScales?.leap_seconds ?? 18} s，BDT 比 GPS 慢 14 s。
           </Text>
+          {defaultEph?.first_epoch && defaultEph?.last_epoch && (
+            <Text
+              type={startWithinEph ? 'secondary' : 'danger'}
+              style={{ fontSize: 11.5, display: 'block', marginTop: 3 }}
+            >
+              星历有效期：{fmtUtc(defaultEph.first_epoch)} ～ {fmtUtc(defaultEph.last_epoch)}
+              {!startWithinEph && '；当前时间超出范围，请改时间或获取最新星历'}
+            </Text>
+          )}
           {startMode === 'custom' && !startIso && (
             <Text type="danger" style={{ fontSize: 12 }}>
               请选择有效的自定义时间
@@ -1748,7 +1767,9 @@ export default function Console() {
                 loading={starting}
                 onClick={() => startSim()}
                 disabled={
-                  (mode === 'route' && !hasRoute) || (startMode === 'custom' && !startIso)
+                  (mode === 'route' && !hasRoute) ||
+                  (startMode === 'custom' && !startIso) ||
+                  !startWithinEph
                 }
               >
                 {effLoop ? '开始持续模拟' : '开始模拟'}

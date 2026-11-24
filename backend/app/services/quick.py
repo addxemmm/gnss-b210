@@ -50,6 +50,40 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _parse_utc(value: str) -> datetime:
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _validate_start(start_time: str, meta: dict) -> None:
+    """Reject a start time outside the uploaded navigation file.
+
+    All constellation selectors only use ephemerides near the requested
+    instant.  A date outside the file span produces an opaque gnss-sim error
+    (or no satellites); fail early with an actionable message instead.
+    """
+    first = meta.get("first_epoch")
+    last = meta.get("last_epoch")
+    if not first or not last:
+        return
+    try:
+        start = _parse_utc(start_time)
+        lo = _parse_utc(str(first))
+        hi = _parse_utc(str(last))
+    except ValueError:
+        return
+    if start < lo or start > hi:
+        raise RuntimeError(
+            "仿真起始时间 "
+            f"{start.isoformat().replace('+00:00', 'Z')} 超出当前星历有效期 "
+            f"{lo.isoformat().replace('+00:00', 'Z')} ～ "
+            f"{hi.isoformat().replace('+00:00', 'Z')}；"
+            "请先「获取最新星历」，或把自定义时间改到该范围内"
+        )
+
+
 def _live_chunk_seconds(fs: float) -> float:
     """Chunk length that keeps a few IQ chunks inside /dev/shm.
 
@@ -261,6 +295,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     if not meta:
         raise RuntimeError("还没有星历文件，请先在「高级 → 星历」上传")
     start_time = req.get("start") or defaults.resolve_start(meta)
+    _validate_start(start_time, meta)
     duration = float(req.get("duration_s") or doc["duration_s"])
     signal = (req.get("signal") or doc["signal"]).strip()
     galileo, beidou, carrier, min_fs = _signal_defaults(signal)
