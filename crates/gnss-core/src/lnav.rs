@@ -43,7 +43,6 @@ impl Almanac {
     }
 }
 
-
 /// Build a 300-bit subframe for the given subframe/page number.
 ///
 /// `subframe` is 1..=5, `page` is 1..=25 (only meaningful for 4/5), and
@@ -74,6 +73,7 @@ pub fn build_subframe(
 
 /// Build one subframe while carrying the previous word's D29/D30 parity state.
 /// The GPS parity chain continues across subframe boundaries.
+#[allow(clippy::too_many_arguments)]
 pub fn build_subframe_prev(
     eph: &Ephemeris,
     utc: &UtcParams,
@@ -86,12 +86,21 @@ pub fn build_subframe_prev(
     prev30_in: u8,
 ) -> ([u8; BITS_PER_SUBFRAME], (u8, u8)) {
     build_subframe_prev_alm(
-        eph, utc, iono, week, subframe, page, sf_start_tow, prev29_in, prev30_in,
+        eph,
+        utc,
+        iono,
+        week,
+        subframe,
+        page,
+        sf_start_tow,
+        prev29_in,
+        prev30_in,
         &Almanac::default(),
     )
 }
 
 /// Build one subframe, including almanac pages in subframes 4/5.
+#[allow(clippy::too_many_arguments)]
 pub fn build_subframe_prev_alm(
     eph: &Ephemeris,
     utc: &UtcParams,
@@ -276,7 +285,11 @@ fn subframe5_data(
 }
 
 /// Pack one 192-bit GPS almanac page (data ID = 1, SV ID = PRN).
-fn almanac_words(prn: u8, eph: Option<&Ephemeris>, sf_start_tow: f64) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+fn almanac_words(
+    prn: u8,
+    eph: Option<&Ephemeris>,
+    sf_start_tow: f64,
+) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
     let mut bits: Vec<u8> = Vec::with_capacity(192);
     let mut put = |value: u32, n: u32| {
         for i in (0..n).rev() {
@@ -319,7 +332,16 @@ fn almanac_words(prn: u8, eph: Option<&Ephemeris>, sf_start_tow: f64) -> (u32, u
             .iter()
             .fold(0u32, |acc, &b| (acc << 1) | b as u32)
     };
-    (word(0), word(1), word(2), word(3), word(4), word(5), word(6), word(7))
+    (
+        word(0),
+        word(1),
+        word(2),
+        word(3),
+        word(4),
+        word(5),
+        word(6),
+        word(7),
+    )
 }
 
 /// Two's-complement field packing with a power-of-two LSB.
@@ -484,9 +506,7 @@ impl NavMessage {
             let prev = self
                 .cache
                 .as_ref()
-                .filter(|c| {
-                    c.week == week && c.frame_start_ms + 30_000 == frame_start_ms
-                })
+                .filter(|c| c.week == week && c.frame_start_ms + 30_000 == frame_start_ms)
                 .map(|c| c.next_prev)
                 .unwrap_or((0, 0));
             let mut prev29 = prev.0;
@@ -695,18 +715,15 @@ mod tests {
         let mut nav = NavMessage::new(eph.clone(), utc(), iono(), 2190);
         // TOW 518250 is a frame-1 / subframe-1 boundary (518250 = 25*30*691).
         let t0 = 2190.0 * 604_800.0 + 518_250.0;
-        let (bits, prev) = build_subframe_prev(
-            &eph, &utc(), &iono(), 2190, 1, 1, 518_250.0, 0, 0,
-        );
+        let (bits, prev) = build_subframe_prev(&eph, &utc(), &iono(), 2190, 1, 1, 518_250.0, 0, 0);
         assert_eq!(nav.bit_at(t0), bits[0]);
         assert_eq!(nav.bit_at(t0 + 0.019), bits[0]);
         assert_eq!(nav.bit_at(t0 + 0.020), bits[1]);
 
         // Subframe 2 starts six seconds later; its parity chain starts from the
         // last two bits of subframe 1.
-        let (bits2, _) = build_subframe_prev(
-            &eph, &utc(), &iono(), 2190, 2, 1, 518_256.0, prev.0, prev.1,
-        );
+        let (bits2, _) =
+            build_subframe_prev(&eph, &utc(), &iono(), 2190, 2, 1, 518_256.0, prev.0, prev.1);
         assert_eq!(nav.bit_at(t0 + 6.0), bits2[0]);
     }
 

@@ -6,6 +6,7 @@
 > 不使用 gps-sdr-sim / SignalSim 作为后端；它们只作为数值对照。
 
 > **2026-11-23 手机 3D Fix 成功**：2.5 Msps / MCR 40 MHz / gain 20 / 数字衰减 0 / C/N0 45 / 最新星历 / 当前时间 → In Use 9，3D Fix；GNSS-SDR 独立验证位置 -1.2864, 36.8172, 1794 m。
+> **2026-11-24 远端 Nairobi 成功**：手机飞行模式/无网络 + 清 aiding data，gain 85/衰减 0，Nairobi 11 可见/9 可用/3D Fix 3.8 m；已加入 GPS almanac 子帧 4/5 和 300 s 分块 + 奇偶链预热。
 > **2026-11-23 Galileo E1**：自研 E1-B/E1-C、CBOC/BOC(1,1)、I/NAV、CRC 已打通；GNSS-SDR 可解码 Galileo 星历。Galileo-only 伪距仍有码周期模糊，手机定位测试请先用 GPS-only。
 
 ## 1. 前置

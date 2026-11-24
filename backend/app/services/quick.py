@@ -31,6 +31,20 @@ LIVE_PREBUFFER = 1
 LIVE_MAX_AHEAD = 3
 LIVE_TX_CAP_S = 8 * 3600.0
 
+# RF carrier and minimum sample rate per single-system signal.  The sample
+# rate has to cover the primary-code main lobe, otherwise the IQ aliases.
+SIGNAL_RF: dict[str, tuple[float, float]] = {
+    "GPS L1 C/A": (1_575_420_000.0, 2_500_000.0),
+    "Galileo E1": (1_575_420_000.0, 2_500_000.0),
+    "BeiDou B1I": (1_561_098_000.0, 4_092_000.0),
+}
+
+
+def _signal_defaults(signal: str) -> tuple[bool, bool, float, float]:
+    """Map a console signal name to (galileo, beidou, carrier_hz, min_fs)."""
+    carrier, min_fs = SIGNAL_RF.get(signal, SIGNAL_RF["GPS L1 C/A"])
+    return "Galileo" in signal, "BeiDou" in signal, carrier, min_fs
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -224,11 +238,14 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         raise RuntimeError("还没有星历文件，请先在「高级 → 星历」上传")
     start_time = req.get("start") or defaults.resolve_start(meta)
     duration = float(req.get("duration_s") or doc["duration_s"])
-    fs = float(req.get("fs") or doc["fs"])
+    signal = (req.get("signal") or doc["signal"]).strip()
+    galileo, beidou, carrier, min_fs = _signal_defaults(signal)
+    fs = max(float(req.get("fs") or doc["fs"]), min_fs)
     gain = float(req.get("gain") if req.get("gain") is not None else doc["gain"])
     atten = float(req.get("atten_db") if req.get("atten_db") is not None else doc["atten_db"])
     cn0 = float(req.get("cn0") or doc["cn0"])
     session["cn0"] = cn0
+    session["signal"] = signal
     session["gain"] = gain
     session["atten_db"] = atten
     session["ephemeris_id"] = meta.get("id")
@@ -239,7 +256,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "start": start_time,
         "duration_s": duration,
         "fs": fs,
-        "freq": 1_575_420_000.0,
+        "freq": carrier,
         "lat": req["lat"],
         "lon": req["lon"],
         "alt": req["alt"],
@@ -247,8 +264,10 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "elev_mask": float(doc["elev_mask"]),
         "max_sat": int(doc["max_sat"]),
         "gal_max_sat": int(doc.get("gal_max_sat", 8)),
-        "galileo": "Galileo" in (req.get("signal") or doc["signal"]),
-        "no_gps": (req.get("signal") or doc["signal"]).strip().startswith("Galileo"),
+        "bds_max_sat": int(req.get("bds_max_sat") or doc.get("bds_max_sat", 12)),
+        "galileo": galileo,
+        "beidou": beidou,
+        "no_gps": signal.startswith(("Galileo", "BeiDou")),
         "atten_db": atten,
         "quick": True,
         "mode": req["mode"],
@@ -480,6 +499,8 @@ def _generate_live_chunk(
     ]
     if params.get("galileo"):
         cmd += ["--galileo", "--gal-max-sat", str(int(params.get("gal_max_sat", 8)))]
+    if params.get("beidou"):
+        cmd += ["--beidou", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("no_gps"):
         cmd += ["--no-gps"]
     if plan.get("trajectory"):
@@ -760,7 +781,7 @@ def _launch_tx(
             with _lock:
                 session["tx_proc"] = proc
                 session["state"] = "transmitting"
-                session["message"] = "正在发射 GPS L1 C/A"
+                session["message"] = f"正在发射 {session.get('signal', 'GPS L1 C/A')}"
                 session["tx_started_ts"] = time.time()
                 session["tx_started_at"] = _now()
                 session["tx_duration_s"] = duration

@@ -193,12 +193,17 @@ pub fn solve_geometry(
     }
 }
 
-/// Carrier Doppler (Hz) from the pseudorange delay rate.
+/// Carrier Doppler (Hz) from the pseudorange delay rate at a given carrier.
 ///
 /// The received phase is `-2*pi*f*tau`, so a receding satellite (positive
 /// range rate) produces a negative Doppler shift.
+pub fn doppler_from_delay_rate_at(carrier_hz: f64, delay_rate: f64) -> f64 {
+    -carrier_hz * delay_rate
+}
+
+/// L1 carrier Doppler (Hz) from the pseudorange delay rate.
 pub fn doppler_from_delay_rate(delay_rate: f64) -> f64 {
-    -F_L1 * delay_rate
+    doppler_from_delay_rate_at(F_L1, delay_rate)
 }
 
 #[cfg(test)]

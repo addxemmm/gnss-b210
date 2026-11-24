@@ -35,8 +35,8 @@ SIGNALS = [
      "note": "C/NAV"},
     # BeiDou
     {"system": "BeiDou", "signal": "B1I", "band": "B1", "freq_mhz": 1561.098,
-     "modulation": "BPSK(2)", "min_fs_msps": 4.092, "status": "planned",
-     "note": "D1/D2"},
+     "modulation": "BPSK(2)", "min_fs_msps": 4.092, "status": "implemented",
+     "note": "D1 电文 + NH20；GEO（D2）暂不发射"},
     {"system": "BeiDou", "signal": "B1C", "band": "B1", "freq_mhz": 1575.42,
      "modulation": "BOC(1,1)+QMBOC", "min_fs_msps": 14.32, "status": "planned",
      "note": "B-CNAV1"},
@@ -80,5 +80,5 @@ def capabilities() -> dict:
         "systems": systems,
         "implemented": implemented,
         "signals": SIGNALS,
-        "note": "当前 Demo 仅 GPS L1 C/A；其余为路线图状态，不是已实现。",
+        "note": "已实现 GPS L1 C/A、Galileo E1、BeiDou B1I（一次只发单系统）；其余为路线图状态。",
     }

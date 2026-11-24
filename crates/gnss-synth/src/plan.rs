@@ -6,11 +6,13 @@
 //! broadcast ephemeris.
 
 use anyhow::{bail, Result};
+use gnss_core::beidou::{is_geo_sv, BeidouEph, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE};
+use gnss_core::beidou_codes::b1i_code;
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
-use gnss_core::galileo::{E1_CHIP_RATE, E1_CHIPS, GalileoEph, GalileoUtc, InavMessage};
+use gnss_core::galileo::{GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE};
 use gnss_core::galileo_codes::{e1_code, e1c_secondary};
 use gnss_core::lnav::{Almanac, NavMessage};
-use gnss_core::orbit::{doppler_from_delay_rate, solve_geometry, Geometry};
+use gnss_core::orbit::{doppler_from_delay_rate_at, solve_geometry, Geometry};
 use gnss_core::rinex::{Ephemeris, RinexNav, UtcParams};
 use gnss_core::time::GpsTime;
 
@@ -21,6 +23,7 @@ use crate::trajectory::RxPath;
 pub enum GnssSystem {
     Gps,
     Galileo,
+    Beidou,
 }
 
 impl GnssSystem {
@@ -28,11 +31,13 @@ impl GnssSystem {
         match self {
             GnssSystem::Gps => "GPS",
             GnssSystem::Galileo => "Galileo",
+            GnssSystem::Beidou => "BeiDou",
         }
     }
 }
 
 /// Navigation-data source for a channel.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum NavSource {
     Gps(NavMessage),
@@ -40,6 +45,8 @@ pub enum NavSource {
     GalileoData(InavMessage),
     /// Galileo E1-C pilot: no data, only the CS251 secondary code.
     GalileoPilot,
+    /// BeiDou B1I D1: navigation bits XORed with the 20-bit NH code.
+    BeidouData(D1Message),
 }
 
 /// CBOC sub-carrier selection.
@@ -96,6 +103,8 @@ pub struct Channel {
     pub code: Vec<i8>,
     pub code_len: usize,
     pub chip_rate: f64,
+    /// RF carrier frequency of this component (Hz).
+    pub carrier_hz: f64,
     pub subcarrier: Subcarrier,
     /// Relative amplitude (noise sigma is 1.0 in the float domain).
     pub amplitude: f64,
@@ -135,7 +144,7 @@ pub fn select_channels(
             el: g.el,
             range: g.range,
             range_rate: g.range_rate,
-            doppler: doppler_from_delay_rate(g.delay_rate),
+            doppler: doppler_from_delay_rate_at(gnss_core::rinex::F_L1, g.delay_rate),
             cn0_dbhz,
         });
     }
@@ -181,10 +190,60 @@ pub fn select_galileo(
                 el: g.el,
                 range: g.range,
                 range_rate: g.range_rate,
-                doppler: doppler_from_delay_rate(g.delay_rate),
+                doppler: doppler_from_delay_rate_at(gnss_core::galileo::E1_CARRIER, g.delay_rate),
                 cn0_dbhz,
             },
             g_eph.clone(),
+        ));
+    }
+    candidates.sort_by(|a, b| {
+        b.0.el
+            .partial_cmp(&a.0.el)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    candidates.truncate(max_satellites);
+    candidates
+}
+
+/// Select visible, healthy BeiDou MEO/IGSO satellites at the scenario start.
+///
+/// GEO satellites (SVID 1-5 and 59-63) broadcast the D2 message, which is not
+/// implemented yet, so they are skipped.
+pub fn select_beidou(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<(ChannelSetup, BeidouEph)> {
+    let (lat, lon, alt) = path.lla_at(0.0);
+    let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+    let mut candidates = Vec::new();
+    for svid in 1..=63u8 {
+        if is_geo_sv(svid) {
+            continue;
+        }
+        let Some(b_eph) = nav.best_beidou(svid, &start) else {
+            continue;
+        };
+        let eph = b_eph.as_ephemeris();
+        let g = solve_geometry(&eph, rx, start.absolute(), (lat, lon));
+        if g.el < elevation_mask_deg {
+            continue;
+        }
+        candidates.push((
+            ChannelSetup {
+                prn: svid,
+                eph,
+                az: g.az,
+                el: g.el,
+                range: g.range,
+                range_rate: g.range_rate,
+                doppler: doppler_from_delay_rate_at(B1I_CARRIER, g.delay_rate),
+                cn0_dbhz,
+            },
+            b_eph.clone(),
         ));
     }
     candidates.sort_by(|a, b| {
@@ -248,6 +307,7 @@ pub fn build_channels(
             code: code.to_vec(),
             code_len: CA_CHIPS,
             chip_rate: CA_CHIP_RATE,
+            carrier_hz: gnss_core::rinex::F_L1,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -265,6 +325,7 @@ pub fn build_channels(
 
 /// Build Galileo E1-B and E1-C channels.  Each satellite contributes two
 /// orthogonal components, each carrying half of the satellite's power.
+#[allow(clippy::too_many_arguments)]
 pub fn build_galileo_channels(
     nav: &RinexNav,
     start: GpsTime,
@@ -338,6 +399,7 @@ pub fn build_galileo_channels(
             code: b_code.to_vec(),
             code_len: E1_CHIPS,
             chip_rate: E1_CHIP_RATE,
+            carrier_hz: gnss_core::galileo::E1_CARRIER,
             subcarrier: sub_b,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -354,12 +416,67 @@ pub fn build_galileo_channels(
             code: c_code.to_vec(),
             code_len: E1_CHIPS,
             chip_rate: E1_CHIP_RATE,
+            carrier_hz: gnss_core::galileo::E1_CARRIER,
             subcarrier: sub_c,
             amplitude,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut pilot, start, path, n_ms);
         channels.push(pilot);
+    }
+    channels
+}
+
+/// Build BeiDou B1I channels (D1 navigation message, one component per SV).
+#[allow(clippy::too_many_arguments)]
+pub fn build_beidou_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<Channel> {
+    let setups = select_beidou(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    );
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+    let mut channels = Vec::with_capacity(setups.len());
+    for (setup, eph) in setups {
+        let Some(code) = b1i_code(eph.svid) else {
+            continue;
+        };
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        let amplitude = (2.0 * cn0_linear / sample_rate).sqrt();
+        let setup = ChannelSetup {
+            eph: eph.as_ephemeris(),
+            ..setup
+        };
+        let mut channel = Channel {
+            setup,
+            system: GnssSystem::Beidou,
+            signal: "B1I",
+            gal_eph: None,
+            nav: NavSource::BeidouData(D1Message::new(&eph)),
+            code,
+            code_len: B1I_CHIPS,
+            chip_rate: B1I_CHIP_RATE,
+            carrier_hz: B1I_CARRIER,
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut channel, start, path, n_ms);
+        channels.push(channel);
     }
     channels
 }
@@ -383,24 +500,36 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
             let d_delay = 1e-3 - delay_delta;
             let code0 = (-channel.chip_rate * delay0).rem_euclid(channel.code_len as f64);
             let code_span = channel.chip_rate * d_delay;
-            let phase0 =
-                (-std::f64::consts::TAU * gnss_core::rinex::F_L1 * delay0)
-                    .rem_euclid(std::f64::consts::TAU);
-            let dphase = -std::f64::consts::TAU * gnss_core::rinex::F_L1 * delay_delta;
+            let phase0 = (-std::f64::consts::TAU * channel.carrier_hz * delay0)
+                .rem_euclid(std::f64::consts::TAU);
+            let dphase = -std::f64::consts::TAU * channel.carrier_hz * delay_delta;
             let bit_sign = match &mut channel.nav {
                 NavSource::Gps(nav) => {
                     let bit = nav.bit_at(tx0 + 1.0e-3);
-                    if bit == 0 { -1.0 } else { 1.0 }
+                    if bit == 0 {
+                        -1.0
+                    } else {
+                        1.0
+                    }
                 }
                 NavSource::GalileoData(nav) => {
                     let bit = nav.symbol_at(tx0 + 1.0e-3);
-                    if bit == 0 { 1.0 } else { -1.0 }
+                    if bit == 0 {
+                        1.0
+                    } else {
+                        -1.0
+                    }
                 }
                 NavSource::GalileoPilot => {
                     let chips = e1c_secondary();
                     let idx = ((tx0 + 1.0e-3) / 0.004).floor() as i64;
                     let v = chips[idx.rem_euclid(25) as usize];
                     v as f64
+                }
+                NavSource::BeidouData(nav) => {
+                    // Sample the middle of the millisecond so the nav bit and
+                    // the NH chip are unambiguously in the same 20 ms symbol.
+                    nav.symbol_sign(tx0 + 0.5e-3)
                 }
             };
             channel.steps.push(MsStep {
@@ -484,7 +613,7 @@ pub fn truth_rows(
                 el_deg: g.el,
                 range_m: g.range,
                 range_rate_mps: g.range_rate,
-                doppler_hz: doppler_from_delay_rate(g.delay_rate),
+                doppler_hz: doppler_from_delay_rate_at(ch.carrier_hz, g.delay_rate),
                 cn0_dbhz: ch.setup.cn0_dbhz,
                 // No ionospheric/tropospheric delay is modelled yet.
                 iono_m: 0.0,

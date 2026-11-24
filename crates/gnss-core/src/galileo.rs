@@ -237,24 +237,48 @@ impl InavMessage {
             }
             1 => {
                 w.u64(self.eph.iodnav as u64, 10);
-                w.u64(((self.eph.toe.tow / 60.0).round() as i64).rem_euclid(1 << 14) as u64, 14);
-                w.i64(quantize(self.eph.m0 / std::f64::consts::PI, 2f64.powi(-31)), 32);
+                w.u64(
+                    ((self.eph.toe.tow / 60.0).round() as i64).rem_euclid(1 << 14) as u64,
+                    14,
+                );
+                w.i64(
+                    quantize(self.eph.m0 / std::f64::consts::PI, 2f64.powi(-31)),
+                    32,
+                );
                 w.u64(quantize(self.eph.e, 2f64.powi(-33)).max(0) as u64, 32);
                 w.u64(quantize(self.eph.sqrt_a, 2f64.powi(-19)).max(0) as u64, 32);
                 w.u64(0, 2);
             }
             2 => {
                 w.u64(self.eph.iodnav as u64, 10);
-                w.i64(quantize(self.eph.omega0 / std::f64::consts::PI, 2f64.powi(-31)), 32);
-                w.i64(quantize(self.eph.i0 / std::f64::consts::PI, 2f64.powi(-31)), 32);
-                w.i64(quantize(self.eph.omega / std::f64::consts::PI, 2f64.powi(-31)), 32);
-                w.i64(quantize(self.eph.idot / std::f64::consts::PI, 2f64.powi(-43)), 14);
+                w.i64(
+                    quantize(self.eph.omega0 / std::f64::consts::PI, 2f64.powi(-31)),
+                    32,
+                );
+                w.i64(
+                    quantize(self.eph.i0 / std::f64::consts::PI, 2f64.powi(-31)),
+                    32,
+                );
+                w.i64(
+                    quantize(self.eph.omega / std::f64::consts::PI, 2f64.powi(-31)),
+                    32,
+                );
+                w.i64(
+                    quantize(self.eph.idot / std::f64::consts::PI, 2f64.powi(-43)),
+                    14,
+                );
                 w.u64(0, 2);
             }
             3 => {
                 w.u64(self.eph.iodnav as u64, 10);
-                w.i64(quantize(self.eph.omega_dot / std::f64::consts::PI, 2f64.powi(-43)), 24);
-                w.i64(quantize(self.eph.delta_n / std::f64::consts::PI, 2f64.powi(-43)), 16);
+                w.i64(
+                    quantize(self.eph.omega_dot / std::f64::consts::PI, 2f64.powi(-43)),
+                    24,
+                );
+                w.i64(
+                    quantize(self.eph.delta_n / std::f64::consts::PI, 2f64.powi(-43)),
+                    16,
+                );
                 w.i64(quantize(self.eph.cuc, 2f64.powi(-29)), 16);
                 w.i64(quantize(self.eph.cus, 2f64.powi(-29)), 16);
                 w.i64(quantize(self.eph.crc, 2f64.powi(-5)), 16);
@@ -266,7 +290,10 @@ impl InavMessage {
                 w.u64(self.eph.svid as u64, 6);
                 w.i64(quantize(self.eph.cic, 2f64.powi(-29)), 16);
                 w.i64(quantize(self.eph.cis, 2f64.powi(-29)), 16);
-                w.u64(((self.eph.toc.tow / 60.0).round() as i64).rem_euclid(1 << 14) as u64, 14);
+                w.u64(
+                    ((self.eph.toc.tow / 60.0).round() as i64).rem_euclid(1 << 14) as u64,
+                    14,
+                );
                 w.i64(quantize(self.eph.af0, 2f64.powi(-34)), 31);
                 w.i64(quantize(self.eph.af1, 2f64.powi(-46)), 21);
                 w.i64(quantize(self.eph.af2, 2f64.powi(-59)), 6);
@@ -287,7 +314,10 @@ impl InavMessage {
                 w.bit(0);
                 w.u64(0, 2);
                 w.bit(0);
-                w.u64(((self.week - GST_WEEK_OFFSET).rem_euclid(1 << 12)) as u64, 12);
+                w.u64(
+                    ((self.week - GST_WEEK_OFFSET).rem_euclid(1 << 12)) as u64,
+                    12,
+                );
                 w.u64((tow.rem_euclid(604_800)) as u64, 20);
                 w.u64(0, 23);
             }
@@ -388,6 +418,7 @@ pub fn conv_encode(input: &[u8]) -> Vec<u8> {
 
 /// Block interleaver: 30 columns x 8 rows, written by columns and read by
 /// rows (ICD Section 4.1.4.2).
+#[allow(clippy::needless_range_loop)]
 pub fn interleave(input: &[u8]) -> [u8; 240] {
     debug_assert_eq!(input.len(), 240);
     let mut out = [0u8; 240];
@@ -400,6 +431,7 @@ pub fn interleave(input: &[u8]) -> [u8; 240] {
 }
 
 /// Inverse interleaver, used by tests and any future decoder.
+#[allow(clippy::needless_range_loop)]
 pub fn deinterleave(input: &[u8]) -> [u8; 240] {
     let mut out = [0u8; 240];
     for i in 0..240 {
@@ -424,7 +456,9 @@ struct BitWriter {
 
 impl BitWriter {
     fn new() -> Self {
-        Self { bits: Vec::with_capacity(128) }
+        Self {
+            bits: Vec::with_capacity(128),
+        }
     }
     fn bit(&mut self, b: u8) {
         self.bits.push(b & 1);
@@ -517,8 +551,14 @@ mod tests {
     fn page_parts_are_250_symbols_each() {
         let eph = GalileoEph {
             svid: 2,
-            toc: GpsTime { week: 2446, tow: 100_000.0 },
-            toe: GpsTime { week: 2446, tow: 100_000.0 },
+            toc: GpsTime {
+                week: 2446,
+                tow: 100_000.0,
+            },
+            toe: GpsTime {
+                week: 2446,
+                tow: 100_000.0,
+            },
             week: 2446,
             af0: 1e-4,
             af1: 1e-12,

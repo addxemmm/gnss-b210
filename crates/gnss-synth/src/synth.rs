@@ -47,7 +47,11 @@ struct BlockStats {
 fn boc_sign(code_phase_chips: f64, ratio: f64) -> f64 {
     let x = code_phase_chips * ratio;
     let frac = x - x.floor();
-    if frac < 0.5 { 1.0 } else { -1.0 }
+    if frac < 0.5 {
+        1.0
+    } else {
+        -1.0
+    }
 }
 
 /// Render one block of milliseconds into its own byte buffer.
@@ -104,8 +108,7 @@ fn render_block(
             for s in 0..n {
                 let frac = s as f64 * inv_spm;
                 let code_phase = step.code0 + step.code_span * frac;
-                let idx =
-                    (code_phase.floor() as i64).rem_euclid(ch.code_len as i64) as usize;
+                let idx = (code_phase.floor() as i64).rem_euclid(ch.code_len as i64) as usize;
                 let mut v = amp * ch.code[idx] as f64;
                 // The sub-carrier is locked to the code chip grid, not to the
                 // millisecond grid; using the continuous code phase keeps the

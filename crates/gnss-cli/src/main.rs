@@ -36,9 +36,10 @@ struct Args {
     #[arg(long, default_value_t = 5_000_000.0)]
     fs: f64,
 
-    /// RF centre frequency in Hz (L1 = 1575.42 MHz)
-    #[arg(long, default_value_t = 1_575_420_000.0)]
-    freq: f64,
+    /// RF centre frequency in Hz (defaults to the primary system's carrier:
+    /// L1 = 1575.42 MHz, B1I = 1561.098 MHz)
+    #[arg(long, value_name = "HZ")]
+    freq: Option<f64>,
 
     /// Output directory
     #[arg(long, default_value = "out", value_name = "DIR")]
@@ -76,7 +77,7 @@ struct Args {
     #[arg(long)]
     galileo: bool,
 
-    /// Suppress GPS L1 C/A (Galileo-only scenario)
+    /// Suppress GPS L1 C/A (Galileo-only or BeiDou-only scenario)
     #[arg(long)]
     no_gps: bool,
 
@@ -87,6 +88,14 @@ struct Args {
     /// Maximum number of Galileo satellites when --galileo is set
     #[arg(long, default_value_t = 8)]
     gal_max_sat: usize,
+
+    /// Also transmit BeiDou B1I (D1, MEO/IGSO only)
+    #[arg(long)]
+    beidou: bool,
+
+    /// Maximum number of BeiDou satellites when --beidou is set
+    #[arg(long, default_value_t = 12)]
+    bds_max_sat: usize,
 
     /// Deterministic noise seed
     #[arg(long, default_value_t = 42)]
@@ -120,6 +129,22 @@ fn main() -> Result<()> {
     }
     if !(0.0..=100.0).contains(&args.cn0) {
         bail!("--cn0 must be in 0..=100 dB-Hz");
+    }
+    // One constellation at a time: the transmitter is tuned to a single carrier
+    // and the receivers under test are configured per system.
+    if args.galileo && args.beidou {
+        bail!("--galileo and --beidou cannot be combined; simulate one system at a time");
+    }
+    let primary_freq = if args.beidou {
+        gnss_core::beidou::B1I_CARRIER
+    } else if args.galileo {
+        gnss_core::galileo::E1_CARRIER
+    } else {
+        gnss_core::rinex::F_L1
+    };
+    let rf_freq = args.freq.unwrap_or(primary_freq);
+    if args.beidou && (rf_freq - primary_freq).abs() > 1.0 {
+        bail!("--freq {rf_freq} Hz does not match the BeiDou B1I carrier {primary_freq} Hz");
     }
 
     let nav = RinexNav::parse_file(&args.rinex)
@@ -173,7 +198,7 @@ fn main() -> Result<()> {
         start_utc: args.start.clone(),
         duration: args.duration,
         sample_rate: args.fs,
-        rf_freq: args.freq,
+        rf_freq,
         out_dir: args.out.clone(),
         rx,
         cn0_dbhz: args.cn0,
@@ -183,6 +208,8 @@ fn main() -> Result<()> {
         no_gps: args.no_gps,
         gal_simple_clock: args.gal_simple_clock,
         galileo_max_satellites: args.gal_max_sat,
+        beidou: args.beidou,
+        beidou_max_satellites: args.bds_max_sat,
         seed: args.seed,
         agc_target_rms: args.agc_rms,
         digital_atten_db: args.tx_backoff_db,
@@ -203,7 +230,14 @@ fn main() -> Result<()> {
     })?;
 
     let total_samples = (args.duration * args.fs).round() as u64;
-    println!("gnss-sim {} - GPS L1 C/A", env!("CARGO_PKG_VERSION"));
+    let primary = if args.beidou {
+        "BeiDou B1I"
+    } else if args.galileo {
+        "Galileo E1"
+    } else {
+        "GPS L1 C/A"
+    };
+    println!("gnss-sim {} - {}", env!("CARGO_PKG_VERSION"), primary);
     println!(
         "start   {}  (GPS week {}, TOW {:.3} s, leap {} s)",
         format_utc(&start, leap_seconds),
@@ -214,7 +248,7 @@ fn main() -> Result<()> {
     println!(
         "signal  {:.3} Msps, {:.1} MHz, {} samples ({:.2} s)",
         args.fs / 1e6,
-        args.freq / 1e6,
+        rf_freq / 1e6,
         total_samples,
         args.duration
     );

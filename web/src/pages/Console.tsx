@@ -354,6 +354,11 @@ export default function Console() {
   const effAtten = atten ?? defaults?.defaults.atten_db ?? 0
   const effLoop = loop ?? defaults?.defaults.loop ?? true
   const effFs = defaults?.defaults.fs ?? 2_500_000
+  const signalInfo = useMemo(
+    () => (caps?.signals ?? []).find((s) => `${s.system} ${s.signal}` === signal),
+    [caps, signal],
+  )
+  const effFsUsed = Math.max(effFs, (signalInfo?.min_fs_msps ?? 0) * 1e6)
   const defaultEph = defaults?.ephemeris
   const signalStart = defaults?.start
 
@@ -1014,14 +1019,14 @@ export default function Console() {
                 options={signalOptions}
                 style={{ width: 196 }}
                 popupMatchSelectWidth={false}
-                title="目前仅 GPS L1 C/A 已实现，其余为规划中"
+                title="一次只发单系统；GPS / Galileo / BeiDou B1I 已实现，其余为规划中"
               />
             </div>
             <div className="kv">
               <span>信号</span>
               <b>
-                {effFs / 1e6} Msps · 1575.42 MHz ·{' '}
-                {signal.startsWith('Galileo') ? 'BOC/CBOC' : 'BPSK(1)'}
+                {effFsUsed / 1e6} Msps · {signalInfo?.freq_mhz ?? 1575.42} MHz ·{' '}
+                {signalInfo?.modulation ?? 'BPSK(1)'}
               </b>
             </div>
             <div className="kv">
@@ -1038,7 +1043,7 @@ export default function Console() {
             </div>
           </Space>
           <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
-            已实现：GPS L1 C/A、Galileo E1、GPS+Galileo；BeiDou / GLONASS / QZSS / NavIC 规划中。
+            已实现：GPS L1 C/A、Galileo E1、BeiDou B1I（单系统）；GLONASS / QZSS / NavIC 规划中。
           </Text>
           <Button
             block
@@ -1420,10 +1425,10 @@ export default function Console() {
                         setCn0(null)
                         setGain(null)
                         setAtten(null)
-                        message.success('已恢复调试参数：C/N0 45 · gain 75 · 衰减 0')
+                        message.success('已恢复调试参数：C/N0 45 · gain 85 · 衰减 0')
                       }}
                     >
-                      恢复调试好的参数（45 / 75 / 0）
+                      恢复调试好的参数（45 / 85 / 0）
                     </Button>
                     <Text type="secondary" style={{ fontSize: 12 }}>
                       这些值只影响本次任务；长期默认值在「默认参数」里改。
