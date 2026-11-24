@@ -526,13 +526,15 @@ def _generate_segmented(req: TrajectoryRequest) -> TrajectoryResponse:
     total = 0.0
     for seg in req.segments:
         raw = [(float(c[0]), float(c[1])) for c in seg.geometry["coordinates"]]
-        if coords and raw and raw[0] == coords[-1]:
+        if len(raw) < 2:
+            continue
+        seg_len = _Polyline(raw, req.altitude_m).total
+        if coords and raw[0] == coords[-1]:
             raw = raw[1:]
         if not raw:
             continue
         coords.extend(raw)
-        seg_poly = _Polyline(raw, req.altitude_m)
-        total += seg_poly.total
+        total += seg_len
         limits.append(
             (
                 total,
