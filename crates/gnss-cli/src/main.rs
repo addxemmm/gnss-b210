@@ -164,10 +164,24 @@ fn main() -> Result<()> {
         .map_err(|e| anyhow::anyhow!(e))
         .with_context(|| format!("invalid --start {}", args.start))?;
     let nav = if args.retime {
+        let lsb = if args.beidou {
+            8.0
+        } else if args.galileo {
+            60.0
+        } else {
+            16.0
+        };
+        let tow = (start.tow / lsb).round() * lsb;
+        let (week, tow) = if tow >= 604_800.0 {
+            (start.week + 1, tow - 604_800.0)
+        } else {
+            (start.week, tow)
+        };
+        let target = gnss_core::time::GpsTime { week, tow };
         if !args.quiet {
             eprintln!("note: retiming broadcast ephemerides to --start (synthetic)");
         }
-        nav.retimed_to(start)
+        nav.retimed_to(target)
     } else {
         nav
     };
