@@ -26,7 +26,7 @@ DEFAULT_DOC: dict = {
     "max_sat": 12,
     "gal_max_sat": 8,
     "bds_max_sat": 12,
-    "route_hold_s": 20.0,
+    "route_hold_s": 60.0,
     "gain": 20.0,
     "atten_db": 0.0,
     # "now" -> current UTC; "ephemeris" -> middle of the nav file
