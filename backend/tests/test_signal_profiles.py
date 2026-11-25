@@ -231,6 +231,63 @@ def test_gps_l1c_capability_is_implemented_but_self_check_only() -> None:
     assert entry["status"] == "implemented"
     assert entry["min_fs_msps"] == 2.046
     assert "自检" in entry["note"]
+def test_b1c_signal_profile() -> None:
+    profile = _signal_defaults("BeiDou B1C")
+    assert profile["galileo"] is False
+    assert profile["beidou"] is False
+    assert profile["b1c"] is True
+    assert profile["b2a"] is False
+    assert profile["b3i"] is False
+    assert profile["carrier"] == 1_575_420_000.0
+    assert profile["min_fs"] == 2_046_000.0
+    assert SIGNAL_RF["BeiDou B1C"] == (1_575_420_000.0, 2_046_000.0)
+
+
+def test_b1c_does_not_enable_b1i_or_b3i() -> None:
+    profile = _signal_defaults("BeiDou B1C")
+    assert profile["beidou"] is False
+    assert profile["b3i"] is False
+    assert profile["b2a"] is False
+
+
+def test_b1c_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "job_dir", lambda job_id: tmp_path / job_id)
+    job = {
+        "id": "b1c-test",
+        "params": {
+            "rinex": "nav.rnx",
+            "start": "2026-11-25T09:00:00Z",
+            "beidou_b1c": True,
+            "bds_max_sat": 10,
+        },
+    }
+    cmd = jobs._build_cmd(job)
+    assert "--beidou-b1c" in cmd
+    assert "--beidou" not in cmd
+    assert cmd[cmd.index("--beidou-b1c") + 1] == "--bds-max-sat"
+
+
+def test_b1c_profile_is_registered() -> None:
+    from app.services.defaults import SIGNAL_PROFILES, _SIGNAL_CARRIER
+
+    profile = SIGNAL_PROFILES["BeiDou B1C"]
+    assert profile["fs"] == 20_460_000.0
+    assert profile["mcr_hz"] == 40_920_000
+    assert "QMBOC" in profile["modulation"]
+    assert "自检" in profile["note"]
+    assert _SIGNAL_CARRIER["BeiDou B1C"] == 1_575_420_000.0
+
+
+def test_b1c_capability_is_implemented_with_self_check_note() -> None:
+    from app.api.gnss import SIGNALS
+
+    entry = next(s for s in SIGNALS if s["system"] == "BeiDou" and s["signal"] == "B1C")
+    assert entry["status"] == "implemented"
+    assert "自检" in entry["note"]
+    assert entry["min_fs_msps"] == 2.046
+    assert entry["freq_mhz"] == 1575.42
+
+
 def test_glonass_signal_profile() -> None:
     profile = _signal_defaults("GLONASS G1 C/A")
     assert profile["glonass"] is True

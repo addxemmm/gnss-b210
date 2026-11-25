@@ -6,7 +6,9 @@
 //! broadcast ephemeris.
 
 use anyhow::{bail, Result};
+use gnss_core::b1c_codes::{b1c_code, b1c_pilot_secondary, B1C_CARRIER, B1C_CHIPS, B1C_CHIP_RATE};
 use gnss_core::b2a_codes::{b2a_code, b2a_pilot_secondary, B2A_CARRIER, B2A_CHIPS, B2A_CHIP_RATE};
+use gnss_core::bcnav1::Bcnav1Message;
 use gnss_core::bcnav2::Bcnav2Message;
 use gnss_core::beidou::{
     is_geo_sv, BeidouEph, D1Almanac, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE, B3I_CARRIER,
@@ -83,6 +85,8 @@ pub enum NavSource {
     GpsL2cData(CnavMessage),
     /// GPS L1C data: CNAV-2 symbols at 100 sps (one per 10 ms code period).
     GpsL1cData(Cnav2Message),
+    /// BeiDou B1C data: B-CNAV1 symbols at 100 sps (one per 10 ms code period).
+    B1cData(Bcnav1Message),
     /// BeiDou B1I/B3I D1: navigation bits XORed with the 20-bit NH code.
     BeidouData(D1Message),
     /// BeiDou B2a data: B-CNAV2 symbols at 200 sps with the fixed 5-chip
@@ -106,6 +110,10 @@ pub enum Subcarrier {
     /// GPS L1C pilot: TMBOC(6,1,4/33).  BOC(6,1) is used on chips 0, 4, 6 and
     /// 29 of every 33-chip block; the remaining chips use BOC(1,1).
     Tmboc,
+    /// BeiDou B1C pilot: QMBOC(6,1,4/33).  A complex, unit-power sub-carrier
+    /// `sqrt(29/33)*sc(1.023 MHz) + j*sqrt(4/33)*sc(6.138 MHz)`; the BOC(6,1)
+    /// part sits in phase quadrature with the BOC(1,1) part, as in the ICD.
+    Qmboc,
 }
 
 /// One selected satellite before planning.
@@ -1426,7 +1434,136 @@ pub fn build_beidou_b2a_channels(
     channels
 }
 
-/// Move a BeiDou ephemeris onto the B-CNAV2 300 s toe/toc grid.
+/// Build BeiDou B1C data (B1C-D) and pilot (B1C-P) channels.
+///
+/// Each satellite contributes two quadrature components at 1575.42 MHz:
+/// B1C-D carries B-CNAV1 at 100 sps (one symbol per 10 ms code period) with
+/// BOC(1,1); B1C-P carries the 1,800-chip secondary code at 100 sps with
+/// QMBOC(6,1,4/33).  The ICD power split is 1/4 data, 29/44 pilot BOC(1,1)
+/// and 1/11 pilot BOC(6,1).  The pilot's complex sub-carrier is rendered by
+/// the synthesizer, so two `Channel`s per SV represent all three components.
+#[allow(clippy::too_many_arguments)]
+pub fn build_beidou_b1c_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<Channel> {
+    let setups = select_beidou(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    );
+    let utc = UtcParams::from_header(
+        nav.utc_a0,
+        nav.utc_a1,
+        nav.utc_tot,
+        nav.utc_wn_t,
+        leap_seconds,
+    );
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+    let mut channels = Vec::with_capacity(setups.len() * 2);
+    for (setup, eph) in setups {
+        // B-CNAV1 quantises toe/toc to 300 s.  Align the orbit model to the
+        // same BDT grid so the broadcast reference time matches the geometry.
+        let eph = align_b2a_time(&eph);
+        let Some(data_code) = b1c_code(eph.svid, false) else {
+            continue;
+        };
+        let Some(pilot_code) = b1c_code(eph.svid, true) else {
+            continue;
+        };
+        let Some(secondary) = b1c_pilot_secondary(eph.svid) else {
+            continue;
+        };
+        let mut setup = setup;
+        let aligned_eph = eph.as_ephemeris();
+        let (lat, lon, alt) = path.lla_at(0.0);
+        let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+        let g = solve_geometry(&aligned_eph, rx, start.absolute(), (lat, lon));
+        setup.az = g.az;
+        setup.el = g.el;
+        setup.range = g.range;
+        setup.range_rate = g.range_rate;
+        setup.doppler = gnss_core::orbit::doppler_from_delay_rate_at(B1C_CARRIER, g.delay_rate);
+        let setup = ChannelSetup {
+            eph: aligned_eph,
+            ..setup
+        };
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        // Data is 1/4 of the power, pilot 3/4.  The QMBOC complex sub-carrier
+        // is normalised to unit mean power, so the AGC amplitude convention
+        // (A^2 = 2 * power_fraction * CN0 / fs) applies unchanged.
+        let data_amplitude = (0.5 * cn0_linear / sample_rate).sqrt();
+        let pilot_amplitude = (1.5 * cn0_linear / sample_rate).sqrt();
+        let pilot_sub = if sample_rate >= 12_300_000.0 {
+            Subcarrier::Qmboc
+        } else {
+            Subcarrier::Boc11
+        };
+        let message = Bcnav1Message::new(eph.clone(), utc);
+
+        let mut data = Channel {
+            setup: setup.clone(),
+            system: GnssSystem::Beidou,
+            signal: "B1C-D",
+            gal_eph: None,
+            nav: NavSource::B1cData(message),
+            code: data_code,
+            code_len: B1C_CHIPS,
+            chip_rate: B1C_CHIP_RATE,
+            carrier_hz: B1C_CARRIER,
+            carrier_phase_offset: 0.0,
+            is_pilot: false,
+            data_chip_parity: None,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
+            subcarrier: Subcarrier::Boc11,
+            amplitude: data_amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut data, start, path, n_ms);
+        channels.push(data);
+
+        let mut pilot = Channel {
+            setup,
+            system: GnssSystem::Beidou,
+            signal: "B1C-P",
+            gal_eph: None,
+            nav: NavSource::GalileoPilotSecondary {
+                code: secondary.to_vec(),
+                chip_ms: 10.0,
+            },
+            code: pilot_code,
+            code_len: B1C_CHIPS,
+            chip_rate: B1C_CHIP_RATE,
+            carrier_hz: B1C_CARRIER,
+            carrier_phase_offset: std::f64::consts::FRAC_PI_2,
+            is_pilot: true,
+            data_chip_parity: None,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
+            subcarrier: pilot_sub,
+            amplitude: pilot_amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut pilot, start, path, n_ms);
+        channels.push(pilot);
+    }
+    channels
+}
+
+/// Move a BeiDou ephemeris onto the 300 s B-CNAV1/B-CNAV2 toe/toc grid.
 fn align_b2a_time(eph: &BeidouEph) -> BeidouEph {
     let absolute = eph.toe.absolute();
     let bdt = absolute - BDT_SECOND_OFFSET;
@@ -1543,6 +1680,10 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                 }
                 NavSource::GpsL1cData(nav) => {
                     // 100 sps CNAV-2 symbol (10 ms, one per code period).
+                    nav.symbol_sign(tx0 + 0.5e-3)
+                }
+                NavSource::B1cData(nav) => {
+                    // 100 sps B-CNAV1 symbol (10 ms, one per code period).
                     nav.symbol_sign(tx0 + 0.5e-3)
                 }
                 NavSource::BeidouData(nav) => {
@@ -2166,6 +2307,110 @@ C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
             let expected = -B2A_CARRIER * row.range_rate_mps / gnss_core::coords::C;
             assert!((row.doppler_hz - expected).abs() < 40.0);
         }
+    }
+
+    fn b1c_channels(sample_rate: f64) -> Vec<Channel> {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        build_beidou_b1c_channels(&nav, start, &path, 0.010, sample_rate, 18, -90.0, 1, 45.0)
+    }
+
+    #[test]
+    fn b1c_builds_data_and_pilot_components() {
+        let channels = b1c_channels(20_460_000.0);
+        assert_eq!(channels.len(), 2);
+        let data = &channels[0];
+        let pilot = &channels[1];
+        assert_eq!(data.system, GnssSystem::Beidou);
+        assert_eq!(data.signal, "B1C-D");
+        assert_eq!(pilot.signal, "B1C-P");
+        assert!(!data.is_pilot);
+        assert!(pilot.is_pilot);
+        assert_eq!(data.carrier_hz, B1C_CARRIER);
+        assert_eq!(pilot.carrier_hz, B1C_CARRIER);
+        assert_eq!(data.code_len, B1C_CHIPS);
+        assert_eq!(pilot.code_len, B1C_CHIPS);
+        assert_eq!(data.chip_rate, B1C_CHIP_RATE);
+        assert_eq!(data.carrier_phase_offset, 0.0);
+        assert!((pilot.carrier_phase_offset - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        assert_eq!(data.subcarrier, Subcarrier::Boc11);
+        assert_eq!(pilot.subcarrier, Subcarrier::Qmboc);
+        assert!(matches!(data.nav, NavSource::B1cData(_)));
+        assert!(matches!(pilot.nav, NavSource::GalileoPilotSecondary { .. }));
+        // ICD power split 1/4 data : 3/4 pilot; the QMBOC sub-carrier has unit
+        // mean power, so A^2 is proportional to the component power.
+        let cn0 = 10f64.powf(45.0 / 10.0);
+        assert!((data.amplitude - (0.5 * cn0 / 20_460_000.0).sqrt()).abs() < 1e-12);
+        assert!((pilot.amplitude - (1.5 * cn0 / 20_460_000.0).sqrt()).abs() < 1e-12);
+        assert!(
+            (pilot.amplitude * pilot.amplitude / (data.amplitude * data.amplitude) - 3.0).abs()
+                < 1e-12
+        );
+        // 10230 chips per 10 ms code period, minus the delay-rate term.
+        assert!((data.steps[0].code_span - B1C_CHIP_RATE * 1e-3).abs() < 1.0);
+        assert_eq!(data.steps.len(), 10);
+        // B-CNAV1 toe/toc sit on the 300 s BDT grid.
+        let bdt_toe = BeidouEph::bdt_sow(data.setup.eph.toe);
+        assert!((bdt_toe / 300.0 - (bdt_toe / 300.0).round()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn b1c_uses_boc11_at_low_sample_rates() {
+        let channels = b1c_channels(5_000_000.0);
+        assert_eq!(channels[0].subcarrier, Subcarrier::Boc11);
+        assert_eq!(channels[1].subcarrier, Subcarrier::Boc11);
+    }
+
+    #[test]
+    fn b1c_truth_rows_only_include_the_data_component() {
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels = b1c_channels(5_000_000.0);
+        let rows = truth_rows(&channels, start, 0.2, &path, 0.1, 18);
+        assert_eq!(rows.len(), 3);
+        for row in &rows {
+            assert_eq!(row.system, "BeiDou");
+            assert_eq!(row.signal, "B1C-D");
+            assert!(row.doppler_hz.abs() < 10_000.0);
+            let expected = -B1C_CARRIER * row.range_rate_mps / gnss_core::coords::C;
+            assert!((row.doppler_hz - expected).abs() < 40.0);
+        }
+    }
+
+    #[test]
+    fn b1c_pilot_uses_ten_ms_secondary_chips() {
+        let channels = b1c_channels(5_000_000.0);
+        let pilot = &channels[1];
+        match &pilot.nav {
+            NavSource::GalileoPilotSecondary { code, chip_ms } => {
+                assert_eq!(code.len(), 1800);
+                assert_eq!(*chip_ms, 10.0);
+            }
+            other => panic!("expected pilot secondary code, got {other:?}"),
+        }
+        // A secondary chip spans ten 1 ms steps, so at most one transition
+        // can fall inside any ten-step window.
+        let changes = (1..10)
+            .filter(|&k| pilot.steps[k].bit_sign != pilot.steps[k - 1].bit_sign)
+            .count();
+        assert!(
+            changes <= 1,
+            "secondary chip changed {changes} times in 10 ms"
+        );
+    }
+
+    #[test]
+    fn b1c_data_symbols_are_ten_ms_long() {
+        let channels = b1c_channels(5_000_000.0);
+        let data = &channels[0];
+        let changes = (1..10)
+            .filter(|&k| data.steps[k].bit_sign != data.steps[k - 1].bit_sign)
+            .count();
+        assert!(
+            changes <= 1,
+            "B-CNAV1 symbol changed {changes} times in 10 ms"
+        );
     }
 
     const SAMPLE_RINEX_GLO: &str = "\

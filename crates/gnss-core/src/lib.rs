@@ -4,7 +4,10 @@
 //! This is the clean-room core. It intentionally does not depend on UHD;
 //! the transmitter is a separate C++ process.
 
+pub mod b1c_codes;
 pub mod b2a_codes;
+pub mod bcnav1;
+mod bcnav1_tables;
 pub mod bcnav2;
 pub mod bcnav2_decode;
 pub mod beidou;
@@ -29,9 +32,18 @@ pub mod orbit;
 pub mod rinex;
 pub mod time;
 
+pub use b1c_codes::{
+    b1c_code, b1c_code_bits, b1c_pilot_secondary, B1C_CARRIER, B1C_CHIPS, B1C_CHIP_RATE,
+    B1C_CODE_PERIOD, B1C_MIN_SAMPLE_RATE, B1C_SECONDARY_CHIPS, B1C_SECONDARY_CHIP_SECONDS,
+    B1C_SECONDARY_PERIOD,
+};
 pub use b2a_codes::{
     b2a_code, b2a_code_bits, b2a_pilot_secondary, B2A_CARRIER, B2A_CHIPS, B2A_CHIP_RATE,
     B2A_DATA_SECONDARY, B2A_MIN_SAMPLE_RATE, B2A_PILOT_SECONDARY_CHIPS,
+};
+pub use bcnav1::{
+    build_frame as build_bcnav1_frame, decode_frame as decode_bcnav1_frame, Bcnav1Message,
+    DecodedBcnav1, B1C_FRAME_SECONDS, B1C_FRAME_SYMBOLS, B1C_SYMBOL_RATE,
 };
 pub use bcnav2::{Bcnav2Message, B2A_FRAME_BITS, B2A_FRAME_SECONDS, B2A_SYMBOL_RATE};
 pub use bcnav2_decode::{decode_frame, DecodeError, DecodedBcnav2};
