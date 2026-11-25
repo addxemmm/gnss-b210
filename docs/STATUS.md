@@ -43,7 +43,7 @@
 - Dashboard：设备/FPGA/UHD/USB/磁盘/GPSDO/安全状态。
 - 场景/地图（高级）：Leaflet、国内/国外免 key 底图切换、航点、OSRM 路线、保存路线。
 - 运动剖面：10 个预设（步行/骑行/电助力/摩托/城市/高速/卡车公交/火车/无人机/船）、阶段模板（城市走走停停/高速/步行/骑行/摩托/停车转弯）、分阶段参数表、10 Hz 轨迹预览、速度曲线、保存轨迹 CSV。
-- GNSS 配置：支持矩阵（GPS/Galileo/BeiDou/GLONASS/SBAS/QZSS/NavIC），按单系统选择；已实现 GPS L1 C/A、Galileo E1/E5b、BeiDou B1I/B3I；星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建任务。
+- GNSS 配置：支持矩阵（GPS/Galileo/BeiDou/GLONASS/SBAS/QZSS/NavIC），按单系统选择；已实现 GPS L1 C/A/L5、Galileo E1/E5b、BeiDou B1I/B3I；星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建任务。
 - 地图：默认高德（GCJ-02），国外可切 OSM/Esri/Carto；Leaflet subdomains 白屏已修复。
 - 星历：上传/列表/删除 RINEX。
 - 任务/发射：生成任务列表、启动/停止、日志、产物下载。
@@ -54,6 +54,7 @@
 - 自研 Rust GPS L1 C/A 核心：RINEX 2、广播星历、Sagnac、C/A、LNAV 子帧 1/2/3/4-18、每毫秒相位插值、IQ16、truth、SigMF、manifest；GPS 42 项测试 + Galileo 新增测试通过。
 - 自研 Galileo E1 核心：RINEX 3 Galileo 解析、Kepler 广播轨道/钟差、E1-B/E1-C 主码、CS251 二级码、BOC(1,1)/CBOC、I/NAV 字 1-6、CRC-24Q、卷积编码与 30×8 交织。
 - 自研 BeiDou B1I 核心：RINEX 3 C 记录解析、BDT 时间（GPS−14 s，周 +1356）、B1I 主码（2046 码片）、D1 电文（MEO/IGSO，50 bps、20 ms/bit、300 bit 子帧、5 子帧/30 s）、NH20 二级码、BCH(15,11)+BCH(30,15) 校验与交织；GEO/D2 暂不生成。最小采样率 4.092 Msps，载波 1561.098 MHz。
+- 自研 GPS L5 核心：I5/Q5 10230 码（10.23 Mchip/s、1 ms、XA/XB 13 级 Gold）、NH10/NH20（1 kchip/s）、CNAV 300 bit/6 s（前导 0x8B、PRN、type、TOW、CRC-24Q、连续卷积 1/2、100 sps）、MT10/11 星历 + MT30 钟差/群时延/电离层 + MT33 UTC；1176.45 MHz、20.46 Msps、BPSK(10)，数据 I5 + 导频 Q5 正交。
 - 自研 C++/UHD 发射器：IQ16 流式、定时首包、underrun 统计、dry-run、serial/`GNSS_ALLOW_TX` 门禁。
 - 运动引擎（Python）：WGS84/ECEF/ENU、折线弧长、梯形/三角形速度、显式阶段、10 Hz 采样、校验、7 个测试通过。
 - 星历/任务/轨迹 API：上传、列表、任务状态机、轨迹 CSV、TX dry-run。
@@ -81,6 +82,7 @@
 - **2026-11-24 BeiDou B1I 自研链路（GNSS-SDR 验证通过）**：RINEX 3 C 记录、BDT 时间、B1I 主码、D1 子帧 1/2/3 电文（BCH 校验 + 交织，逐位对照 ICD 与参考实现验证）、NH20 二级码、4.092 Msps 最小采样率、1561.098 MHz 载波；CLI/后端/Web 已接入单系统 B1I 选项。GNSS-SDR 0.0.19 可捕获/跟踪、解码 DNAV 星历/历书并完成 B1I-only PVT：静态 Nairobi 平均误差约北向 -6 m / 东向 +16 m，末次 fix -1.28649, 36.81737, 1810 m（7 颗）；150 s 运动轨迹也能跟随到终点。**关键修复**：D1 `toe` 是 17 位、8 s LSB、跨子帧 2/3 拆分（此前误写成 20 位拆分，接收机解出的 toe 小 8 倍，导致 PVT 完全失败）；BDS 轨道 Ω 节点必须使用 BDT toe 而不是 GPS 时间 toe（否则固定东向约 6.5 km 偏差）；D1 子帧 4/5 已实现 SV1–24/25–30 历书页与 WNa，完整一轮 12 分钟。B210 发射 B1I 必须用 **40.92 MHz MCR**（40 MHz 只能得到 4.0 Msps，`gnss-tx` 会拒绝）。GEO（D2）、扩展历书 31–63、UTC/系统时差与 B1C/B2a/B2b/B3I 仍为规划中。
 - **2026-11-25 BeiDou B3I（已验证）**：新增 B3I 10230 码、1268.52 MHz、20.46 Msps 通道，复用 D1 子帧与 NH20；GNSS-SDR 可捕获 7 颗并解出 almanac/iono/ephemeris。此前约 11% PVT 坏解的根因是 **GNSS-SDR B3I 跟踪块默认 `extend_correlation_symbols=1`（1 ms）**，而 D1 为 50 bps/20 ms；设为 **20** 并开启 PVT 平均后 **0/6956 坏解**，`validate_iq.sh` 240 s 文件 **PASS**：末次 39.3357/-98.9008/1784 m（2D 2.0 m，3D 11.4 m）。
 - **2026-11-25 Galileo E5b**：新增 E5b-I/E5b-Q（10230 码、CS100 二级码、1207.14 MHz、20.46 Msps、BPSK(10)），复用 I/NAV/CRC/交织/历书；`validate_iq.sh GAL_E5B` **PASS**：6 颗捕获/跟踪、586 个 PVT 解、末次 39.3357/-98.9006/1763 m，3D 误差 **36.5 m**。手机不支持 E5b，验证使用 GNSS-SDR/专业接收机。
+- **2026-11-25 GPS L5**：新增 I5/Q5 10230 码（13 级 XA/XB Gold，XA 在 8190 码片短周期复位）、NH10/NH20、CNAV MT10/11/30/33（300 bit、CRC-24Q、连续卷积 1/2、100 sps）、1176.45 MHz、20.46 Msps；数据 I5 + 导频 Q5 正交，truth 只写 L5I。CLI `--gps-l5`、后端/Web 已接入单系统 L5。`validate_iq.sh GPS_L5` **PASS**：5 颗捕获/跟踪、解码 CNAV 星历/UTC/iono、1495 个 PVT 解，末次 39.3360/-98.9011/1725.6 m，3D 误差 **80.3 m**（90 s 静态，Nairobi）。GNSS-SDR 需 `Tracking_L5.extend_correlation_symbols=10`（整 10 ms 符号相关），否则 L5 的 TOW/伪距插值会出现约 60 ms 偏差、PVT 无法收敛。
 - **关键修复**：BOC/CBOC 子载波必须锁定到码片网格（用连续码相位计算），不能按 ms 边界重置，否则跟踪立即失锁。
 - **2026-11-24 远端 Nairobi 手机 3D Fix 成功**：新增 GPS **almanac 子帧 4/5**（按 PRN 偏移页序列，1–3 帧收齐）；手机飞行模式 + 清 aiding data 后全空搜索，配合 gain 85/衰减 0/最新星历，Nairobi 静态 **10–11 颗、3D Fix、3–4 m**，位置 -1.2864, 36.8172。手机物理位置在中国，已证明远端欺骗可行。
 - **2026-11-24 B1I 手机 3D Fix 成功**：4.092 Msps + MCR **40.92 MHz** + gain **89.75** + CN0 **50** + `bds_max_sat=10`，飞行模式、清 aiding 后重启手机，GPSTest 可见 **10 颗 BDS**，可用 10 颗，C/N0 约 45–50，3D Fix 稳定 3 分钟以上，位置 **-1.286392, 36.817244**，高度 1760 m，hAcc **9.9 m**。关键操作：清 aiding 后 GNSS 引擎可能停止扫描，**重启手机**才恢复；CN0 55 会造成前端饱和，反而 0 颗可见。
@@ -102,7 +104,8 @@
 ## 下一步
 
 1. Galileo：修 word 5 的 IONO/健康字段；做 10–30 分钟长时、高动态验证；确认手机完整 12 分钟历书周期后 `alm=true`。
-2. 继续多星座：BeiDou D1 扩展历书 31–63、UTC/系统时差、GEO D2、B1C/B2a/B2b；GPS L1C/L5、Galileo E5a。
+2. 继续多星座：BeiDou D1 扩展历书 31–63（进行中）、UTC/系统时差、GEO D2、B1C/B2a/B2b；GPS L1C、Galileo E5a。
+3. GPS L5 已通过 GNSS-SDR 静态 90 s（80.3 m 3D）；下一步做 150 s 运动轨迹、长时/多星和手机 L5 验收（需支持 L1+L5 的机型）。
 4. BeiDou B1I 静态/动态已确认；下一步固化 89.75 dB / `bds_max_sat=10` 推荐参数，并做长时间稳定性。
 5. 电离层/对流层、多径、动态选星、校准。
 6. 任务台继续打磨：路线循环、发射历史回放、常用位置收藏。
@@ -111,4 +114,4 @@
 
 - 地图 provider：境内默认高德（GCJ-02）；境外默认 OSM（Esri 当前网络不可达，Carto 可切）；当前免 key，后续可加高德/百度/Google key。
 - 路径规划：OSRM 公共已接入；后续可自托管 OSRM/Valhalla 或接高德 key。
-- 下一步优先：多星座扩展（GPS L1C / Galileo E1 / BDS B1C / L5）。
+- 下一步优先：多星座扩展（GPS L1C / Galileo E1 / BDS B1C）；GPS L5 已完成初版验证。

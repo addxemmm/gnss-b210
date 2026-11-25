@@ -108,6 +108,8 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         cmd += ["--galileo", "--gal-max-sat", str(int(p.get("gal_max_sat", 8)))]
     if p.get("galileo_e5b"):
         cmd += ["--galileo-e5b", "--gal-max-sat", str(int(p.get("gal_max_sat", 8)))]
+    if p.get("gps_l5"):
+        cmd += ["--gps-l5"]
     if p.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(p.get("bds_max_sat", 12)))]
     if p.get("beidou_b3i"):

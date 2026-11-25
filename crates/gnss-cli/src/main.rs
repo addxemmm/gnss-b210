@@ -81,6 +81,11 @@ struct Args {
     #[arg(long)]
     galileo_e5b: bool,
 
+    /// Transmit GPS L5 (I5 data + Q5 pilot, CNAV, 1176.45 MHz, 20.46 Msps)
+    /// instead of L1 C/A
+    #[arg(long)]
+    gps_l5: bool,
+
     /// Suppress GPS L1 C/A (Galileo-only or BeiDou-only scenario)
     #[arg(long)]
     no_gps: bool,
@@ -127,6 +132,40 @@ struct Args {
     quiet: bool,
 }
 
+/// Reject unsupported multi-system combinations before any generation starts.
+fn validate_selection(args: &Args) -> Result<()> {
+    if args.galileo && args.beidou {
+        bail!("--galileo and --beidou cannot be combined; simulate one system at a time");
+    }
+    if args.galileo_e5b && (args.galileo || args.beidou) {
+        bail!("--galileo-e5b cannot be combined with --galileo or --beidou");
+    }
+    if args.gps_l5 && (args.galileo || args.galileo_e5b || args.beidou) {
+        bail!("--gps-l5 cannot be combined with --galileo, --galileo-e5b or --beidou");
+    }
+    if args.beidou_b3i && !args.beidou {
+        bail!("--beidou-b3i requires --beidou");
+    }
+    Ok(())
+}
+
+/// Carrier of the selected single-system signal.
+fn primary_frequency(args: &Args) -> f64 {
+    if args.gps_l5 {
+        gnss_core::gps_l5_codes::L5_CARRIER
+    } else if args.galileo_e5b {
+        gnss_core::galileo::E5B_CARRIER
+    } else if args.beidou_b3i {
+        gnss_core::beidou::B3I_CARRIER
+    } else if args.beidou {
+        gnss_core::beidou::B1I_CARRIER
+    } else if args.galileo {
+        gnss_core::galileo::E1_CARRIER
+    } else {
+        gnss_core::rinex::F_L1
+    }
+}
+
 fn main() -> Result<()> {
     let args = Args::parse();
 
@@ -144,26 +183,8 @@ fn main() -> Result<()> {
     }
     // One constellation at a time: the transmitter is tuned to a single carrier
     // and the receivers under test are configured per system.
-    if args.galileo && args.beidou {
-        bail!("--galileo and --beidou cannot be combined; simulate one system at a time");
-    }
-    if args.galileo_e5b && (args.galileo || args.beidou) {
-        bail!("--galileo-e5b cannot be combined with --galileo or --beidou");
-    }
-    if args.beidou_b3i && !args.beidou {
-        bail!("--beidou-b3i requires --beidou");
-    }
-    let primary_freq = if args.galileo_e5b {
-        gnss_core::galileo::E5B_CARRIER
-    } else if args.beidou_b3i {
-        gnss_core::beidou::B3I_CARRIER
-    } else if args.beidou {
-        gnss_core::beidou::B1I_CARRIER
-    } else if args.galileo {
-        gnss_core::galileo::E1_CARRIER
-    } else {
-        gnss_core::rinex::F_L1
-    };
+    validate_selection(&args)?;
+    let primary_freq = primary_frequency(&args);
     let rf_freq = args.freq.unwrap_or(primary_freq);
     if args.beidou && (rf_freq - primary_freq).abs() > 1.0 {
         let label = if args.beidou_b3i { "B3I" } else { "B1I" };
@@ -171,6 +192,9 @@ fn main() -> Result<()> {
     }
     if args.galileo_e5b && (rf_freq - primary_freq).abs() > 1.0 {
         bail!("--freq {rf_freq} Hz does not match the Galileo E5b carrier {primary_freq} Hz");
+    }
+    if args.gps_l5 && (rf_freq - primary_freq).abs() > 1.0 {
+        bail!("--freq {rf_freq} Hz does not match the GPS L5 carrier {primary_freq} Hz");
     }
 
     let nav = RinexNav::parse_file(&args.rinex)
@@ -188,6 +212,9 @@ fn main() -> Result<()> {
     let nav = if args.retime {
         let (lsb, offset) = if args.beidou {
             (8.0, -14.0)
+        } else if args.gps_l5 {
+            // CNAV toe/toc LSB is 300 s.
+            (300.0, 0.0)
         } else if args.galileo || args.galileo_e5b {
             (60.0, 0.0)
         } else {
@@ -254,6 +281,7 @@ fn main() -> Result<()> {
         max_satellites: args.max_sat,
         galileo: args.galileo,
         galileo_e5b: args.galileo_e5b,
+        gps_l5: args.gps_l5,
         no_gps: args.no_gps,
         gal_simple_clock: args.gal_simple_clock,
         galileo_max_satellites: args.gal_max_sat,
@@ -284,6 +312,8 @@ fn main() -> Result<()> {
         "BeiDou B3I"
     } else if args.beidou {
         "BeiDou B1I"
+    } else if args.gps_l5 {
+        "GPS L5"
     } else if args.galileo_e5b {
         "Galileo E5b"
     } else if args.galileo {
@@ -342,4 +372,51 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(extra: &[&str]) -> Args {
+        let mut argv = vec![
+            "gnss-sim",
+            "--rinex",
+            "nav.rnx",
+            "--start",
+            "2026-11-25T20:05:00Z",
+        ];
+        argv.extend_from_slice(extra);
+        Args::try_parse_from(argv).unwrap()
+    }
+
+    #[test]
+    fn gps_l5_option_selects_the_l5_carrier() {
+        let a = args(&["--gps-l5"]);
+        assert!(a.gps_l5);
+        assert!((primary_frequency(&a) - gnss_core::gps_l5_codes::L5_CARRIER).abs() < 1e-6);
+    }
+
+    #[test]
+    fn gps_l5_is_mutually_exclusive_with_other_systems() {
+        for other in [
+            ["--galileo"].as_slice(),
+            ["--galileo-e5b"].as_slice(),
+            ["--beidou"].as_slice(),
+        ] {
+            let mut argv = vec!["--gps-l5"];
+            argv.extend_from_slice(other);
+            let a = args(&argv);
+            assert!(
+                validate_selection(&a).is_err(),
+                "{argv:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn beidou_b3i_still_requires_beidou() {
+        let a = args(&["--beidou-b3i"]);
+        assert!(validate_selection(&a).is_err());
+    }
 }

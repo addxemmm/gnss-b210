@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::plan::{
     build_beidou_channels, build_channels, build_galileo_channels, build_galileo_e5b_channels,
-    select_channels, truth_rows,
+    build_gps_l5_channels, select_channels, truth_rows,
 };
 use crate::trajectory::RxPath;
 
@@ -41,6 +41,8 @@ pub struct SimConfig {
     pub galileo: bool,
     /// Also transmit Galileo E5b-I/E5b-Q (reuses the I/NAV message).
     pub galileo_e5b: bool,
+    /// Transmit GPS L5 I5/Q5 (CNAV, 1176.45 MHz) instead of L1 C/A.
+    pub gps_l5: bool,
     /// Suppress GPS L1 C/A (used for Galileo-only scenarios).
     pub no_gps: bool,
     /// Broadcast/generate zero Galileo clock and group delay (diagnostic).
@@ -101,9 +103,11 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.sample_rate
         );
     }
-    if (cfg.galileo_e5b || (cfg.beidou && cfg.beidou_b3i)) && cfg.sample_rate < 20_460_000.0 {
+    if (cfg.galileo_e5b || cfg.gps_l5 || (cfg.beidou && cfg.beidou_b3i))
+        && cfg.sample_rate < 20_460_000.0
+    {
         bail!(
-            "--fs must be at least 20.46 Msps for BPSK(10) E5b/B3I, got {:.0}",
+            "--fs must be at least 20.46 Msps for BPSK(10) L5/E5b/B3I, got {:.0}",
             cfg.sample_rate
         );
     }
@@ -132,7 +136,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         .with_context(|| format!("cannot create output directory {}", cfg.out_dir.display()))?;
 
     progress("selecting satellites", 0.0);
-    let gps_setups = if cfg.no_gps {
+    let gps_setups = if cfg.no_gps || cfg.gps_l5 {
         Vec::new()
     } else {
         match select_channels(
@@ -161,6 +165,30 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     )?;
     if cfg.galileo && cfg.galileo_e5b {
         bail!("Galileo E1 and E5b cannot be combined; simulate one signal at a time");
+    }
+    if cfg.gps_l5 && (cfg.galileo || cfg.galileo_e5b || cfg.beidou) {
+        bail!("GPS L5 cannot be combined with Galileo or BeiDou; simulate one system at a time");
+    }
+    if cfg.gps_l5 {
+        progress("adding GPS L5 channels", 0.05);
+        let l5 = build_gps_l5_channels(
+            &cfg.nav,
+            cfg.start,
+            &cfg.rx,
+            cfg.duration,
+            cfg.sample_rate,
+            cfg.leap_seconds,
+            cfg.elevation_mask_deg,
+            cfg.max_satellites,
+            cfg.cn0_dbhz,
+        )?;
+        if l5.is_empty() {
+            bail!(
+                "no healthy GPS satellites above {:.1} deg elevation at the start time",
+                cfg.elevation_mask_deg
+            );
+        }
+        channels.extend(l5);
     }
     if cfg.galileo {
         progress("adding Galileo E1 channels", 0.05);
@@ -320,6 +348,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "max_satellites": cfg.max_satellites,
             "galileo": cfg.galileo,
             "galileo_e5b": cfg.galileo_e5b,
+            "gps_l5": cfg.gps_l5,
             "galileo_max_satellites": cfg.galileo_max_satellites,
             "beidou": cfg.beidou,
             "beidou_b3i": cfg.beidou_b3i,
@@ -384,7 +413,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "ionosphere": "none (0 m)",
             "troposphere": "none (0 m)",
             "multipath": "none",
-            "data_message": "GPS LNAV subframes 1-3; Galileo I/NAV words 1-6 (E1/E5b); BeiDou D1 subframes 1-3 (B1I/B3I)"
+            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5); Galileo I/NAV words 1-6 (E1/E5b); BeiDou D1 subframes 1-3 (B1I/B3I)"
         }
     });
     let manifest_path = cfg.out_dir.join("manifest.json");
@@ -643,6 +672,59 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
     }
 
     #[test]
+    fn gps_l5_iq_has_a_correlation_peak() {
+        use crate::plan::build_gps_l5_channels;
+        let (nav, _) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 20_460_000.0;
+        let duration = 0.002;
+        let channels =
+            build_gps_l5_channels(&nav, start, &path, duration, fs, 18, -90.0, 1, 45.0).unwrap();
+        assert_eq!(channels.len(), 2);
+        let total = (duration * fs).round() as u64;
+        let file = std::env::temp_dir().join("gnss_synth_l5_iq_test.bin");
+        let stats =
+            crate::synth::generate_iq(&file, &channels, total, fs, 7, 3000.0, |_| {}).unwrap();
+        assert_eq!(stats.samples, total);
+
+        let bytes = std::fs::read(&file).unwrap();
+        let sample = |i: usize| -> (f64, f64) {
+            let o = i * 4;
+            (
+                i16::from_le_bytes([bytes[o], bytes[o + 1]]) as f64,
+                i16::from_le_bytes([bytes[o + 2], bytes[o + 3]]) as f64,
+            )
+        };
+        let ch = &channels[0];
+        let st = &ch.steps[0];
+        let spm = 20_460usize;
+        let mut acc = Complex { re: 0.0, im: 0.0 };
+        for s in 0..spm {
+            let frac = s as f64 / spm as f64;
+            let idx = ((st.code0 + st.code_span * frac).floor() as i64)
+                .rem_euclid(ch.code_len as i64) as usize;
+            let ph = st.phase0 + s as f64 * (st.dphase / spm as f64);
+            let (sp, cp) = ph.sin_cos();
+            let (i, q) = sample(s);
+            let iq = Complex { re: i, im: q };
+            let derot = Complex { re: cp, im: -sp };
+            let replica = ch.code[idx] as f64 * st.bit_sign;
+            let a = iq.mul(derot);
+            acc.re += a.re * replica;
+            acc.im += a.im * replica;
+        }
+        let expected = ch.amplitude * spm as f64 * stats.scale;
+        assert!(
+            acc.norm() > 0.4 * expected,
+            "peak {} expected {}",
+            acc.norm(),
+            expected
+        );
+        std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
     fn truth_rows_are_consistent() {
         let (nav, setup) = sample_setup();
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
@@ -696,6 +778,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             max_satellites: 1,
             galileo: false,
             galileo_e5b: false,
+            gps_l5: false,
             no_gps: false,
             gal_simple_clock: false,
             galileo_max_satellites: 0,

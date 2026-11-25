@@ -33,6 +33,7 @@ Signals and their GNSS-SDR templates:
 | `--signal` | Template | Notes |
 |---|---|---|
 | `GPS_L1CA` | `gnss-sdr_GPS_L1_ishort.conf` | GPS L1 C/A |
+| `GPS_L5` | `presets/gnss-sdr_GPS_L5.conf` | GPS L5 I5/Q5, CNAV |
 | `GAL_E1` | `gnss-sdr_Galileo_E1_ishort.conf` | Galileo E1-B/E1-C, I/NAV |
 | `GAL_E5B` | `presets/gnss-sdr_GAL_E5B.conf` | Galileo E5b-I/Q, I/NAV + CS100 |
 | `BDS_B1I` | `gnss-sdr_BDS_B1I_byte.conf` | adapted from `byte` to `ishort` |
@@ -45,12 +46,12 @@ Options:
 --tolerance-m <m>              Allowed 3-D error of the final/latest fix (default 100)
 --out/--log-dir <dir>          Output directory (default /tmp/gnss-validate/<sig>_<utc>)
 --truth <csv>                  Truth CSV (default: <iq-dir>/truth.csv if present)
---prns <list>                  BDS/E5b PRN list, e.g. 14,19,21,22,31,34,35,42
---channels <n>                 GPS/GAL channel count (default 8; BDS/E5b = #PRNs)
+--prns <list>                  GPS L5/BDS/E5b PRN list, e.g. 7,8,9,14,30,4
+--channels <n>                 GPS/GAL channel count (default 8; L5/BDS/E5b = #PRNs)
 --timeout <s>                  Wall-clock limit for gnss-sdr (default 900, 0 = none)
 ```
 
-For `BDS_B1I`, `BDS_B3I` and `GAL_E5B`, a PRN list is **required** (via `--prns`
+For `BDS_B1I`, `BDS_B3I`, `GAL_E5B` and `GPS_L5`, a PRN list is **required** (via `--prns`
 or a truth CSV). GNSS-SDR otherwise scans all PRNs sequentially on each channel,
 which is extremely slow. The truth CSV is read by `system`/`signal` columns, so
 B1I/B3I and E5b files work with the same format produced by `gnss-sim`.
@@ -68,7 +69,7 @@ directory and injects/removes:
 - `PVT.positioning_mode=Single` (sane for a finite file), 500 ms output;
 - all acquisition/tracking/telemetry/observables/PVT dumps off, RTCM server and
   TTY outputs off, RINEX/GPX/KML/GeoJSON output off;
-- BDS `Channels_<B1|B3>.count` / E5b `Channels_7X.count` and
+- BDS `Channels_<B1|B3>.count` / E5b `Channels_7X.count` / L5 `Channels_L5.count` and
   `ChannelN.satellite` from the PRN list.
 
 GNSS-SDR runs **inside the output directory**, so its log, NMEA and summary
@@ -171,6 +172,16 @@ BDS_RINEX=/home/emba/workspace/gnss/data/eph/eph_3e7c2676ff/nav.rnx
 scripts/validate_iq.sh /tmp/val/gen_e5b/rf.iq GAL_E5B 20460000 \
   --prns 36,6,11,5,4,34 \
   --lat 39.3357178 --lon -98.9008041 --alt 1795
+
+# GPS L5 (CNAV; data I5 + pilot Q5)
+./target/release/gnss-sim --rinex "$GPS_RINEX" --start 2026-11-25T20:05:00Z \
+  --duration 90 --fs 20460000 --gps-l5 --max-sat 6 --cn0 50 \
+  --lat 39.3357178 --lon -98.9008041 --alt 1795 --retime \
+  --out /tmp/val/gen_l5
+
+scripts/validate_iq.sh /tmp/val/gen_l5/rf.iq GPS_L5 20460000 \
+  --prns 7,8,9,14,30,4 \
+  --lat 39.3357178 --lon -98.9008041 --alt 1795
 ```
 
 Then run the harness against each `rf.iq`. Keep B1I recordings at ~120 s and
@@ -191,5 +202,11 @@ ephemeris but produce too few usable epochs for an RTKLIB fix.
   240 s recording then **PASSes** with 7 satellites, 3784 fixes and a 3-D error
   of 11.4 m. The `TOW update does not match` warnings are benign GNSS-SDR
   artifacts.
+- GPS L5 (2026-11-25, 90 s static) passed with 5 tracked satellites, CNAV
+  ephemeris/UTC/ionosphere decoded, 1495 fixes and an 80.3 m 3-D error. The
+  preset tracks the I5 data component and integrates one full 10 ms CNAV
+  symbol (`Tracking_L5.extend_correlation_symbols=10`); without that, 0.0.19
+  interpolates TOW at the 1 ms code rate and the pseudoranges acquire a
+  ~60 ms common bias, so PVT never converges.
 - Very large files are read at file-source speed; a 240 s / 20.46 Msps B3I
   recording takes tens of seconds, not four minutes.

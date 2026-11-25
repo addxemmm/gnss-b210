@@ -11,11 +11,13 @@ use gnss_core::beidou::{
 };
 use gnss_core::beidou_codes::{b1i_code, b3i_code, B3I_CHIPS, B3I_CHIP_RATE};
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
+use gnss_core::cnav::CnavMessage;
 use gnss_core::galileo::{
     GalileoAlmanac, GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE, E5B_CARRIER,
     E5B_CHIPS, E5B_CHIP_RATE,
 };
 use gnss_core::galileo_codes::{e1_code, e1c_secondary, e5b_code, e5b_pilot_secondary};
+use gnss_core::gps_l5_codes::{l5_code, L5Q_NH20, L5_CARRIER, L5_CHIPS, L5_CHIP_RATE};
 use gnss_core::lnav::{Almanac, NavMessage};
 use gnss_core::orbit::{doppler_from_delay_rate_at, solve_geometry, Geometry};
 use gnss_core::rinex::{Ephemeris, RinexNav, UtcParams};
@@ -53,6 +55,8 @@ pub enum NavSource {
         code: Vec<i8>,
         chip_ms: f64,
     },
+    /// GPS L5 I5 data: CNAV symbols at 100 sps with the I5 NH10 overlay.
+    GpsL5Data(CnavMessage),
     /// BeiDou B1I/B3I D1: navigation bits XORed with the 20-bit NH code.
     BeidouData(D1Message),
 }
@@ -564,6 +568,124 @@ pub fn build_galileo_e5b_channels(
     channels
 }
 
+/// Build GPS L5 I5 (data) and Q5 (pilot) channels.
+///
+/// Each satellite contributes two orthogonal BPSK(10) components at
+/// 1176.45 MHz.  The I5 channel carries CNAV at 100 sps with the NH10 overlay;
+/// the Q5 pilot carries the 20 ms NH20 sequence and no data.  Both components
+/// use 10230-chip codes at 10.23 Mchip/s (1 ms period).
+#[allow(clippy::too_many_arguments)]
+pub fn build_gps_l5_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Result<Vec<Channel>> {
+    let setups = select_channels(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    )?;
+    let utc = UtcParams::from_header(
+        nav.utc_a0,
+        nav.utc_a1,
+        nav.utc_tot,
+        nav.utc_wn_t,
+        leap_seconds,
+    );
+    let iono = nav.iono;
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+    let mut channels = Vec::with_capacity(setups.len() * 2);
+
+    for mut setup in setups {
+        let Some(i_code) = l5_code(setup.prn, false) else {
+            continue;
+        };
+        let Some(q_code) = l5_code(setup.prn, true) else {
+            continue;
+        };
+
+        // CNAV toe/toc have a 300 s LSB.  Retime the signal ephemeris to the
+        // same 300 s grid so the generated orbit and the broadcast parameters
+        // stay exactly consistent (important for arbitrary --retime starts).
+        let mut toe_tow = (setup.eph.toe.tow / 300.0).round() * 300.0;
+        let mut toe_week = setup.eph.week;
+        if toe_tow >= 604_800.0 {
+            toe_tow -= 604_800.0;
+            toe_week += 1;
+        }
+        if (toe_tow - setup.eph.toe.tow.rem_euclid(604_800.0)).abs() > 1e-6
+            || toe_week != setup.eph.week
+        {
+            setup.eph = setup.eph.retimed_to(GpsTime {
+                week: toe_week,
+                tow: toe_tow,
+            });
+        }
+
+        setup.doppler = gnss_core::orbit::doppler_from_delay_rate_at(
+            L5_CARRIER,
+            setup.range_rate / gnss_core::coords::C,
+        );
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        // I5 and Q5 share the satellite power equally in quadrature.
+        let amplitude = (cn0_linear / sample_rate).sqrt();
+
+        let cnav = CnavMessage::new(setup.eph.clone(), utc, iono);
+        let mut data = Channel {
+            setup: setup.clone(),
+            system: GnssSystem::Gps,
+            signal: "L5I",
+            gal_eph: None,
+            nav: NavSource::GpsL5Data(cnav),
+            code: i_code,
+            code_len: L5_CHIPS,
+            chip_rate: L5_CHIP_RATE,
+            carrier_hz: L5_CARRIER,
+            carrier_phase_offset: 0.0,
+            is_pilot: false,
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut data, start, path, n_ms);
+        channels.push(data);
+
+        let mut pilot = Channel {
+            setup,
+            system: GnssSystem::Gps,
+            signal: "L5Q",
+            gal_eph: None,
+            nav: NavSource::GalileoPilotSecondary {
+                code: L5Q_NH20.to_vec(),
+                chip_ms: 1.0,
+            },
+            code: q_code,
+            code_len: L5_CHIPS,
+            chip_rate: L5_CHIP_RATE,
+            carrier_hz: L5_CARRIER,
+            carrier_phase_offset: std::f64::consts::FRAC_PI_2,
+            is_pilot: true,
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut pilot, start, path, n_ms);
+        channels.push(pilot);
+    }
+    Ok(channels)
+}
+
 /// Build BeiDou B1I or B3I channels (D1 navigation message, one component per SV).
 #[allow(clippy::too_many_arguments)]
 pub fn build_beidou_channels(
@@ -724,6 +846,10 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                     let v = code[idx.rem_euclid(code.len() as i64) as usize];
                     v as f64
                 }
+                NavSource::GpsL5Data(nav) => {
+                    // 100 sps CNAV symbol with the 1 kchip/s I5 NH10 overlay.
+                    nav.data_sign(tx0 + 0.5e-3)
+                }
                 NavSource::BeidouData(nav) => {
                     // Sample the middle of the millisecond so the nav bit and
                     // the NH chip are unambiguously in the same 20 ms symbol.
@@ -820,4 +946,107 @@ pub fn truth_rows(
         }
     }
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::trajectory::RxPath;
+    use gnss_core::time::from_gps_civil;
+
+    const SAMPLE_RINEX: &str = "\
+     2              NAVIGATION DATA                         RINEX VERSION / TYPE
+CCRINEXN V1.6.0 UX  CDDIS               02-JAN-22 18:31     PGM / RUN BY / DATE
+IGS BROADCAST EPHEMERIS FILE                                COMMENT
+    0.1211D-07 -0.7451D-08 -0.5960D-07  0.1192D-06          ION ALPHA
+    0.1167D+06 -0.2458D+06 -0.6554D+05  0.1114D+07          ION BETA
+    0.279396772385D-08 0.799360577730D-14   147456     2191 DELTA-UTC: A0,A1,T,W
+    18                                                      LEAP SECONDS
+                                                            END OF HEADER
+ 1 22  1  1  0  0  0.0 0.469126738608D-03-0.100044417195D-10 0.000000000000D+00
+    0.390000000000D+02-0.141125000000D+03 0.398838041777D-08-0.624294238235D+00
+   -0.736303627491D-05 0.112181392033D-01 0.469572842121D-05 0.515367499542D+04
+    0.518400000000D+06-0.316649675369D-07-0.103661124009D+01 0.195577740669D-06
+    0.986418769490D+00 0.299750000000D+03 0.884087601569D+00-0.813355308085D-08
+   -0.377872882780D-09 0.100000000000D+01 0.219000000000D+04 0.000000000000D+00
+    0.200000000000D+01 0.000000000000D+00 0.512227416039D-08 0.390000000000D+02
+    0.511218000000D+06 0.400000000000D+01 0.000000000000D+00 0.000000000000D+00
+ ";
+
+    fn l5_channels() -> Vec<Channel> {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX).unwrap();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        build_gps_l5_channels(&nav, start, &path, 0.005, 20_460_000.0, 18, -90.0, 1, 45.0).unwrap()
+    }
+
+    #[test]
+    fn gps_l5_builds_two_components_per_satellite() {
+        let channels = l5_channels();
+        assert_eq!(channels.len(), 2);
+        let data = &channels[0];
+        let pilot = &channels[1];
+        assert_eq!(data.system, GnssSystem::Gps);
+        assert_eq!(data.signal, "L5I");
+        assert_eq!(pilot.signal, "L5Q");
+        assert!(!data.is_pilot);
+        assert!(pilot.is_pilot);
+        assert_eq!(data.carrier_hz, L5_CARRIER);
+        assert_eq!(pilot.carrier_hz, L5_CARRIER);
+        assert_eq!(data.code_len, L5_CHIPS);
+        assert_eq!(pilot.code_len, L5_CHIPS);
+        assert_eq!(data.chip_rate, L5_CHIP_RATE);
+        assert_eq!(pilot.chip_rate, L5_CHIP_RATE);
+        assert_ne!(data.code, pilot.code);
+        assert_eq!(data.carrier_phase_offset, 0.0);
+        assert!((pilot.carrier_phase_offset - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        assert!((data.steps[0].code_span - L5_CHIPS as f64).abs() < 1.0);
+    }
+
+    #[test]
+    fn gps_l5_truth_rows_contain_only_the_data_component() {
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels = l5_channels();
+        let rows = truth_rows(&channels, start, 0.2, &path, 0.1, 18);
+        assert_eq!(rows.len(), 3);
+        for row in &rows {
+            assert_eq!(row.system, "GPS");
+            assert_eq!(row.signal, "L5I");
+            assert!(row.doppler_hz.abs() < 20_000.0);
+        }
+    }
+
+    #[test]
+    fn gps_l5_retime_uses_the_300_second_cnav_grid() {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX).unwrap();
+        let target = gnss_core::time::GpsTime {
+            week: 2190,
+            tow: 100_000.0,
+        };
+        let retimed = nav.retimed_to(target);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels = build_gps_l5_channels(
+            &retimed,
+            target,
+            &path,
+            0.005,
+            20_460_000.0,
+            18,
+            -90.0,
+            1,
+            45.0,
+        )
+        .unwrap();
+        let toe = channels[0].setup.eph.toe.tow;
+        assert!(
+            (toe - 99900.0).abs() < 1e-6,
+            "toe {toe} should be on the 300 s CNAV grid"
+        );
+    }
+
+    #[test]
+    fn gps_l5_rejects_bad_prn_ranges() {
+        assert!(gnss_core::gps_l5_codes::l5_code(33, false).is_none());
+    }
 }
