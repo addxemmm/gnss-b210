@@ -17,8 +17,8 @@ use serde_json::json;
 
 use crate::plan::{
     build_beidou_channels, build_channels, build_galileo_channels, build_galileo_e5a_channels,
-    build_galileo_e5b_channels, build_gps_l2c_channels, build_gps_l5_channels, select_channels,
-    truth_rows,
+    build_galileo_e5b_channels, build_gps_l1c_channels, build_gps_l2c_channels,
+    build_gps_l5_channels, select_channels, truth_rows,
 };
 use crate::trajectory::RxPath;
 
@@ -48,6 +48,8 @@ pub struct SimConfig {
     pub gps_l5: bool,
     /// Transmit GPS L2C CM/CL (CNAV, 1227.60 MHz) instead of L1 C/A.
     pub gps_l2c: bool,
+    /// Transmit GPS L1C (L1C-D + L1C-P, CNAV-2, 1575.42 MHz) instead of L1 C/A.
+    pub gps_l1c: bool,
     /// Suppress GPS L1 C/A (used for Galileo-only scenarios).
     pub no_gps: bool,
     /// Broadcast/generate zero Galileo clock and group delay (diagnostic).
@@ -95,6 +97,8 @@ pub struct SatelliteSummary {
     pub cn0: f64,
     pub toe: GpsTime,
     pub iode: u16,
+    /// True for pilot components (L1C-P, E1-C, E5-Q, L5Q).
+    pub is_pilot: bool,
 }
 
 /// Run the complete generation pipeline.
@@ -119,6 +123,12 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     if cfg.gps_l2c && cfg.sample_rate < 2_046_000.0 {
         bail!(
             "--fs must be at least 2.046 Msps for BPSK(1) L2C, got {:.0}",
+            cfg.sample_rate
+        );
+    }
+    if cfg.gps_l1c && cfg.sample_rate < 2_046_000.0 {
+        bail!(
+            "--fs must be at least 2.046 Msps for BOC(1,1) L1C, got {:.0}",
             cfg.sample_rate
         );
     }
@@ -147,7 +157,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         .with_context(|| format!("cannot create output directory {}", cfg.out_dir.display()))?;
 
     progress("selecting satellites", 0.0);
-    let gps_setups = if cfg.no_gps || cfg.gps_l5 || cfg.gps_l2c {
+    let gps_setups = if cfg.no_gps || cfg.gps_l5 || cfg.gps_l2c || cfg.gps_l1c {
         Vec::new()
     } else {
         match select_channels(
@@ -191,6 +201,39 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         bail!(
             "GPS L2C cannot be combined with GPS L5, Galileo or BeiDou; simulate one system at a time"
         );
+    }
+    if cfg.gps_l1c
+        && (cfg.gps_l5
+            || cfg.gps_l2c
+            || cfg.galileo
+            || cfg.galileo_e5a
+            || cfg.galileo_e5b
+            || cfg.beidou)
+    {
+        bail!(
+            "GPS L1C cannot be combined with GPS L5/L2C, Galileo or BeiDou; simulate one system at a time"
+        );
+    }
+    if cfg.gps_l1c {
+        progress("adding GPS L1C channels", 0.05);
+        let l1c = build_gps_l1c_channels(
+            &cfg.nav,
+            cfg.start,
+            &cfg.rx,
+            cfg.duration,
+            cfg.sample_rate,
+            cfg.leap_seconds,
+            cfg.elevation_mask_deg,
+            cfg.max_satellites,
+            cfg.cn0_dbhz,
+        )?;
+        if l1c.is_empty() {
+            bail!(
+                "no healthy GPS satellites above {:.1} deg elevation at the start time",
+                cfg.elevation_mask_deg
+            );
+        }
+        channels.extend(l1c);
     }
     if cfg.gps_l5 {
         progress("adding GPS L5 channels", 0.05);
@@ -379,6 +422,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cn0: c.setup.cn0_dbhz,
             toe: c.setup.eph.toe,
             iode: c.setup.eph.iode,
+            is_pilot: c.is_pilot,
         })
         .collect();
 
@@ -417,6 +461,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "galileo_e5b": cfg.galileo_e5b,
             "gps_l5": cfg.gps_l5,
             "gps_l2c": cfg.gps_l2c,
+            "gps_l1c": cfg.gps_l1c,
             "galileo_max_satellites": cfg.galileo_max_satellites,
             "beidou": cfg.beidou,
             "beidou_b3i": cfg.beidou_b3i,
@@ -445,7 +490,8 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "doppler_hz": s.doppler,
             "cn0_dbhz": s.cn0,
             "toe_gps": {"week": s.toe.week, "tow": s.toe.tow},
-            "iode": s.iode
+            "iode": s.iode,
+            "is_pilot": s.is_pilot
         })).collect::<Vec<_>>(),
         "outputs": {
             "rf_iq": {
@@ -481,7 +527,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "ionosphere": "none (0 m)",
             "troposphere": "none (0 m)",
             "multipath": "none",
-            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I)"
+            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); GPS CNAV-2 subframes 2-3 (L1C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I)"
         }
     });
     let manifest_path = cfg.out_dir.join("manifest.json");
@@ -849,6 +895,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             galileo_e5b: false,
             gps_l5: false,
             gps_l2c: false,
+            gps_l1c: false,
             no_gps: false,
             gal_simple_clock: false,
             galileo_max_satellites: 0,
@@ -923,6 +970,114 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             odd > 0.5 * expected,
             "odd (CL) slots must stay data-free, got {odd}"
         );
+        std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn gps_l1c_iq_has_a_data_correlation_peak() {
+        use crate::plan::build_gps_l1c_channels;
+        let (nav, _) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 5_000_000.0;
+        let duration = 0.002;
+        let channels =
+            build_gps_l1c_channels(&nav, start, &path, duration, fs, 18, -90.0, 1, 45.0).unwrap();
+        assert_eq!(channels.len(), 2);
+        let total = (duration * fs).round() as u64;
+        let file = std::env::temp_dir().join("gnss_synth_l1c_iq_test.bin");
+        let stats =
+            crate::synth::generate_iq(&file, &channels, total, fs, 7, 3000.0, |_| {}).unwrap();
+        assert_eq!(stats.samples, total);
+
+        let bytes = std::fs::read(&file).unwrap();
+        let sample = |i: usize| -> (f64, f64) {
+            let o = i * 4;
+            (
+                i16::from_le_bytes([bytes[o], bytes[o + 1]]) as f64,
+                i16::from_le_bytes([bytes[o + 2], bytes[o + 3]]) as f64,
+            )
+        };
+        let ch = &channels[0];
+        // Correlate the second millisecond so the 10 ms code period and the
+        // continuous code-phase plan are both exercised.
+        let st = &ch.steps[1];
+        let spm = 5000usize;
+        let mut acc = Complex { re: 0.0, im: 0.0 };
+        for s in 0..spm {
+            let frac = s as f64 / spm as f64;
+            let code_phase = st.code0 + st.code_span * frac;
+            let idx = (code_phase.floor() as i64).rem_euclid(ch.code_len as i64) as usize;
+            let ph = st.phase0 + s as f64 * (st.dphase / spm as f64);
+            let (sp, cp) = ph.sin_cos();
+            let (i, q) = sample(spm + s);
+            let iq = Complex { re: i, im: q };
+            let derot = Complex { re: cp, im: -sp };
+            // BOC(1,1) on the continuous code phase, matching the synthesizer.
+            let frac_chip = code_phase - code_phase.floor();
+            let sub = if frac_chip < 0.5 { 1.0 } else { -1.0 };
+            let replica = ch.code[idx] as f64 * st.bit_sign * sub;
+            let a = iq.mul(derot);
+            acc.re += a.re * replica;
+            acc.im += a.im * replica;
+        }
+        let expected = ch.amplitude * spm as f64 * stats.scale;
+        assert!(
+            acc.norm() > 0.4 * expected,
+            "peak {} expected {}",
+            acc.norm(),
+            expected
+        );
+        // The recovered I-phase sign must match the planned CNAV-2 symbol.
+        assert!(
+            acc.re * st.bit_sign > 0.0,
+            "data sign mismatch: corr {:.1} bit_sign {:.0}",
+            acc.re,
+            st.bit_sign
+        );
+        std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn tmboc_uses_six_subcarrier_half_periods_on_selected_chips() {
+        // Chip 0 of each 33-chip block uses BOC(6,1); chip 1 uses BOC(1,1).
+        use crate::plan::build_gps_l1c_channels;
+        let (nav, _) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 20_460_000.0;
+        let mut channels =
+            build_gps_l1c_channels(&nav, start, &path, 0.001, fs, 18, -90.0, 1, 45.0).unwrap();
+        let mut pilot = channels.remove(1);
+        assert_eq!(pilot.subcarrier, crate::plan::Subcarrier::Tmboc);
+        pilot.code = vec![1i8; pilot.code_len];
+        pilot.amplitude = 10.0;
+        for step in &mut pilot.steps {
+            step.code0 = 0.0;
+            step.code_span = 1023.0;
+            step.phase0 = 0.0;
+            step.dphase = 0.0;
+            step.bit_sign = 1.0;
+        }
+        let channels = vec![pilot];
+        let file = std::env::temp_dir().join("gnss_synth_l1c_tmboc_test.bin");
+        let total = 20_460u64;
+        crate::synth::generate_iq(&file, &channels, total, fs, 1, 3000.0, |_| {}).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        let sample_i = |i: usize| -> f64 {
+            let o = i * 4;
+            i16::from_le_bytes([bytes[o], bytes[o + 1]]) as f64
+        };
+        let changes = |from: usize, to: usize| -> usize {
+            (from + 1..to)
+                .filter(|&i| (sample_i(i) > 0.0) != (sample_i(i - 1) > 0.0))
+                .count()
+        };
+        // 20 samples per chip at 20.46 Msps.
+        let boc6 = changes(0, 20);
+        let boc1 = changes(20, 40);
+        assert!(boc6 >= 6, "BOC(6,1) chip had only {boc6} sign changes");
+        assert_eq!(boc1, 1, "BOC(1,1) chip had {boc1} sign changes");
         std::fs::remove_file(&file).ok();
     }
 

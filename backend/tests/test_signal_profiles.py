@@ -129,3 +129,51 @@ def test_gps_l2c_profile_is_registered() -> None:
     assert profile["fs"] == 2_046_000.0
     assert profile["mcr_hz"] == 40_920_000
     assert profile["modulation"] == "BPSK(1)"
+
+
+def test_gps_l1c_signal_profile() -> None:
+    profile = _signal_defaults("GPS L1C")
+    assert profile["galileo"] is False
+    assert profile["beidou"] is False
+    assert profile["b3i"] is False
+    assert profile["e5a"] is False
+    assert profile["e5b"] is False
+    assert profile["gps_l5"] is False
+    assert profile["gps_l2c"] is False
+    assert profile["l1c"] is True
+    assert profile["carrier"] == 1_575_420_000.0
+    assert profile["min_fs"] == 2_046_000.0
+    assert SIGNAL_RF["GPS L1C"] == (1_575_420_000.0, 2_046_000.0)
+
+
+def test_gps_l1c_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "job_dir", lambda job_id: tmp_path / job_id)
+    job = {
+        "id": "l1c-test",
+        "params": {
+            "rinex": "nav.rnx",
+            "start": "2026-11-25T09:00:00Z",
+            "gps_l1c": True,
+        },
+    }
+    cmd = jobs._build_cmd(job)
+    assert "--gps-l1c" in cmd
+
+
+def test_gps_l1c_profile_is_registered() -> None:
+    from app.services.defaults import SIGNAL_PROFILES
+
+    profile = SIGNAL_PROFILES["GPS L1C"]
+    assert profile["fs"] == 2_500_000.0
+    assert profile["mcr_hz"] == 40_000_000
+    assert "TMBOC" in profile["modulation"]
+    assert "self-check" in profile["note"] or "自检" in profile["note"]
+
+
+def test_gps_l1c_capability_is_implemented_but_self_check_only() -> None:
+    from app.api.gnss import SIGNALS
+
+    entry = next(s for s in SIGNALS if s["system"] == "GPS" and s["signal"] == "L1C")
+    assert entry["status"] == "implemented"
+    assert entry["min_fs_msps"] == 2.046
+    assert "自检" in entry["note"]

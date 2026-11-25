@@ -1,4 +1,11 @@
-# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C（已完成）、BeiDou B2a（下一步）
+# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C（已完成）、GPS L1C（信号链完成、仅自检）、BeiDou B2a（下一步）
+
+> **状态（2026-11-25 增补）**
+> - **GPS L1C：信号链已完成、仅有自检**（commit 见 `feat/gps-l1c`）。Weil 码、
+>   1800 chip 导频二级码、CNAV-2（BCH(51,8) + LDPC(1200,600)/(548,274) +
+>   CRC-24Q + 46×38 交织）、L1C-D BOC(1,1) + L1C-P TMBOC(6,1,4/33) 正交、
+>   1575.42 MHz、最小 2.046 Msps。GNSS-SDR 无 L1C 接收链，`validate_iq.sh
+>   GPS_L1C` 只报告 SELF-CHECK ONLY；接收机验收待后续。
 
 > **状态（2026-11-25）**
 > - **Galileo E5b：已完成并验证**（commit `ea8ecc9`）。`validate_iq.sh GAL_E5B` PASS：
