@@ -65,6 +65,7 @@ def status() -> dict:
 SUPPORTED_SIGNALS = {
     "GPS L1 C/A",
     "Galileo E1",
+    "Galileo E5a",
     "Galileo E5b",
     "BeiDou B1I",
     "BeiDou B3I",
@@ -78,7 +79,7 @@ def start(req: QuickStart) -> dict:
             status_code=400,
             detail=(
                 f"信号 {req.signal} 尚未实现，当前支持 GPS L1 C/A、"
-                "Galileo E1/E5b 与 BeiDou B1I/B3I（单系统）"
+                "Galileo E1/E5a/E5b 与 BeiDou B1I/B3I（单系统）"
             ),
         )
     if req.tx and not settings.allow_tx:

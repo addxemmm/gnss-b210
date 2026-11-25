@@ -14,6 +14,7 @@
 #   GPS_L1CA   GPS L1 C/A          -> gnss-sdr_GPS_L1_ishort.conf
 #   GPS_L5     GPS L5 (CNAV)       -> presets/gnss-sdr_GPS_L5.conf
 #   GAL_E1     Galileo E1 (I/NAV)  -> gnss-sdr_Galileo_E1_ishort.conf
+#   GAL_E5A    Galileo E5a (F/NAV) -> presets/gnss-sdr_GAL_E5A.conf
 #   GAL_E5B    Galileo E5b         -> presets/gnss-sdr_GAL_E5B.conf
 #   BDS_B1I    BeiDou B1I          -> gnss-sdr_BDS_B1I_byte.conf (adapted to ishort)
 #   BDS_B3I    BeiDou B3I          -> gnss-sdr_BDS_B3I_short.conf
@@ -34,7 +35,7 @@ usage() {
 Usage: $PROG <iq-file> --signal <sig> --fs <hz> [options]
        $PROG <iq-file> <sig> <hz> [outdir] [options]
 
-Signals: GPS_L1CA | GPS_L5 | GAL_E1 | GAL_E5B | BDS_B1I | BDS_B3I
+Signals: GPS_L1CA | GPS_L5 | GAL_E1 | GAL_E5A | GAL_E5B | BDS_B1I | BDS_B3I
 
 Options:
   --signal <sig>        Signal type (see above). Also accepted positionally.
@@ -101,7 +102,7 @@ if [ -z "${OUT:-}" ] && [ "${#POSITIONAL[@]}" -ge 4 ]; then OUT="${POSITIONAL[3]
 [ -n "$IQ" ] || { usage >&2; die "missing IQ file"; }
 [ -f "$IQ" ] || die "IQ file not found: $IQ"
 [ -r "$IQ" ] || die "IQ file not readable: $IQ"
-[ -n "${SIGNAL:-}" ] || die "missing --signal (GPS_L1CA|GPS_L5|GAL_E1|GAL_E5B|BDS_B1I|BDS_B3I)"
+[ -n "${SIGNAL:-}" ] || die "missing --signal (GPS_L1CA|GPS_L5|GAL_E1|GAL_E5A|GAL_E5B|BDS_B1I|BDS_B3I)"
 
 normalize_signal() {
   local s
@@ -110,6 +111,7 @@ normalize_signal() {
     GPSL1CA|GPSL1|GPS|L1CA|L1) echo GPS_L1CA ;;
     GPSL5|GPSL5I|L5|L5I) echo GPS_L5 ;;
     GALE1|GALILEOE1|GALILEO|E1) echo GAL_E1 ;;
+    GALE5A|GALILEOE5A|E5A) echo GAL_E5A ;;
     GALE5B|GALILEOE5B|E5B) echo GAL_E5B ;;
     BDSB1I|BEIDOUB1I|B1I) echo BDS_B1I ;;
     BDSB3I|BEIDOUB3I|B3I) echo BDS_B3I ;;
@@ -129,6 +131,9 @@ case "$SIGNAL" in
   GAL_E1)
     BASE="$CONF_DIR/gnss-sdr_Galileo_E1_ishort.conf"
     PREFIX=1B; SIGCODE=1B; DEFAULT_CHANNELS=8 ;;
+  GAL_E5A)
+    BASE="$REPO_PRESETS/gnss-sdr_GAL_E5A.conf"
+    PREFIX=5X; SIGCODE=5X; DEFAULT_CHANNELS=6 ;;
   GAL_E5B)
     BASE="$REPO_PRESETS/gnss-sdr_GAL_E5B.conf"
     PREFIX=7X; SIGCODE=7X; DEFAULT_CHANNELS=6 ;;
@@ -220,6 +225,8 @@ import csv, sys
 path, sig = sys.argv[1], sys.argv[2]
 if sig == "GPS_L5":
     want = "L5I"
+elif sig == "GAL_E5A":
+    want = "E5A-I"
 elif sig == "GAL_E5B":
     want = "E5B-I"
 elif sig == "BDS_B1I":
@@ -234,6 +241,9 @@ try:
             signal = (row.get("signal") or "").strip().upper()
             if sig == "GPS_L5":
                 if not ("gps" in system or signal.startswith("L5")):
+                    continue
+            elif sig == "GAL_E5A":
+                if not ("galileo" in system or signal.startswith("E5A")):
                     continue
             elif sig == "GAL_E5B":
                 if not ("galileo" in system or signal.startswith("E5B")):
@@ -256,7 +266,7 @@ PY
 )"
 fi
 
-if [ "$SIGNAL" = "BDS_B1I" ] || [ "$SIGNAL" = "BDS_B3I" ] || [ "$SIGNAL" = "GAL_E5B" ] || [ "$SIGNAL" = "GPS_L5" ]; then
+if [ "$SIGNAL" = "BDS_B1I" ] || [ "$SIGNAL" = "BDS_B3I" ] || [ "$SIGNAL" = "GAL_E5A" ] || [ "$SIGNAL" = "GAL_E5B" ] || [ "$SIGNAL" = "GPS_L5" ]; then
   if [ -z "$PRNS" ]; then
     die "$SIGNAL needs an explicit PRN list: pass --prns 14,19,... or --truth <csv>"
   fi

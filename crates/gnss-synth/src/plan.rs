@@ -12,11 +12,14 @@ use gnss_core::beidou::{
 use gnss_core::beidou_codes::{b1i_code, b3i_code, B3I_CHIPS, B3I_CHIP_RATE};
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
 use gnss_core::cnav::CnavMessage;
+use gnss_core::fnav::FnavMessage;
 use gnss_core::galileo::{
-    GalileoAlmanac, GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE, E5B_CARRIER,
-    E5B_CHIPS, E5B_CHIP_RATE,
+    GalileoAlmanac, GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE, E5A_CARRIER,
+    E5A_CHIPS, E5A_CHIP_RATE, E5B_CARRIER, E5B_CHIPS, E5B_CHIP_RATE,
 };
-use gnss_core::galileo_codes::{e1_code, e1c_secondary, e5b_code, e5b_pilot_secondary};
+use gnss_core::galileo_codes::{
+    e1_code, e1c_secondary, e5a_code, e5a_pilot_secondary, e5b_code, e5b_pilot_secondary,
+};
 use gnss_core::gps_l5_codes::{l5_code, L5Q_NH20, L5_CARRIER, L5_CHIPS, L5_CHIP_RATE};
 use gnss_core::lnav::{Almanac, NavMessage};
 use gnss_core::orbit::{doppler_from_delay_rate_at, solve_geometry, Geometry};
@@ -50,6 +53,9 @@ pub enum NavSource {
     Gps(NavMessage),
     /// Galileo E1-B: one I/NAV symbol per 4 ms code period.
     GalileoData(InavMessage),
+    /// Galileo E5a-I: one F/NAV symbol per 20 ms, multiplied by the 20-chip
+    /// data secondary code.
+    GalileoFnavData(FnavMessage),
     /// Galileo E1-C pilot: no data, only the CS251 secondary code.
     GalileoPilotSecondary {
         code: Vec<i8>,
@@ -568,6 +574,128 @@ pub fn build_galileo_e5b_channels(
     channels
 }
 
+/// Build Galileo E5a-I (data) and E5a-Q (pilot) channels.
+///
+/// E5a and E5b share the same 10230-chip Gold-code family and CS100 pilot
+/// secondary code; only the carrier (1176.45 MHz) and the navigation message
+/// (F/NAV) differ.  The E5a-I data channel additionally carries the 20-chip
+/// data secondary code.
+#[allow(clippy::too_many_arguments)]
+pub fn build_galileo_e5a_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+    simple_clock: bool,
+) -> Vec<Channel> {
+    let setups = select_galileo(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    );
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+    let almanac = build_galileo_almanac(nav, start);
+    let mut channels = Vec::with_capacity(setups.len() * 2);
+    for (setup, mut gal) in setups {
+        if simple_clock {
+            gal.af0 = 0.0;
+            gal.af1 = 0.0;
+            gal.af2 = 0.0;
+            gal.bgd_e5a_e1 = 0.0;
+            gal.bgd_e5b_e1 = 0.0;
+        }
+        let Some(i_code) = e5a_code(gal.svid, false) else {
+            continue;
+        };
+        let Some(q_code) = e5a_code(gal.svid, true) else {
+            continue;
+        };
+        let Some(secondary) = e5a_pilot_secondary(gal.svid) else {
+            continue;
+        };
+        let mut setup = setup;
+        setup.doppler = gnss_core::orbit::doppler_from_delay_rate_at(
+            E5A_CARRIER,
+            setup.range_rate / gnss_core::coords::C,
+        );
+        let setup = ChannelSetup {
+            eph: {
+                let mut eph = gal.as_ephemeris();
+                // E5a uses the E5a/E1 group delay, matching F/NAV page 1.
+                eph.tgd = gal.bgd_e5a_e1;
+                eph
+            },
+            ..setup
+        };
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        let amplitude = (cn0_linear / sample_rate).sqrt();
+        let week = setup.eph.week;
+        let utc = GalileoUtc {
+            a0: 0.0,
+            a1: 0.0,
+            tot: 0,
+            wn0t: ((week - 1024).rem_euclid(256)) as u8,
+            wn_lsf: ((week - 1024).rem_euclid(256)) as u8,
+            dn: 7,
+            dt_ls: leap_seconds.clamp(0, 127) as i8,
+            dt_lsf: leap_seconds.clamp(0, 127) as i8,
+        };
+        let fnav = FnavMessage::new(gal.clone(), utc, nav.gal_iono, week, almanac.clone());
+
+        let mut data = Channel {
+            setup: setup.clone(),
+            system: GnssSystem::Galileo,
+            signal: "E5a-I",
+            gal_eph: Some(gal.clone()),
+            nav: NavSource::GalileoFnavData(fnav),
+            code: i_code,
+            code_len: E5A_CHIPS,
+            chip_rate: E5A_CHIP_RATE,
+            carrier_hz: E5A_CARRIER,
+            carrier_phase_offset: 0.0,
+            is_pilot: false,
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut data, start, path, n_ms);
+        channels.push(data);
+
+        let mut pilot = Channel {
+            setup,
+            system: GnssSystem::Galileo,
+            signal: "E5a-Q",
+            gal_eph: Some(gal),
+            nav: NavSource::GalileoPilotSecondary {
+                code: secondary.to_vec(),
+                chip_ms: 1.0,
+            },
+            code: q_code,
+            code_len: E5A_CHIPS,
+            chip_rate: E5A_CHIP_RATE,
+            carrier_hz: E5A_CARRIER,
+            carrier_phase_offset: std::f64::consts::FRAC_PI_2,
+            is_pilot: true,
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut pilot, start, path, n_ms);
+        channels.push(pilot);
+    }
+    channels
+}
+
 /// Build GPS L5 I5 (data) and Q5 (pilot) channels.
 ///
 /// Each satellite contributes two orthogonal BPSK(10) components at
@@ -841,6 +969,11 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                         1.0
                     }
                 }
+                NavSource::GalileoFnavData(nav) => {
+                    // F/NAV symbols are 20 ms long and carry the 20-chip
+                    // E5a-I data secondary code.
+                    nav.data_sign(tx0 + 0.5e-3)
+                }
                 NavSource::GalileoPilotSecondary { code, chip_ms } => {
                     let idx = ((tx0 + 0.5e-3) / (*chip_ms * 1.0e-3)).floor() as i64;
                     let v = code[idx.rem_euclid(code.len() as i64) as usize];
@@ -1048,5 +1181,166 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
     #[test]
     fn gps_l5_rejects_bad_prn_ranges() {
         assert!(gnss_core::gps_l5_codes::l5_code(33, false).is_none());
+    }
+
+    /// Minimal RINEX 3 Galileo file with one healthy record (SVID 2).
+    fn galileo_sample_rinex() -> String {
+        let values = [
+            0.469126738608e-3,   // af0
+            -0.100044417195e-10, // af1
+            0.0,                 // af2
+            16.0,                // IODnav
+            39.0,                // Crs
+            0.398838041777e-8,   // delta_n
+            -0.624294238235,     // M0
+            -0.736303627491e-5,  // Cuc
+            0.112181392033e-1,   // e
+            0.469572842121e-5,   // Cus
+            0.515367499542e4,    // sqrt(A)
+            0.518400000000e6,    // toe (2022-01-01 00:00 GPST)
+            -0.316649675369e-7,  // Cic
+            -0.103661124009e1,   // Omega0
+            0.195577740669e-6,   // Cis
+            0.986418769490,      // i0
+            0.299750000000e3,    // Crc
+            0.884087601569,      // omega
+            -0.813355308085e-8,  // Omega_dot
+            -0.377872882780e-9,  // i_dot
+            1.0,                 // data sources
+            2190.0,              // GST week
+            0.0,                 // spare
+            0.2,                 // SISA
+            0.0,                 // health
+            0.512227416039e-8,   // BGD E5a/E1
+            0.0,                 // BGD E5b/E1
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        let mut s = String::from(
+            "     3.03           N: GNSS NAV DATA    G: GALILEO         RINEX VERSION / TYPE\n\
+             \x20                                                            END OF HEADER\n",
+        );
+        s.push_str("E02 2022 01 01 00 00 00");
+        for v in &values[..3] {
+            s.push_str(&format!("{v:19.12E}"));
+        }
+        s.push('\n');
+        for line in 0..7 {
+            s.push_str("    ");
+            for v in &values[3 + line * 4..3 + line * 4 + 4] {
+                s.push_str(&format!("{v:19.12E}"));
+            }
+            s.push('\n');
+        }
+        s
+    }
+
+    fn e5a_channels() -> Vec<Channel> {
+        let nav = RinexNav::parse_str(&galileo_sample_rinex()).unwrap();
+        assert_eq!(nav.galileo.len(), 1);
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 0.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        build_galileo_e5a_channels(
+            &nav,
+            start,
+            &path,
+            0.005,
+            20_460_000.0,
+            18,
+            -90.0,
+            1,
+            45.0,
+            false,
+        )
+    }
+
+    #[test]
+    fn galileo_e5a_builds_two_components_per_satellite() {
+        let channels = e5a_channels();
+        assert_eq!(channels.len(), 2);
+        let data = &channels[0];
+        let pilot = &channels[1];
+        assert_eq!(data.system, GnssSystem::Galileo);
+        assert_eq!(data.signal, "E5a-I");
+        assert_eq!(pilot.signal, "E5a-Q");
+        assert!(!data.is_pilot);
+        assert!(pilot.is_pilot);
+        assert_eq!(data.carrier_hz, E5A_CARRIER);
+        assert_eq!(pilot.carrier_hz, E5A_CARRIER);
+        assert_eq!(data.code_len, E5A_CHIPS);
+        assert_eq!(pilot.code_len, E5A_CHIPS);
+        assert_eq!(data.chip_rate, E5A_CHIP_RATE);
+        assert_eq!(pilot.chip_rate, E5A_CHIP_RATE);
+        assert_ne!(data.code, pilot.code);
+        assert_eq!(data.carrier_phase_offset, 0.0);
+        assert!((pilot.carrier_phase_offset - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        assert!((data.steps[0].code_span - E5A_CHIPS as f64).abs() < 1.0);
+        assert_eq!(data.steps.len(), 5);
+        // The E5a-I data channel carries the 20-chip secondary code, so its
+        // sign changes within a 20 ms F/NAV symbol; the pilot's CS100 code is
+        // one chip per ms as well.
+        assert!(matches!(data.nav, NavSource::GalileoFnavData(_)));
+        assert!(matches!(
+            pilot.nav,
+            NavSource::GalileoPilotSecondary { chip_ms: 1.0, .. }
+        ));
+    }
+
+    #[test]
+    fn galileo_e5a_truth_rows_contain_only_the_data_component() {
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 0.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels = e5a_channels();
+        let rows = truth_rows(&channels, start, 0.2, &path, 0.1, 18);
+        assert_eq!(rows.len(), 3);
+        for row in &rows {
+            assert_eq!(row.system, "Galileo");
+            assert_eq!(row.signal, "E5a-I");
+            assert_eq!(row.prn, 2);
+            assert!(row.doppler_hz.abs() < 20_000.0);
+        }
+    }
+
+    #[test]
+    fn galileo_e5a_iq_has_a_correlation_peak() {
+        let channels = e5a_channels();
+        let fs = 20_460_000.0;
+        let total = 2 * 20_460u64;
+        let file = std::env::temp_dir().join("gnss_synth_e5a_iq_test.bin");
+        let stats =
+            crate::synth::generate_iq(&file, &channels, total, fs, 7, 3000.0, |_| {}).unwrap();
+        assert_eq!(stats.samples, total);
+
+        let bytes = std::fs::read(&file).unwrap();
+        let sample = |i: usize| -> (f64, f64) {
+            let o = i * 4;
+            (
+                i16::from_le_bytes([bytes[o], bytes[o + 1]]) as f64,
+                i16::from_le_bytes([bytes[o + 2], bytes[o + 3]]) as f64,
+            )
+        };
+        let ch = &channels[0];
+        let st = &ch.steps[0];
+        let spm = 20_460usize;
+        let mut acc = (0.0f64, 0.0f64);
+        for s in 0..spm {
+            let frac = s as f64 / spm as f64;
+            let idx = ((st.code0 + st.code_span * frac).floor() as i64)
+                .rem_euclid(ch.code_len as i64) as usize;
+            let ph = st.phase0 + s as f64 * (st.dphase / spm as f64);
+            let (sp, cp) = ph.sin_cos();
+            let (i, q) = sample(s);
+            let re = i * cp + q * sp;
+            let im = -i * sp + q * cp;
+            let replica = ch.code[idx] as f64 * st.bit_sign;
+            acc.0 += re * replica;
+            acc.1 += im * replica;
+        }
+        let peak = (acc.0 * acc.0 + acc.1 * acc.1).sqrt();
+        let expected = ch.amplitude * spm as f64 * stats.scale;
+        assert!(peak > 0.4 * expected, "peak {peak} expected {expected}");
+        std::fs::remove_file(&file).ok();
     }
 }

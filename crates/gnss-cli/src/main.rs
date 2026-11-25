@@ -81,6 +81,10 @@ struct Args {
     #[arg(long)]
     galileo_e5b: bool,
 
+    /// Transmit Galileo E5a (F/NAV, E5a-I/E5a-Q, 1176.45 MHz, 20.46 Msps)
+    #[arg(long)]
+    galileo_e5a: bool,
+
     /// Transmit GPS L5 (I5 data + Q5 pilot, CNAV, 1176.45 MHz, 20.46 Msps)
     /// instead of L1 C/A
     #[arg(long)]
@@ -140,8 +144,13 @@ fn validate_selection(args: &Args) -> Result<()> {
     if args.galileo_e5b && (args.galileo || args.beidou) {
         bail!("--galileo-e5b cannot be combined with --galileo or --beidou");
     }
-    if args.gps_l5 && (args.galileo || args.galileo_e5b || args.beidou) {
-        bail!("--gps-l5 cannot be combined with --galileo, --galileo-e5b or --beidou");
+    if args.galileo_e5a && (args.galileo || args.galileo_e5b || args.beidou) {
+        bail!("--galileo-e5a cannot be combined with --galileo, --galileo-e5b or --beidou");
+    }
+    if args.gps_l5 && (args.galileo || args.galileo_e5a || args.galileo_e5b || args.beidou) {
+        bail!(
+            "--gps-l5 cannot be combined with --galileo, --galileo-e5a, --galileo-e5b or --beidou"
+        );
     }
     if args.beidou_b3i && !args.beidou {
         bail!("--beidou-b3i requires --beidou");
@@ -153,6 +162,8 @@ fn validate_selection(args: &Args) -> Result<()> {
 fn primary_frequency(args: &Args) -> f64 {
     if args.gps_l5 {
         gnss_core::gps_l5_codes::L5_CARRIER
+    } else if args.galileo_e5a {
+        gnss_core::galileo::E5A_CARRIER
     } else if args.galileo_e5b {
         gnss_core::galileo::E5B_CARRIER
     } else if args.beidou_b3i {
@@ -193,6 +204,9 @@ fn main() -> Result<()> {
     if args.galileo_e5b && (rf_freq - primary_freq).abs() > 1.0 {
         bail!("--freq {rf_freq} Hz does not match the Galileo E5b carrier {primary_freq} Hz");
     }
+    if args.galileo_e5a && (rf_freq - primary_freq).abs() > 1.0 {
+        bail!("--freq {rf_freq} Hz does not match the Galileo E5a carrier {primary_freq} Hz");
+    }
     if args.gps_l5 && (rf_freq - primary_freq).abs() > 1.0 {
         bail!("--freq {rf_freq} Hz does not match the GPS L5 carrier {primary_freq} Hz");
     }
@@ -215,7 +229,7 @@ fn main() -> Result<()> {
         } else if args.gps_l5 {
             // CNAV toe/toc LSB is 300 s.
             (300.0, 0.0)
-        } else if args.galileo || args.galileo_e5b {
+        } else if args.galileo || args.galileo_e5a || args.galileo_e5b {
             (60.0, 0.0)
         } else {
             (16.0, 0.0)
@@ -280,6 +294,7 @@ fn main() -> Result<()> {
         elevation_mask_deg: args.elev_mask,
         max_satellites: args.max_sat,
         galileo: args.galileo,
+        galileo_e5a: args.galileo_e5a,
         galileo_e5b: args.galileo_e5b,
         gps_l5: args.gps_l5,
         no_gps: args.no_gps,
@@ -314,6 +329,8 @@ fn main() -> Result<()> {
         "BeiDou B1I"
     } else if args.gps_l5 {
         "GPS L5"
+    } else if args.galileo_e5a {
+        "Galileo E5a"
     } else if args.galileo_e5b {
         "Galileo E5b"
     } else if args.galileo {
@@ -398,9 +415,36 @@ mod tests {
     }
 
     #[test]
+    fn galileo_e5a_option_selects_the_e5a_carrier() {
+        let a = args(&["--galileo-e5a"]);
+        assert!(a.galileo_e5a);
+        assert!((primary_frequency(&a) - gnss_core::galileo::E5A_CARRIER).abs() < 1e-6);
+        assert!((primary_frequency(&a) - 1_176_450_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn galileo_e5a_is_mutually_exclusive_with_other_systems() {
+        for other in [
+            ["--galileo"].as_slice(),
+            ["--galileo-e5b"].as_slice(),
+            ["--beidou"].as_slice(),
+            ["--gps-l5"].as_slice(),
+        ] {
+            let mut argv = vec!["--galileo-e5a"];
+            argv.extend_from_slice(other);
+            let a = args(&argv);
+            assert!(
+                validate_selection(&a).is_err(),
+                "{argv:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
     fn gps_l5_is_mutually_exclusive_with_other_systems() {
         for other in [
             ["--galileo"].as_slice(),
+            ["--galileo-e5a"].as_slice(),
             ["--galileo-e5b"].as_slice(),
             ["--beidou"].as_slice(),
         ] {

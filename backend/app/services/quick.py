@@ -37,6 +37,7 @@ SIGNAL_RF: dict[str, tuple[float, float]] = {
     "GPS L1 C/A": (1_575_420_000.0, 2_500_000.0),
     "GPS L5": (1_176_450_000.0, 20_460_000.0),
     "Galileo E1": (1_575_420_000.0, 2_500_000.0),
+    "Galileo E5a": (1_176_450_000.0, 20_460_000.0),
     "Galileo E5b": (1_207_140_000.0, 20_460_000.0),
     "BeiDou B1I": (1_561_098_000.0, 4_092_000.0),
     "BeiDou B3I": (1_268_520_000.0, 20_460_000.0),
@@ -47,9 +48,10 @@ def _signal_defaults(signal: str) -> dict[str, object]:
     """Map a console signal name to the constellation flags and RF defaults."""
     carrier, min_fs = SIGNAL_RF.get(signal, SIGNAL_RF["GPS L1 C/A"])
     return {
-        "galileo": "Galileo" in signal and "E5b" not in signal,
+        "galileo": "Galileo" in signal and "E5a" not in signal and "E5b" not in signal,
         "beidou": "BeiDou" in signal,
         "b3i": "B3I" in signal,
+        "e5a": "E5a" in signal,
         "e5b": "E5b" in signal,
         "gps_l5": signal == "GPS L5",
         "carrier": carrier,
@@ -317,6 +319,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     galileo = bool(sig["galileo"])
     beidou = bool(sig["beidou"])
     b3i = bool(sig["b3i"])
+    e5a = bool(sig["e5a"])
     e5b = bool(sig["e5b"])
     gps_l5 = bool(sig["gps_l5"])
     carrier = float(sig["carrier"])
@@ -369,6 +372,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "bds_max_sat": bds_max_sat,
         "route_hold_s": route_hold_s,
         "galileo": galileo,
+        "galileo_e5a": e5a,
         "galileo_e5b": e5b,
         "gps_l5": gps_l5,
         "beidou": beidou,
@@ -636,6 +640,8 @@ def _generate_live_chunk(
     ]
     if params.get("galileo"):
         cmd += ["--galileo", "--gal-max-sat", str(int(params.get("gal_max_sat", 8)))]
+    if params.get("galileo_e5a"):
+        cmd += ["--galileo-e5a", "--gal-max-sat", str(int(params.get("gal_max_sat", 8)))]
     if params.get("galileo_e5b"):
         cmd += ["--galileo-e5b", "--gal-max-sat", str(int(params.get("gal_max_sat", 8)))]
     if params.get("gps_l5"):
