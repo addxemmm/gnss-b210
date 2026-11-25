@@ -1062,56 +1062,37 @@ fn parse_glonass_record_v3(
         return Err("truncated GLONASS record".to_string());
     }
     let first = lines[0];
-    let mut tokens = first.split_whitespace();
-    let id = tokens
-        .next()
+    if first.len() < 23 {
+        return Err("truncated GLONASS epoch".to_string());
+    }
+    let id = first
+        .get(0..3)
         .ok_or_else(|| "missing GLONASS slot".to_string())?;
     if !id.starts_with('R') {
         return Err(format!("not a GLONASS record: {id}"));
     }
     let slot: u8 = id[1..]
+        .trim()
         .parse()
         .map_err(|_| format!("bad GLONASS slot {id}"))?;
-    let year: i64 = tokens
-        .next()
-        .ok_or_else(|| "missing epoch year".to_string())?
-        .parse()
-        .map_err(|_| "bad epoch year".to_string())?;
-    let month: u32 = tokens
-        .next()
-        .ok_or_else(|| "missing epoch month".to_string())?
-        .parse()
-        .map_err(|_| "bad epoch month".to_string())?;
-    let day: u32 = tokens
-        .next()
-        .ok_or_else(|| "missing epoch day".to_string())?
-        .parse()
-        .map_err(|_| "bad epoch day".to_string())?;
-    let hour: u32 = tokens
-        .next()
-        .ok_or_else(|| "missing epoch hour".to_string())?
-        .parse()
-        .map_err(|_| "bad epoch hour".to_string())?;
-    let minute: u32 = tokens
-        .next()
-        .ok_or_else(|| "missing epoch minute".to_string())?
-        .parse()
-        .map_err(|_| "bad epoch minute".to_string())?;
-    let second: f64 = tokens
-        .next()
-        .ok_or_else(|| "missing epoch second".to_string())?
-        .parse()
-        .map_err(|_| "bad epoch second".to_string())?;
-    let af0 = parse_rinex_float(tokens.next().unwrap_or("0"))
-        .ok_or_else(|| "bad SV clock bias".to_string())?;
-    let gamma = parse_rinex_float(tokens.next().unwrap_or("0"))
-        .ok_or_else(|| "bad relative frequency bias".to_string())?;
-    let _message_time = parse_rinex_float(tokens.next().unwrap_or("0")).unwrap_or(0.0);
+    let year = fixed_int(first, 4, 4).ok_or_else(|| "bad epoch year".to_string())?;
+    let month = fixed_int(first, 9, 2).unwrap_or(1).clamp(1, 12) as u32;
+    let day = fixed_int(first, 12, 2).unwrap_or(1).clamp(1, 31) as u32;
+    let hour = fixed_int(first, 15, 2).unwrap_or(0).clamp(0, 23) as u32;
+    let minute = fixed_int(first, 18, 2).unwrap_or(0).clamp(0, 59) as u32;
+    let second = fixed_float(first, 21, 2).unwrap_or(0.0).clamp(0.0, 60.0);
+    // RINEX 3 GLONASS: three 19-character values after the epoch.
+    let af0 = field19(first, 23);
+    let gamma = field19(first, 42);
+    let _message_time = field19(first, 61);
 
+    // Lines 2-4: X dX d2X health / Y dY d2Y freq / Z dZ d2Z age, each 19
+    // characters wide starting at column 4.  Fixed columns are required:
+    // adjacent negative values are not whitespace separated.
     let mut values = Vec::with_capacity(12);
     for line in &lines[1..4] {
-        for tok in line.split_whitespace() {
-            values.push(parse_rinex_float(tok).unwrap_or(0.0));
+        for k in 0..4 {
+            values.push(field19(line, 4 + k * 19));
         }
     }
     if values.len() < 12 {

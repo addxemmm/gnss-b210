@@ -88,7 +88,7 @@ fn put(bits: &mut [u8; GNAV_BITS], start: usize, len: usize, value: u64) {
 
 /// Encode a signed sign-magnitude field at `start`.
 fn put_signed(bits: &mut [u8; GNAV_BITS], start: usize, len: usize, value: f64, scale: i32) {
-    let scaled = (value.abs() * 2f64.powi(scale)).round() as u64;
+    let scaled = (value.abs() * 2f64.powi(-scale)).round() as u64;
     let magnitude_bits = len - 1;
     let max = (1u64 << magnitude_bits) - 1;
     let magnitude = scaled.min(max);
@@ -376,6 +376,29 @@ mod tests {
             decoded[i] = rel[i - 1] ^ rel[i];
         }
         assert_eq!(decoded, bits);
+    }
+
+    #[test]
+    fn signed_fields_round_trip_with_sign_magnitude() {
+        let eph = sample();
+        let bits = build_string(&eph, 1, 9900.0);
+        // Read the 27-bit sign-magnitude X_N field at on-air 51..77.
+        let sign = bits[50];
+        let magnitude = bits[51..77].iter().fold(0u64, |a, &b| (a << 1) | b as u64);
+        let value_km = magnitude as f64 * 2f64.powi(-11);
+        let value = if sign == 1 { -value_km } else { value_km };
+        assert!(
+            (value - eph.pos[0] / 1e3).abs() < 0.01,
+            "decoded {value} vs {}",
+            eph.pos[0] / 1e3
+        );
+
+        let bits3 = build_string(&eph, 3, 9900.0);
+        let sign = bits3[6];
+        let magnitude = bits3[7..17].iter().fold(0u64, |a, &b| (a << 1) | b as u64);
+        let value = magnitude as f64 * 2f64.powi(-40);
+        let value = if sign == 1 { -value } else { value };
+        assert!((value - eph.gamma).abs() < 1e-18, "gamma {value}");
     }
 
     #[test]
