@@ -231,7 +231,7 @@ export default function Settings() {
                     { value: 2_500_000, label: '2.5' },
                     { value: 4_092_000, label: '4.092（B1I）' },
                     { value: 5_000_000, label: '5' },
-                    { value: 10_000_000, label: '10' },
+                    { value: 10_000_000, label: '10（GLONASS G1）' },
                     { value: 20_460_000, label: '20.46（L5 / B3I / E5a/E5b）' },
                   ]}
                 />

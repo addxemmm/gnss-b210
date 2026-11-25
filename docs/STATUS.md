@@ -1,4 +1,4 @@
-# 项目状态（2026-11-23）
+# 项目状态（2026-11-25）
 
 ## 已完成
 
@@ -43,7 +43,7 @@
 - Dashboard：设备/FPGA/UHD/USB/磁盘/GPSDO/安全状态。
 - 场景/地图（高级）：Leaflet、国内/国外免 key 底图切换、航点、OSRM 路线、保存路线。
 - 运动剖面：10 个预设（步行/骑行/电助力/摩托/城市/高速/卡车公交/火车/无人机/船）、阶段模板（城市走走停停/高速/步行/骑行/摩托/停车转弯）、分阶段参数表、10 Hz 轨迹预览、速度曲线、保存轨迹 CSV。
-- GNSS 配置：支持矩阵（GPS/Galileo/BeiDou/GLONASS/SBAS/QZSS/NavIC），按单系统选择；已实现 GPS L1 C/A/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B3I；星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建任务。
+- GNSS 配置：支持矩阵（GPS/Galileo/BeiDou/GLONASS/SBAS/QZSS/NavIC），按单系统选择；已实现 GPS L1 C/A/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B3I、GLONASS G1 C/A；星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建任务。
 - 地图：默认高德（GCJ-02），国外可切 OSM/Esri/Carto；Leaflet subdomains 白屏已修复。
 - 星历：上传/列表/删除 RINEX。
 - 任务/发射：生成任务列表、启动/停止、日志、产物下载。
@@ -57,6 +57,7 @@
 - 自研 GPS L5 核心：I5/Q5 10230 码（10.23 Mchip/s、1 ms、XA/XB 13 级 Gold）、NH10/NH20（1 kchip/s）、CNAV 300 bit/6 s（前导 0x8B、PRN、type、TOW、CRC-24Q、连续卷积 1/2、100 sps）、MT10/11 星历 + MT30 钟差/群时延/电离层 + MT33 UTC；1176.45 MHz、20.46 Msps、BPSK(10)，数据 I5 + 导频 Q5 正交。
 - 自研 GPS L2C 核心：27 级 LFSR（poly `0o445112474`）CM 10230 码/20 ms + CL 767250 码/1.5 s，按码片时分复用为 1,534,500 时隙（1.5 s、1.023 Mchip/s，偶数时隙 CM、奇数 CL），导航符号只加在 CM 时隙；复用同一 CNAV 300 bit，L2C 为 12 s/50 sps（TOW 计数仍为 6 s LSB，每条电文 +2）；1227.60 MHz、最小 2.046 Msps、BPSK(1)。
 - 自研 Galileo E5a 核心：E5a-I/E5a-Q 10230 码（14 级 Gold，G1 poly 0x28d8 / G2 poly 0x20a1）、E5a-I CS20 数据二级码、E5a-Q CS100 导频二级码、F/NAV 500 bit/10 s（12 bit 同步、214 bit 数据、CRC-24Q、6 bit 尾、卷积 1/2、8×61 交织、50 sps）、页 1-4 星历/钟差/电离层/GST-UTC、页 5/6 历书；1176.45 MHz、20.46 Msps、BPSK(10)，数据 E5a-I + 导频 E5a-Q 正交。
+- 自研 GLONASS G1 核心：RINEX 3 `R` 记录解析（PZ-90 位置/速度/加速度、时钟、γ、健康、频点）；511 chip 共用 m 序列（511 kchip/s、1 ms）；PZ-90 状态矢量 RK4 积分（J2 + 旋转坐标系，与 RTKLIB `geph2pos` 一致）；GLONASS 时间 = UTC+3 h；GNAV 字 1–5（85 bit、8 bit Hamming、差分 + meander、100 sym/s、30 bit 时间标记）；每星独立 FDMA 载波 `1602 MHz + k*562.5 kHz`；10 Msps、中心 1602 MHz。历书字 6–15 目前为零填充合法占位。
 - 自研 C++/UHD 发射器：IQ16 流式、定时首包、underrun 统计、dry-run、serial/`GNSS_ALLOW_TX` 门禁。
 - 运动引擎（Python）：WGS84/ECEF/ENU、折线弧长、梯形/三角形速度、显式阶段、10 Hz 采样、校验、7 个测试通过。
 - 星历/任务/轨迹 API：上传、列表、任务状态机、轨迹 CSV、TX dry-run。

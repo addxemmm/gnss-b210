@@ -1,4 +1,25 @@
-# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C（已完成）、BeiDou B2a（下一步）
+# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C（已完成）、GLONASS G1（已完成/验证中）、BeiDou B2a（暂缓）
+
+> **2026-11-25 追加：为什么下一步是 GLONASS L1 C/A（G1）**
+>
+> 安装的 GNSS-SDR 0.0.19 只支持 GPS L1/L2C/L5、Galileo E1/E5a/E5b、
+> BeiDou B1I/B3I、GLONASS L1/L2。B2a、B1C、L1C、E6 都无法用现成接收链验证；
+> 而 GLONASS L1 C/A **有完整的 GNSS-SDR 1G 接收链，手机也实际接收 G1**，
+> 因此它是剩余信号中“可端到端验证 + 手机可观测”价值最高的一个。
+> 本轮实现选择：
+> - **FDMA 中心 1602.0 MHz**，`fs = 10 Msps`。GNSS-SDR 的 `Acquisition_1G` /
+>   `Tracking_1G` 内部按 `k*0.5625 MHz` 加频点偏移，所以 IQ 必须以 1602 MHz
+>   为中心；`--freq` 只接受 1602 MHz（±1 Hz）。
+> - 每颗星一个 `Channel`，载波 `1602 MHz + k*562.5 kHz`；码为所有星共用的
+>   511 chip m 序列（511 kchip/s、1 ms），`k` 取 RINEX `R` 记录的频率字段
+>   （与 GNSS-SDR 的 `GLONASS_PRN` 表一致）。
+> - 轨道用 PZ-90 状态矢量 + RK4（与 RTKLIB `geph2pos` 相同的 60 s 步长、
+>   J2 与旋转坐标系方程），时钟 `-tau_n + gamma*dt`；GLONASS 时间 = UTC+3 h。
+> - 电文实现 GNAV 字 1–5（星历 + 时钟/UTC/日号），字 6–15 为合法但空的历书
+>   （已知缺口；显式 `--prns` 的 GNSS-SDR PVT 不需要历书）。
+>
+> 下文保留最初的 E5b/L5/L2C 选型分析作为设计记录。
+
 
 > **状态（2026-11-25）**
 > - **Galileo E5b：已完成并验证**（commit `ea8ecc9`）。`validate_iq.sh GAL_E5B` PASS：

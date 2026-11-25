@@ -17,8 +17,8 @@ use serde_json::json;
 
 use crate::plan::{
     build_beidou_channels, build_channels, build_galileo_channels, build_galileo_e5a_channels,
-    build_galileo_e5b_channels, build_gps_l2c_channels, build_gps_l5_channels, select_channels,
-    truth_rows,
+    build_galileo_e5b_channels, build_glonass_channels, build_gps_l2c_channels,
+    build_gps_l5_channels, select_channels, truth_rows,
 };
 use crate::trajectory::RxPath;
 
@@ -48,6 +48,8 @@ pub struct SimConfig {
     pub gps_l5: bool,
     /// Transmit GPS L2C CM/CL (CNAV, 1227.60 MHz) instead of L1 C/A.
     pub gps_l2c: bool,
+    /// Transmit GLONASS G1 C/A (FDMA, 1602 MHz centre) instead of GPS L1 C/A.
+    pub glonass: bool,
     /// Suppress GPS L1 C/A (used for Galileo-only scenarios).
     pub no_gps: bool,
     /// Broadcast/generate zero Galileo clock and group delay (diagnostic).
@@ -95,6 +97,8 @@ pub struct SatelliteSummary {
     pub cn0: f64,
     pub toe: GpsTime,
     pub iode: u16,
+    /// GLONASS FDMA frequency-channel number (k), when applicable.
+    pub freq_channel: Option<i8>,
 }
 
 /// Run the complete generation pipeline.
@@ -119,6 +123,12 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     if cfg.gps_l2c && cfg.sample_rate < 2_046_000.0 {
         bail!(
             "--fs must be at least 2.046 Msps for BPSK(1) L2C, got {:.0}",
+            cfg.sample_rate
+        );
+    }
+    if cfg.glonass && cfg.sample_rate < 10_000_000.0 {
+        bail!(
+            "--fs must be at least 10 Msps for the GLONASS L1 FDMA spread (14 channels, 1602 MHz centre), got {:.0}",
             cfg.sample_rate
         );
     }
@@ -147,7 +157,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         .with_context(|| format!("cannot create output directory {}", cfg.out_dir.display()))?;
 
     progress("selecting satellites", 0.0);
-    let gps_setups = if cfg.no_gps || cfg.gps_l5 || cfg.gps_l2c {
+    let gps_setups = if cfg.no_gps || cfg.gps_l5 || cfg.gps_l2c || cfg.glonass {
         Vec::new()
     } else {
         match select_channels(
@@ -159,7 +169,15 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.cn0_dbhz,
         ) {
             Ok(setups) => setups,
-            Err(_) if cfg.galileo || cfg.galileo_e5a || cfg.galileo_e5b || cfg.beidou => Vec::new(),
+            Err(_)
+                if cfg.galileo
+                    || cfg.galileo_e5a
+                    || cfg.galileo_e5b
+                    || cfg.beidou
+                    || cfg.glonass =>
+            {
+                Vec::new()
+            }
             Err(err) => return Err(err),
         }
     };
@@ -190,6 +208,18 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     {
         bail!(
             "GPS L2C cannot be combined with GPS L5, Galileo or BeiDou; simulate one system at a time"
+        );
+    }
+    if cfg.glonass
+        && (cfg.gps_l5
+            || cfg.gps_l2c
+            || cfg.galileo
+            || cfg.galileo_e5a
+            || cfg.galileo_e5b
+            || cfg.beidou)
+    {
+        bail!(
+            "GLONASS G1 cannot be combined with GPS L5/L2C, Galileo or BeiDou; simulate one system at a time"
         );
     }
     if cfg.gps_l5 {
@@ -316,6 +346,27 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         }
         channels.extend(bds);
     }
+    if cfg.glonass {
+        progress("adding GLONASS G1 channels", 0.07);
+        let glo = build_glonass_channels(
+            &cfg.nav,
+            cfg.start,
+            &cfg.rx,
+            cfg.duration,
+            cfg.sample_rate,
+            cfg.leap_seconds,
+            cfg.elevation_mask_deg,
+            cfg.max_satellites,
+            cfg.cn0_dbhz,
+        );
+        if glo.is_empty() {
+            bail!(
+                "no healthy GLONASS satellites above {:.1} deg elevation at the start time",
+                cfg.elevation_mask_deg
+            );
+        }
+        channels.extend(glo);
+    }
     if channels.is_empty() {
         bail!("no satellites selected for any enabled constellation");
     }
@@ -379,6 +430,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cn0: c.setup.cn0_dbhz,
             toe: c.setup.eph.toe,
             iode: c.setup.eph.iode,
+            freq_channel: c.glonass_eph.as_ref().map(|g| g.freq),
         })
         .collect();
 
@@ -417,6 +469,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "galileo_e5b": cfg.galileo_e5b,
             "gps_l5": cfg.gps_l5,
             "gps_l2c": cfg.gps_l2c,
+            "glonass": cfg.glonass,
             "galileo_max_satellites": cfg.galileo_max_satellites,
             "beidou": cfg.beidou,
             "beidou_b3i": cfg.beidou_b3i,
@@ -445,7 +498,8 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "doppler_hz": s.doppler,
             "cn0_dbhz": s.cn0,
             "toe_gps": {"week": s.toe.week, "tow": s.toe.tow},
-            "iode": s.iode
+            "iode": s.iode,
+            "freq_channel": s.freq_channel
         })).collect::<Vec<_>>(),
         "outputs": {
             "rf_iq": {
@@ -475,13 +529,13 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             } else { 0.0 }
         },
         "models": {
-            "ephemeris": "broadcast (IS-GPS-200 Table 20-IV)",
-            "satellite_clock": "af0/af1/af2 + relativistic + TGD",
+            "ephemeris": "broadcast (IS-GPS-200 Table 20-IV; GLONASS PZ-90 state vector with RK4)",
+            "satellite_clock": "af0/af1/af2 + relativistic + TGD (GPS); -tau_n + gamma*dt (GLONASS)",
             "sagnac": true,
             "ionosphere": "none (0 m)",
             "troposphere": "none (0 m)",
             "multipath": "none",
-            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I)"
+            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I); GLONASS GNAV strings 1-5 (G1, almanac 6-15 zero-filled)"
         }
     });
     let manifest_path = cfg.out_dir.join("manifest.json");
@@ -849,6 +903,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             galileo_e5b: false,
             gps_l5: false,
             gps_l2c: false,
+            glonass: false,
             no_gps: false,
             gal_simple_clock: false,
             galileo_max_satellites: 0,
@@ -971,6 +1026,69 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
                 1.0
             };
             let replica = ch.code[idx] as f64 * data;
+            let a = iq.mul(derot);
+            acc.re += a.re * replica;
+            acc.im += a.im * replica;
+        }
+        let expected = ch.amplitude * spm as f64 * stats.scale;
+        assert!(
+            acc.norm() > 0.4 * expected,
+            "peak {} expected {}",
+            acc.norm(),
+            expected
+        );
+        std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn glonass_iq_has_an_fdma_correlation_peak() {
+        use crate::plan::build_glonass_channels;
+        const GLO: &str = "\
+     3.05           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE
+BNC 2.13.9          rtproc              20241124 065301 UTC PGM / RUN BY / DATE
+                                                            COMMENT
+    18                                                      LEAP SECONDS
+                                                            END OF HEADER
+R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
+      .236480644531E+05  .103614330292E+01  .279396772385E-08  .000000000000E+00
+     -.567299414063E+04 -.241332054138E+00  .931322574615E-09  .100000000000E+01
+     -.768567578125E+04  .336600685120E+01  .372529029846E-08  .000000000000E+00
+";
+        let nav = RinexNav::parse_str(GLO).unwrap();
+        let start = gnss_core::time::utc_str_to_gps("2024-01-10T23:45:00Z", 18).unwrap();
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 10_000_000.0;
+        let duration = 0.002;
+        let channels = build_glonass_channels(&nav, start, &path, duration, fs, 18, -90.0, 1, 45.0);
+        assert_eq!(channels.len(), 1);
+        let total = (duration * fs).round() as u64;
+        let file = std::env::temp_dir().join("gnss_synth_glo_iq_test.bin");
+        let stats =
+            crate::synth::generate_iq(&file, &channels, total, fs, 7, 3000.0, |_| {}).unwrap();
+        assert_eq!(stats.samples, total);
+
+        let bytes = std::fs::read(&file).unwrap();
+        let sample = |i: usize| -> (f64, f64) {
+            let o = i * 4;
+            (
+                i16::from_le_bytes([bytes[o], bytes[o + 1]]) as f64,
+                i16::from_le_bytes([bytes[o + 2], bytes[o + 3]]) as f64,
+            )
+        };
+        let ch = &channels[0];
+        let st = &ch.steps[0];
+        let spm = 10_000usize;
+        let mut acc = Complex { re: 0.0, im: 0.0 };
+        for s in 0..spm {
+            let frac = s as f64 / spm as f64;
+            let idx = ((st.code0 + st.code_span * frac).floor() as i64)
+                .rem_euclid(ch.code_len as i64) as usize;
+            let ph = st.phase0 + s as f64 * (st.dphase / spm as f64);
+            let (sp, cp) = ph.sin_cos();
+            let (i, q) = sample(s);
+            let iq = Complex { re: i, im: q };
+            let derot = Complex { re: cp, im: -sp };
+            let replica = ch.code[idx] as f64 * st.bit_sign;
             let a = iq.mul(derot);
             acc.re += a.re * replica;
             acc.im += a.im * replica;
