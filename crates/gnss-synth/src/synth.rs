@@ -54,6 +54,13 @@ fn boc_sign(code_phase_chips: f64, ratio: f64) -> f64 {
     }
 }
 
+/// `sqrt(29/33)`: BOC(1,1) amplitude of the unit-power QMBOC(6,1,4/33)
+/// pilot sub-carrier (29/33 of the pilot power).
+const QMBOC_BOC11: f64 = 0.937_436_866_561_092;
+/// `sqrt(4/33)`: BOC(6,1) amplitude of the unit-power QMBOC(6,1,4/33)
+/// pilot sub-carrier (4/33 of the pilot power).
+const QMBOC_BOC61: f64 = 0.348_155_311_911_395_7;
+
 /// Render one block of milliseconds into its own byte buffer.
 fn render_block(
     channels: &[Channel],
@@ -115,21 +122,29 @@ fn render_block(
                     Some(parity) if idx as u8 & 1 != parity => ch.amplitude,
                     _ => signed_amp,
                 };
-                let mut v = amp * ch.code[idx] as f64;
+                let base = amp * ch.code[idx] as f64;
                 // The sub-carrier is locked to the code chip grid, not to the
                 // millisecond grid; using the continuous code phase keeps the
                 // BOC/CBOC waveform aligned as the code phase drifts.
-                match ch.subcarrier {
-                    Subcarrier::None => {}
-                    Subcarrier::Boc11 => v *= boc_sign(code_phase, 1.0),
-                    Subcarrier::CbocB => {
-                        v *= E1_ALPHA * boc_sign(code_phase, 1.0)
-                            + E1_BETA * boc_sign(code_phase, 6.0)
-                    }
-                    Subcarrier::CbocC => {
-                        v *= E1_ALPHA * boc_sign(code_phase, 1.0)
-                            - E1_BETA * boc_sign(code_phase, 6.0)
-                    }
+                //
+                // QMBOC is a complex sub-carrier: the BOC(6,1) part is in
+                // phase quadrature with the BOC(1,1) part, so the pilot
+                // component contributes to both I and Q of the baseband.
+                // With the pilot at +90 deg, `a - j*b` maps b onto +I and a
+                // onto +Q, matching ICD eq. (4-11).
+                let (vr, vi) = match ch.subcarrier {
+                    Subcarrier::None => (base, 0.0),
+                    Subcarrier::Boc11 => (base * boc_sign(code_phase, 1.0), 0.0),
+                    Subcarrier::CbocB => (
+                        base * (E1_ALPHA * boc_sign(code_phase, 1.0)
+                            + E1_BETA * boc_sign(code_phase, 6.0)),
+                        0.0,
+                    ),
+                    Subcarrier::CbocC => (
+                        base * (E1_ALPHA * boc_sign(code_phase, 1.0)
+                            - E1_BETA * boc_sign(code_phase, 6.0)),
+                        0.0,
+                    ),
                     Subcarrier::Tmboc => {
                         // TMBOC(6,1,4/33): BOC(6,1) on chips 0, 4, 6 and 29 of
                         // every 33-chip block, BOC(1,1) elsewhere.  The pattern
@@ -139,11 +154,15 @@ fn render_block(
                         } else {
                             1.0
                         };
-                        v *= boc_sign(code_phase, ratio);
+                        (base * boc_sign(code_phase, ratio), 0.0)
                     }
-                }
-                ib[s] += v * zr;
-                qb[s] += v * zi;
+                    Subcarrier::Qmboc => (
+                        base * QMBOC_BOC11 * boc_sign(code_phase, 1.0),
+                        -base * QMBOC_BOC61 * boc_sign(code_phase, 6.0),
+                    ),
+                };
+                ib[s] += vr * zr - vi * zi;
+                qb[s] += vr * zi + vi * zr;
                 let nr = zr * cd - zi * sd;
                 zi = zr * sd + zi * cd;
                 zr = nr;

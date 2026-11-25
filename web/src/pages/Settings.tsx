@@ -227,12 +227,12 @@ export default function Settings() {
               <Form.Item name="fs" label="采样率 Msps">
                 <Select
                   options={[
-                    { value: 2_046_000, label: '2.046（L1C/L2C）' },
+                    { value: 2_046_000, label: '2.046（L1C/L2C/B1C）' },
                     { value: 2_500_000, label: '2.5' },
                     { value: 4_092_000, label: '4.092（B1I）' },
                     { value: 5_000_000, label: '5' },
                     { value: 10_000_000, label: '10（GLONASS G1）' },
-                    { value: 20_460_000, label: '20.46（L5 / B2a / B3I / E5a/E5b）' },
+                    { value: 20_460_000, label: '20.46（L5 / B1C / B2a / B3I / E5a/E5b）' },
                   ]}
                 />
               </Form.Item>

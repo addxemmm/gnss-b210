@@ -16,10 +16,10 @@ use gnss_core::time::GpsTime;
 use serde_json::json;
 
 use crate::plan::{
-    build_beidou_b2a_channels, build_beidou_channels, build_channels, build_galileo_channels,
-    build_galileo_e5a_channels, build_galileo_e5b_channels, build_glonass_channels,
-    build_gps_l1c_channels, build_gps_l2c_channels, build_gps_l5_channels, select_channels,
-    truth_rows,
+    build_beidou_b1c_channels, build_beidou_b2a_channels, build_beidou_channels, build_channels,
+    build_galileo_channels, build_galileo_e5a_channels, build_galileo_e5b_channels,
+    build_glonass_channels, build_gps_l1c_channels, build_gps_l2c_channels, build_gps_l5_channels,
+    select_channels, truth_rows,
 };
 use crate::trajectory::RxPath;
 
@@ -64,6 +64,8 @@ pub struct SimConfig {
     pub beidou_b3i: bool,
     /// Transmit BeiDou B2a (B-CNAV2, 1176.45 MHz, 20.46 Msps).
     pub beidou_b2a: bool,
+    /// Transmit BeiDou B1C (B-CNAV1, 1575.42 MHz, BOC/QMBOC).
+    pub beidou_b1c: bool,
     pub beidou_max_satellites: usize,
     pub seed: u64,
     pub agc_target_rms: f64,
@@ -143,6 +145,12 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.sample_rate
         );
     }
+    if cfg.beidou_b1c && cfg.sample_rate < 2_046_000.0 {
+        bail!(
+            "--fs must be at least 2.046 Msps for BOC(1,1) B1C, got {:.0}",
+            cfg.sample_rate
+        );
+    }
     if cfg.glonass && cfg.sample_rate < 10_000_000.0 {
         bail!(
             "--fs must be at least 10 Msps for the GLONASS L1 FDMA spread (14 channels, 1602 MHz centre), got {:.0}",
@@ -178,6 +186,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         || cfg.gps_l5
         || cfg.gps_l2c
         || cfg.beidou_b2a
+        || cfg.beidou_b1c
         || cfg.gps_l1c
         || cfg.glonass
     {
@@ -236,6 +245,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     }
     if cfg.beidou_b2a
         && (cfg.beidou
+            || cfg.beidou_b1c
             || cfg.galileo
             || cfg.galileo_e5a
             || cfg.galileo_e5b
@@ -245,7 +255,22 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             || cfg.glonass)
     {
         bail!(
-            "BeiDou B2a cannot be combined with B1I/B3I, Galileo, GPS or GLONASS; simulate one signal at a time"
+            "BeiDou B2a cannot be combined with B1I/B3I/B1C, Galileo, GPS or GLONASS; simulate one signal at a time"
+        );
+    }
+    if cfg.beidou_b1c
+        && (cfg.beidou
+            || cfg.beidou_b2a
+            || cfg.galileo
+            || cfg.galileo_e5a
+            || cfg.galileo_e5b
+            || cfg.gps_l5
+            || cfg.gps_l2c
+            || cfg.gps_l1c
+            || cfg.glonass)
+    {
+        bail!(
+            "BeiDou B1C cannot be combined with B1I/B3I/B2a, Galileo, GPS or GLONASS; simulate one signal at a time"
         );
     }
     if cfg.gps_l1c
@@ -256,6 +281,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             || cfg.galileo_e5b
             || cfg.beidou
             || cfg.beidou_b2a
+            || cfg.beidou_b1c
             || cfg.glonass)
     {
         bail!(
@@ -270,7 +296,8 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             || cfg.galileo_e5a
             || cfg.galileo_e5b
             || cfg.beidou
-            || cfg.beidou_b2a)
+            || cfg.beidou_b2a
+            || cfg.beidou_b1c)
     {
         bail!(
             "GLONASS G1 cannot be combined with GPS L2C/L5/L1C, Galileo or BeiDou; simulate one system at a time"
@@ -441,6 +468,27 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         }
         channels.extend(bds);
     }
+    if cfg.beidou_b1c {
+        progress("adding BeiDou B1C channels", 0.07);
+        let bds = build_beidou_b1c_channels(
+            &cfg.nav,
+            cfg.start,
+            &cfg.rx,
+            cfg.duration,
+            cfg.sample_rate,
+            cfg.leap_seconds,
+            cfg.elevation_mask_deg,
+            cfg.beidou_max_satellites,
+            cfg.cn0_dbhz,
+        );
+        if bds.is_empty() {
+            bail!(
+                "no healthy BeiDou MEO/IGSO satellites above {:.1} deg elevation at the start time",
+                cfg.elevation_mask_deg
+            );
+        }
+        channels.extend(bds);
+    }
     if cfg.glonass {
         progress("adding GLONASS G1 channels", 0.07);
         let glo = build_glonass_channels(
@@ -499,6 +547,8 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     let utc_start = gnss_core::time::format_utc(&cfg.start, cfg.leap_seconds);
     let (constellation, signal_label) = if cfg.beidou_b2a {
         ("BeiDou", "B2a")
+    } else if cfg.beidou_b1c {
+        ("BeiDou", "B1C")
     } else if cfg.beidou_b3i {
         ("BeiDou", "B3I")
     } else if cfg.beidou {
@@ -594,6 +644,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "beidou": cfg.beidou,
             "beidou_b3i": cfg.beidou_b3i,
             "beidou_b2a": cfg.beidou_b2a,
+            "beidou_b1c": cfg.beidou_b1c,
             "beidou_max_satellites": cfg.beidou_max_satellites,
             "no_gps": cfg.no_gps,
             "gal_simple_clock": cfg.gal_simple_clock,
@@ -657,7 +708,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "ionosphere": "none (0 m)",
             "troposphere": "none (0 m)",
             "multipath": "none",
-            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); GPS CNAV-2 subframes 2-3 (L1C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I); BeiDou B-CNAV2 MT10/11/30-34/40 (B2a); GLONASS GNAV strings 1-5 (G1, almanac 6-15 zero-filled)"
+            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); GPS CNAV-2 subframes 2-3 (L1C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I); BeiDou B-CNAV1 subframes 2-3 with BCH/LDPC/CRC (B1C); BeiDou B-CNAV2 MT10/11/30-34/40 (B2a); GLONASS GNAV strings 1-5 (G1, almanac 6-15 zero-filled)"
         }
     });
     let manifest_path = cfg.out_dir.join("manifest.json");
@@ -1033,6 +1084,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             beidou: false,
             beidou_b3i: false,
             beidou_b2a: false,
+            beidou_b1c: false,
             beidou_max_satellites: 0,
             seed: 1,
             agc_target_rms: 3000.0,
@@ -1341,6 +1393,115 @@ C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
         assert_eq!(channels.len(), 2);
         let total = (duration * fs).round() as u64;
         correlation_peak(&channels, total, fs, 20_460, "gnss_synth_b2a_iq_test.bin");
+    }
+
+    #[test]
+    fn beidou_b1c_iq_has_a_data_correlation_peak() {
+        use crate::plan::build_beidou_b1c_channels;
+        // Reuse the BeiDou RINEX sample bundled below via parse_str.
+        let nav_bds = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 5_000_000.0;
+        let duration = 0.002;
+        let channels =
+            build_beidou_b1c_channels(&nav_bds, start, &path, duration, fs, 18, -90.0, 1, 45.0);
+        assert_eq!(channels.len(), 2);
+        let total = (duration * fs).round() as u64;
+        let file = std::env::temp_dir().join("gnss_synth_b1c_iq_test.bin");
+        let stats =
+            crate::synth::generate_iq(&file, &channels, total, fs, 7, 3000.0, |_| {}).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        let sample = |i: usize| -> (f64, f64) {
+            let o = i * 4;
+            (
+                i16::from_le_bytes([bytes[o], bytes[o + 1]]) as f64,
+                i16::from_le_bytes([bytes[o + 2], bytes[o + 3]]) as f64,
+            )
+        };
+        let ch = &channels[0];
+        let st = &ch.steps[1];
+        let spm = 5000usize;
+        let mut acc = Complex { re: 0.0, im: 0.0 };
+        for s in 0..spm {
+            let frac = s as f64 / spm as f64;
+            let code_phase = st.code0 + st.code_span * frac;
+            let idx = (code_phase.floor() as i64).rem_euclid(ch.code_len as i64) as usize;
+            let ph = st.phase0 + s as f64 * (st.dphase / spm as f64);
+            let (sp, cp) = ph.sin_cos();
+            let (i, q) = sample(spm + s);
+            let iq = Complex { re: i, im: q };
+            let derot = Complex { re: cp, im: -sp };
+            let frac_chip = code_phase - code_phase.floor();
+            let sub = if frac_chip < 0.5 { 1.0 } else { -1.0 };
+            let replica = ch.code[idx] as f64 * sub;
+            let a = iq.mul(derot);
+            acc.re += a.re * replica;
+            acc.im += a.im * replica;
+        }
+        let expected = ch.amplitude * spm as f64 * stats.scale;
+        assert!(
+            acc.norm() > 0.4 * expected,
+            "peak {} expected {}",
+            acc.norm(),
+            expected
+        );
+        assert!(
+            acc.re * st.bit_sign > 0.0,
+            "data sign mismatch: corr {:.1} bit_sign {:.0}",
+            acc.re,
+            st.bit_sign
+        );
+        std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn qmboc_puts_boc6_on_the_in_phase_axis_and_boc1_on_quadrature() {
+        use crate::plan::build_beidou_b1c_channels;
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 20_460_000.0;
+        let mut channels =
+            build_beidou_b1c_channels(&nav, start, &path, 0.001, fs, 18, -90.0, 1, 45.0);
+        let mut pilot = channels.remove(1);
+        assert_eq!(pilot.subcarrier, crate::plan::Subcarrier::Qmboc);
+        pilot.code = vec![1i8; pilot.code_len];
+        pilot.amplitude = 10.0;
+        for step in &mut pilot.steps {
+            step.code0 = 0.0;
+            step.code_span = 1023.0;
+            // Keep the planned quadrature offset; only reset the geometry.
+            step.phase0 = std::f64::consts::FRAC_PI_2;
+            step.dphase = 0.0;
+            step.bit_sign = 1.0;
+        }
+        let file = std::env::temp_dir().join("gnss_synth_b1c_qmboc_test.bin");
+        crate::synth::generate_iq(&file, &[pilot], 20_460, fs, 1, 3000.0, |_| {}).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        let component = |i: usize, q: bool| -> f64 {
+            let o = i * 4 + if q { 2 } else { 0 };
+            i16::from_le_bytes([bytes[o], bytes[o + 1]]) as f64
+        };
+        let changes = |q: bool, from: usize, to: usize| -> usize {
+            (from + 1..to)
+                .filter(|&i| (component(i, q) > 0.0) != (component(i - 1, q) > 0.0))
+                .count()
+        };
+        // 20 samples per chip at 20.46 Msps.  The BOC(6,1) half-period is
+        // shorter than a sample, so count sign changes over a 20-sample chip
+        // in I (BOC(6,1), phase 0) and Q (BOC(1,1), phase 90 deg).
+        let i_changes = changes(false, 0, 20);
+        let q_changes = changes(true, 0, 20);
+        assert!(
+            i_changes >= 6,
+            "BOC(6,1) on I had only {i_changes} sign changes"
+        );
+        assert!(
+            (1..=3).contains(&q_changes),
+            "BOC(1,1) on Q had {q_changes} sign changes"
+        );
+        std::fs::remove_file(&file).ok();
     }
 
     #[test]

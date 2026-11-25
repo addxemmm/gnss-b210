@@ -38,8 +38,8 @@ SIGNALS = [
      "modulation": "BPSK(2)", "min_fs_msps": 4.092, "status": "implemented",
      "note": "D1 电文 + NH20；GEO（D2）暂不发射；TX 用 40.92 MHz MCR"},
     {"system": "BeiDou", "signal": "B1C", "band": "B1", "freq_mhz": 1575.42,
-     "modulation": "BOC(1,1)+QMBOC", "min_fs_msps": 14.32, "status": "planned",
-     "note": "B-CNAV1"},
+     "modulation": "BOC(1,1) / QMBOC(6,1,4/33)", "min_fs_msps": 2.046, "status": "implemented",
+     "note": "B1C-D/B1C-P + B-CNAV1（BCH+LDPC+CRC）；无 GNSS-SDR B1C 接收链，仅自检"},
     {"system": "BeiDou", "signal": "B2a", "band": "B2", "freq_mhz": 1176.45,
      "modulation": "BPSK(10)", "min_fs_msps": 20.46, "status": "implemented",
      "note": "B2a-D/B2a-P + B-CNAV2（GF(64) LDPC）+ 二级码；无 GNSS-SDR B2a，仅自检"},
@@ -80,5 +80,5 @@ def capabilities() -> dict:
         "systems": systems,
         "implemented": implemented,
         "signals": SIGNALS,
-        "note": "已实现 GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B2a/B3I、GLONASS G1 C/A（一次只发单系统；L1C/B2a 仅自检）；其余为路线图状态。",
+        "note": "已实现 GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B1C/B2a/B3I、GLONASS G1 C/A（一次只发单系统；L1C/B1C/B2a 仅自检）；其余为路线图状态。",
     }

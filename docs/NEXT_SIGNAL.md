@@ -1,4 +1,4 @@
-# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C/L1C、GLONASS G1（已完成并验证）、BeiDou B2a（信号链完成、仅自检）
+# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C/L1C、GLONASS G1（已完成并验证）、BeiDou B2a/B1C（信号链完成、仅自检）
 
 > **状态（2026-11-25 增补）**
 > - **GPS L1C：信号链已完成、仅有自检**（commit 见 `feat/gps-l1c`）。Weil 码、
@@ -9,6 +9,14 @@
 > - **BeiDou B2a：信号链已完成、仅有自检**。B2a-D/B2a-P + B-CNAV2（CRC-24Q +
 >   GF(64) LDPC(96,48)），`validate_iq.sh BDS_B2A` 只报告 SELF-CHECK ONLY；
 >   接收机验收待后续。
+> - **BeiDou B1C：信号链已完成、仅有自检**（`feat/bds-b1c`）。Weil 码（10243
+>   Legendre + 截断，63 PRN，数据/导频各 10230 chip/10 ms/1.023 Mchip/s）、
+>   1800 chip 导频二级码（100 sps、18 s）、B-CNAV1 1800 symbol/18 s（BCH(21,6)
+>   + BCH(51,8)、SF2 600 bit LDPC(200,100)、SF3 264 bit LDPC(88,44)、CRC-24Q、
+>   36×48 交织）、B1C-D BOC(1,1) + B1C-P QMBOC(6,1,4/33) 正交、1:3 功率；
+>   1575.42 MHz、最小 2.046 Msps。自带 B-CNAV1 自检解码（BCH/LDPC/CRC/星历/UTC
+>   回环）。GNSS-SDR 0.0.19 无 B1C 接收链，`validate_iq.sh BDS_B1C` 只报告
+>   SELF-CHECK ONLY；接收机验收待后续。
 
 > **2026-11-25 追加：为什么下一步是 GLONASS L1 C/A（G1）**
 >
