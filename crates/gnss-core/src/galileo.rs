@@ -152,6 +152,51 @@ impl GalileoEph {
     }
 }
 
+/// Broadcast Galileo almanac entry derived from a healthy ephemeris.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GalileoAlmanac {
+    pub svid: u8,
+    pub valid: bool,
+    pub week: i32,
+    pub toa: f64,
+    pub sqrt_a: f64,
+    pub e: f64,
+    pub omega: f64,
+    pub i0: f64,
+    pub omega0: f64,
+    pub omega_dot: f64,
+    pub m0: f64,
+    pub af0: f64,
+    pub af1: f64,
+    pub health: u16,
+}
+
+impl GalileoAlmanac {
+    pub fn from_eph(eph: &GalileoEph) -> Self {
+        Self {
+            svid: eph.svid,
+            valid: true,
+            week: eph.week,
+            toa: eph.toe.tow,
+            sqrt_a: eph.sqrt_a,
+            e: eph.e,
+            omega: eph.omega,
+            i0: eph.i0,
+            omega0: eph.omega0,
+            omega_dot: eph.omega_dot,
+            m0: eph.m0,
+            af0: eph.af0,
+            af1: eph.af1,
+            health: eph.health,
+        }
+    }
+}
+
+/// Reference semi-major-axis constant used by the I/NAV almanac (sqrt(A0)).
+const GAL_SQRT_A0: f64 = 5440.588203494177;
+/// Reference nominal inclination used by the I/NAV almanac.
+const GAL_NOMINAL_I0: f64 = 0.9773843811168246;
+
 /// Galileo ionospheric coefficients (GAL header record).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GalileoIono {
@@ -195,16 +240,24 @@ pub struct InavMessage {
     utc: GalileoUtc,
     iono: GalileoIono,
     week: i32,
+    almanac: Vec<GalileoAlmanac>,
     cache: Option<(i64, [u8; 500])>,
 }
 
 impl InavMessage {
-    pub fn new(eph: GalileoEph, utc: GalileoUtc, iono: GalileoIono, week: i32) -> Self {
+    pub fn new(
+        eph: GalileoEph,
+        utc: GalileoUtc,
+        iono: GalileoIono,
+        week: i32,
+        almanac: Vec<GalileoAlmanac>,
+    ) -> Self {
         Self {
             eph,
             utc,
             iono,
             week,
+            almanac,
             cache: None,
         }
     }
@@ -244,7 +297,11 @@ impl InavMessage {
                 word_type += 1;
             }
         }
-        let word = self.build_word(word_type, tow);
+        let word = if (7..=10).contains(&word_type) {
+            self.build_almanac_word(subframe, word_type)
+        } else {
+            self.build_word(word_type, tow)
+        };
         let ssp = match page % 3 {
             0 => [0u8, 0, 0, 0, 0, 1, 0, 0], // SSP1 / 0x04
             1 => [0u8, 0, 1, 0, 1, 0, 1, 1], // SSP2 / 0x2B
@@ -382,6 +439,144 @@ impl InavMessage {
         out.copy_from_slice(&w.bits);
         out
     }
+
+    /// Build one I/NAV almanac word (types 7..=10) for the current 30 s
+    /// subframe from the three-satellite almanac block.
+    fn build_almanac_word(&self, subframe: usize, word_type: u8) -> [u8; 128] {
+        let block = (subframe / 2) % 12;
+        let base = block * 3;
+        let mut alms = [GalileoAlmanac::default(); 3];
+        for (i, slot) in alms.iter_mut().enumerate() {
+            if let Some(a) = self.almanac.get(base + i) {
+                *slot = *a;
+            }
+        }
+        let words = galileo_almanac_block(&alms, self.week);
+        let word_index = (word_type - 7) as usize;
+        let mut out = [0u8; 128];
+        for i in 0..4 {
+            let dw = words[word_index * 4 + i];
+            for b in 0..32 {
+                out[i * 32 + b] = ((dw >> (31 - b)) & 1) as u8;
+            }
+        }
+        out
+    }
+}
+
+/// Pack three Galileo almanac entries into the 16 DWORDs of words 7..=10.
+///
+/// This mirrors the reference `ComposeAlmWords` layout: three satellites per
+/// 30 s subframe block, with word types 7/8/9/10 carrying the parameters.
+fn galileo_almanac_block(alms: &[GalileoAlmanac; 3], week: i32) -> [u32; 16] {
+    fn put(word: &mut u32, value: u32, shift: u32, width: u32) {
+        *word |= (value & ((1u32 << width) - 1)) << shift;
+    }
+    let q = |v: f64, e: i32| quantize(v, 2f64.powi(e)) as u32;
+    let qu = |v: f64, e: i32| quantize(v.max(0.0), 2f64.powi(e)) as u32;
+    let toa = alms.iter().find(|a| a.valid).map(|a| a.toa).unwrap_or(0.0) as i64;
+    let week2 = (week & 3) as u32;
+    let health = |a: &GalileoAlmanac| if a.valid { 0u32 } else { 5 };
+
+    let mut w = [0u32; 16];
+
+    // Word 7 (type 7): WNa, toa, SVID1, reduced sqrtA/e/omega/i0/Omega0/OmegaDot/M0.
+    w[0] = 0x1d00_0000;
+    put(&mut w[0], week2, 20, 2);
+    put(&mut w[0], (toa / 600) as u32, 10, 10);
+    put(&mut w[0], alms[0].svid as u32, 4, 6);
+    let sq0 = q(alms[0].sqrt_a - GAL_SQRT_A0, -9);
+    put(&mut w[0], sq0 >> 9, 0, 4);
+    put(&mut w[1], sq0, 23, 9);
+    put(&mut w[1], qu(alms[0].e, -16), 12, 11);
+    let om_0 = q(alms[0].omega / std::f64::consts::PI, -15);
+    put(&mut w[1], om_0 >> 4, 0, 12);
+    put(&mut w[2], om_0, 28, 4);
+    put(
+        &mut w[2],
+        q((alms[0].i0 - GAL_NOMINAL_I0) / std::f64::consts::PI, -14),
+        17,
+        11,
+    );
+    let raan_0 = q(alms[0].omega0 / std::f64::consts::PI, -15);
+    put(&mut w[2], raan_0, 1, 16);
+    let raandot_0 = q(alms[0].omega_dot / std::f64::consts::PI, -33);
+    put(&mut w[2], raandot_0 >> 10, 0, 1);
+    put(&mut w[3], raandot_0, 22, 10);
+    put(&mut w[3], q(alms[0].m0 / std::f64::consts::PI, -15), 6, 16);
+
+    // Word 8 (type 8): SVID1 af0/af1/health + SVID2 sqrtA/e/omega/i0/Omega0/OmegaDot.
+    w[4] = 0x2100_0000;
+    let af0_0 = q(alms[0].af0, -19);
+    put(&mut w[4], af0_0, 6, 16);
+    let af1_0 = q(alms[0].af1, -38);
+    put(&mut w[4], af1_0 >> 7, 0, 6);
+    put(&mut w[5], af1_0, 25, 7);
+    put(&mut w[5], health(&alms[0]), 21, 4);
+    put(&mut w[5], alms[1].svid as u32, 15, 6);
+    let sq1 = q(alms[1].sqrt_a - GAL_SQRT_A0, -9);
+    put(&mut w[5], sq1, 2, 13);
+    let e1 = qu(alms[1].e, -16);
+    put(&mut w[5], e1 >> 9, 0, 2);
+    put(&mut w[6], e1, 23, 9);
+    let om_1 = q(alms[1].omega / std::f64::consts::PI, -15);
+    put(&mut w[6], om_1, 7, 16);
+    let i1 = q((alms[1].i0 - GAL_NOMINAL_I0) / std::f64::consts::PI, -14);
+    put(&mut w[6], i1 >> 4, 0, 7);
+    put(&mut w[7], i1, 28, 4);
+    let raan_1 = q(alms[1].omega0 / std::f64::consts::PI, -15);
+    put(&mut w[7], raan_1, 12, 16);
+    let raandot_1 = q(alms[1].omega_dot / std::f64::consts::PI, -33);
+    put(&mut w[7], raandot_1, 1, 11);
+
+    // Word 9 (type 9): WNa/toa, SVID2 M0/af0/af1 + SVID3 sqrtA/e/omega/i0.
+    w[8] = 0x2500_0000;
+    put(&mut w[8], week2, 20, 2);
+    put(&mut w[8], (toa / 600) as u32, 10, 10);
+    let m1 = q(alms[1].m0 / std::f64::consts::PI, -15);
+    put(&mut w[8], m1 >> 6, 0, 10);
+    put(&mut w[9], m1, 26, 6);
+    let af0_1 = q(alms[1].af0, -19);
+    put(&mut w[9], af0_1, 10, 16);
+    let af1_1 = q(alms[1].af1, -38);
+    put(&mut w[9], af1_1 >> 3, 0, 10);
+    put(&mut w[10], af1_1, 29, 3);
+    put(&mut w[10], health(&alms[1]), 25, 4);
+    put(&mut w[10], alms[2].svid as u32, 19, 6);
+    let sq2 = q(alms[2].sqrt_a - GAL_SQRT_A0, -9);
+    put(&mut w[10], sq2, 6, 13);
+    let e2 = qu(alms[2].e, -16);
+    put(&mut w[10], e2 >> 5, 0, 6);
+    put(&mut w[11], e2, 27, 5);
+    let om_2 = q(alms[2].omega / std::f64::consts::PI, -15);
+    put(&mut w[11], om_2, 11, 16);
+    put(
+        &mut w[11],
+        q((alms[2].i0 - GAL_NOMINAL_I0) / std::f64::consts::PI, -14),
+        0,
+        11,
+    );
+
+    // Word 10 (type 10): SVID3 Omega0/OmegaDot/M0/af0/af1/health.
+    w[12] = 0x2900_0000;
+    let raan_2 = q(alms[2].omega0 / std::f64::consts::PI, -15);
+    put(&mut w[12], raan_2, 6, 16);
+    let raandot_2 = q(alms[2].omega_dot / std::f64::consts::PI, -33);
+    put(&mut w[12], raandot_2 >> 5, 0, 6);
+    put(&mut w[13], raandot_2, 27, 5);
+    put(
+        &mut w[13],
+        q(alms[2].m0 / std::f64::consts::PI, -15),
+        11,
+        16,
+    );
+    let af0_2 = q(alms[2].af0, -19);
+    put(&mut w[13], af0_2 >> 5, 0, 11);
+    put(&mut w[14], af0_2, 27, 5);
+    put(&mut w[14], q(alms[2].af1, -38), 14, 13);
+    put(&mut w[14], health(&alms[2]), 10, 4);
+
+    w
 }
 
 /// Turn a 128-bit nominal word into the even and odd 250-symbol page parts.
@@ -585,9 +780,8 @@ mod tests {
         assert_eq!(sec.len(), 25);
     }
 
-    #[test]
-    fn page_parts_are_250_symbols_each() {
-        let eph = GalileoEph {
+    fn sample_eph() -> GalileoEph {
+        GalileoEph {
             svid: 2,
             toc: GpsTime {
                 week: 2446,
@@ -622,13 +816,43 @@ mod tests {
             omega: 0.6,
             omega_dot: -5.2e-9,
             idot: -3.3e-10,
-        };
-        let msg = InavMessage::new(eph, GalileoUtc::default(), GalileoIono::default(), 2446);
+        }
+    }
+
+    #[test]
+    fn page_parts_are_250_symbols_each() {
+        let eph = sample_eph();
+        let msg = InavMessage::new(
+            eph,
+            GalileoUtc::default(),
+            GalileoIono::default(),
+            2446,
+            Vec::new(),
+        );
         let sym = msg.page_symbols(100_000.0);
         assert_eq!(sym.len(), 500);
         assert_eq!(&sym[..10], &INAV_SYNC);
         assert_eq!(&sym[250..260], &INAV_SYNC);
         let ones = sym.iter().filter(|s| **s == 1).count();
         assert!(ones > 100 && ones < 400);
+    }
+
+    #[test]
+    fn almanac_block_carries_type_and_svid() {
+        let eph = sample_eph();
+        let almanac = GalileoAlmanac::from_eph(&eph);
+        let words = galileo_almanac_block(
+            &[
+                almanac,
+                GalileoAlmanac::default(),
+                GalileoAlmanac::default(),
+            ],
+            eph.week,
+        );
+        assert_eq!((words[0] >> 26) & 0x3f, 7);
+        assert_eq!((words[0] >> 4) & 0x3f, u32::from(eph.svid));
+        assert_eq!((words[4] >> 26) & 0x3f, 8);
+        assert_eq!((words[8] >> 26) & 0x3f, 9);
+        assert_eq!((words[12] >> 26) & 0x3f, 10);
     }
 }

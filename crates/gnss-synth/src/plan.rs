@@ -11,7 +11,9 @@ use gnss_core::beidou::{
 };
 use gnss_core::beidou_codes::b1i_code;
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
-use gnss_core::galileo::{GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE};
+use gnss_core::galileo::{
+    GalileoAlmanac, GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE,
+};
 use gnss_core::galileo_codes::{e1_code, e1c_secondary};
 use gnss_core::lnav::{Almanac, NavMessage};
 use gnss_core::orbit::{doppler_from_delay_rate_at, solve_geometry, Geometry};
@@ -352,6 +354,7 @@ pub fn build_galileo_channels(
     let total_samples = (duration * sample_rate).round() as u64;
     let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
     let mut channels = Vec::with_capacity(setups.len() * 2);
+    let almanac = build_galileo_almanac(nav, start);
     for (setup, mut gal) in setups {
         if simple_clock {
             gal.af0 = 0.0;
@@ -383,7 +386,7 @@ pub fn build_galileo_channels(
             dt_ls: leap_seconds.clamp(0, 127) as i8,
             dt_lsf: leap_seconds.clamp(0, 127) as i8,
         };
-        let inav = InavMessage::new(gal.clone(), utc, nav.gal_iono, week);
+        let inav = InavMessage::new(gal.clone(), utc, nav.gal_iono, week, almanac.clone());
         // The BOC(6,1) lobe extends to 6.138 MHz.  At narrow sample rates it
         // would alias into the band, so fall back to BOC(1,1) only.
         let (sub_b, sub_c) = if sample_rate >= 12_300_000.0 {
@@ -492,6 +495,18 @@ pub fn build_beidou_channels(
         channels.push(channel);
     }
     channels
+}
+
+/// Build a 36-entry Galileo almanac vector from the ephemerides in the nav
+/// file, one entry per SVID (default/invalid when missing).
+fn build_galileo_almanac(nav: &RinexNav, start: GpsTime) -> Vec<GalileoAlmanac> {
+    (1..=36u8)
+        .map(|svid| {
+            nav.best_galileo(svid, &start)
+                .map(GalileoAlmanac::from_eph)
+                .unwrap_or_default()
+        })
+        .collect()
 }
 
 fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usize) {
