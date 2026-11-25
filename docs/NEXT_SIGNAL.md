@@ -1,5 +1,9 @@
 # 下一个信号选型：Galileo E5b（推荐）、GPS L5 / L2C、BeiDou B2a
 
+> **状态（2026-11-25）**：Galileo E5b 与 GPS L5 均已实现并通过 GNSS-SDR 文件源验证
+> （E5b 60 s 静态 36.5 m；L5 90 s 静态 80.3 m）。本文保留最初的选型分析，后续实现细节见
+> `docs/STATUS.md` 与 `docs/TESTING.md`。
+
 > 结论先行：**先做 Galileo E5b（E5b-I + E5b-Q，BPSK(10)，1207.14 MHz）**。
 > 它的导航电文就是已经跑通的 I/NAV，`InavMessage` / CRC-24Q / 卷积码 / 交织 / 历书字
 > 可以 100% 原样复用；调制复用 B3I 已经跑通的 20.46 Msps / BPSK(10) / MCR 40.92 MHz 链路。
