@@ -1,4 +1,4 @@
-# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C（已完成）、GLONASS G1（已完成/验证中）、BeiDou B2a（暂缓）
+# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C、GLONASS G1（已完成并验证）、BeiDou B2a（暂缓）
 
 > **2026-11-25 追加：为什么下一步是 GLONASS L1 C/A（G1）**
 >

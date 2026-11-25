@@ -11,6 +11,13 @@
 //! found in RINEX `R` records into both the GLONASS time-of-day used by the
 //! navigation message and an absolute GPS time used internally by the
 //! synthesizer.
+//!
+//! The broadcast state is expressed in PZ-90.  GNSS-SDR/RTKLIB interpret those
+//! coordinates directly as ECEF WGS84 (no Helmert transform); this module does
+//! the same so the generated truth and the receiver's PVT use one frame.  The
+//! PZ-90/WGS84 difference is a few metres and is visible in the ~10 m vertical
+//! residual of the 2026-11-25 validation (together with the unmodelled
+//! ionosphere/troposphere).
 
 use crate::coords::{az_el, norm, rotate_z_neg, sub, C};
 use crate::orbit::{Geometry, SatState};
