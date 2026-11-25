@@ -163,9 +163,10 @@ def test_glonass_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) ->
 
 
 def test_glonass_profile_is_registered() -> None:
-    from app.services.defaults import SIGNAL_PROFILES
+    from app.services.defaults import SIGNAL_PROFILES, _SIGNAL_CARRIER
 
     profile = SIGNAL_PROFILES["GLONASS G1 C/A"]
     assert profile["fs"] == 10_000_000.0
     assert profile["mcr_hz"] == 40_000_000
     assert profile["modulation"] == "BPSK(0.5)"
+    assert _SIGNAL_CARRIER["GLONASS G1 C/A"] == 1_602_000_000.0

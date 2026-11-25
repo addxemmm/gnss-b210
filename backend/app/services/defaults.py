@@ -179,6 +179,21 @@ SIGNAL_PROFILES: dict[str, dict] = {
 def profile_for(signal: str) -> dict:
     return SIGNAL_PROFILES.get(signal, SIGNAL_PROFILES["GPS L1 C/A"])
 
+
+# RF carrier per console signal, used to keep the advanced GNSS page in sync.
+_SIGNAL_CARRIER: dict[str, float] = {
+    "GPS L1 C/A": 1_575_420_000.0,
+    "GPS L2C": 1_227_600_000.0,
+    "GPS L5": 1_176_450_000.0,
+    "Galileo E1": 1_575_420_000.0,
+    "Galileo E5a": 1_176_450_000.0,
+    "Galileo E5b": 1_207_140_000.0,
+    "BeiDou B1I": 1_561_098_000.0,
+    "BeiDou B3I": 1_268_520_000.0,
+    "GLONASS G1 C/A": 1_602_000_000.0,
+}
+
+
 EDITABLE = set(DEFAULT_DOC)
 
 
@@ -189,7 +204,9 @@ def defaults_path() -> Path:
 def load() -> dict:
     doc = read_json(defaults_path(), {}) or {}
     merged = {**DEFAULT_DOC, **{k: v for k, v in doc.items() if k in EDITABLE}}
-    merged["freq"] = 1_575_420_000.0
+    merged["freq"] = _SIGNAL_CARRIER.get(
+        str(merged.get("signal", "")), 1_575_420_000.0
+    )
     return merged
 
 
