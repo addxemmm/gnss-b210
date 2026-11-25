@@ -161,6 +161,16 @@ BDS_RINEX=/home/emba/workspace/gnss/data/eph/eph_3e7c2676ff/nav.rnx
   --duration 120 --fs 4092000 --beidou --no-gps --bds-max-sat 8 \
   --lat 39.3357178 --lon -98.9008041 --alt 1795 \
   --out /tmp/val/gen_b1i
+
+# Galileo E5b (I/NAV reuse; no phone validation)
+./target/release/gnss-sim --rinex "$GPS_RINEX" --start 2026-11-25T10:05:00Z \
+  --duration 60 --fs 20460000 --galileo-e5b --no-gps --gal-max-sat 6 \
+  --lat 39.3357178 --lon -98.9008041 --alt 1795 --retime \
+  --out /tmp/val/gen_e5b
+
+scripts/validate_iq.sh /tmp/val/gen_e5b/rf.iq GAL_E5B 20460000 \
+  --prns 36,6,11,5,4,34 \
+  --lat 39.3357178 --lon -98.9008041 --alt 1795
 ```
 
 Then run the harness against each `rf.iq`. Keep B1I recordings at ~120 s and
@@ -170,6 +180,10 @@ ephemeris but produce too few usable epochs for an RTKLIB fix.
 ## Known-state notes (2026-11-25)
 
 - Galileo E1 and B1I PVT are expected to stay within the default 100 m.
+- Galileo E5b uses the same I/NAV message; the 2026-11-25 60 s static recording
+  passed with 6 satellites, 586 fixes and a 36.5 m 3-D error. E5b needs PVT
+  averaging enabled (the harness does this automatically); phones do not
+  receive E5b, so GNSS-SDR/F9P is the validation target.
 - B3I PVT is intermittent: some runs end cleanly within ~15 m, others emit a
   ~37 km tail or non-monotonic TOW. A `FAIL` on the B3I recording is therefore
   a real signal of the known B3I issue, not a harness bug; see

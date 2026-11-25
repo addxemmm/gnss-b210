@@ -263,10 +263,10 @@ CONF="$OUT/validate_${SIGNAL}.conf"
 STDOUT_LOG="$OUT/gnss-sdr.stdout.log"
 
 # --------------------------------------------------------- generate config
-python3 - "$BASE" "$CONF" "$FS" "$IQ" "$PREFIX" "$SIGCODE" "$CHANNELS" "$PRNS" <<'PY'
+python3 - "$BASE" "$CONF" "$FS" "$IQ" "$PREFIX" "$SIGCODE" "$CHANNELS" "$PRNS" "$SIGNAL" <<'PY'
 import re, sys
 
-base, conf, fs, iq, prefix, sigcode, channels, prns_arg = sys.argv[1:9]
+base, conf, fs, iq, prefix, sigcode, channels, prns_arg, signal = sys.argv[1:10]
 
 drop_prefixes = (
     "GNSS-SDR.internal_fs_sps",
@@ -353,8 +353,12 @@ lines += [
     "PVT.trop_model=Saastamoinen",
     "PVT.output_rate_ms=500",
     "PVT.display_rate_ms=1000",
-    "PVT.averaging_depth=1",
-    "PVT.flag_averaging=false",
+]
+if signal == "GAL_E5B":
+    lines += ["PVT.averaging_depth=100", "PVT.flag_averaging=true"]
+else:
+    lines += ["PVT.averaging_depth=1", "PVT.flag_averaging=false"]
+lines += [
     "PVT.dump=false",
     "PVT.dump_filename=./pvt",
     "PVT.nmea_dump_filename=./pvt.nmea",
