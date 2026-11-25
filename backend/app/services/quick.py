@@ -95,11 +95,15 @@ def _validate_start(start_time: str, meta: dict) -> None:
 def _live_chunk_seconds(fs: float) -> float:
     """Chunk length that keeps a few IQ chunks inside /dev/shm.
 
-    GPS at 2.5 Msps fits the historical 300 s (about 3 GB per chunk).  B1I
-    at 4.092 Msps produces 4.9 GB per 300 s chunk, so three buffered chunks
-    no longer fit in a 16 GB tmpfs.  Target about 3 GB per chunk instead.
+    Target about 3 GB per chunk.  GPS at 2.5 Msps fits the historical 300 s;
+    B1I at 4.092 Msps lands at 180 s; 20.46 Msps signals (L5/E5a/E5b/B3I) need
+    30 s to stay near 3 GB.  The floor is 10 s so a future 61.44 Msps signal
+    still fits instead of being forced to 60 s (4.9 GB at 20.46 Msps, ~20 GB
+    with the 3-chunk read-ahead, which overflows a 16 GB tmpfs).  Every step is
+    a multiple of 10 s, hence a whole number of 1 ms / 4 ms / 10 ms code
+    periods, so chunk boundaries stay phase-continuous.
     """
-    return float(max(60, min(300, int(3_000_000_000.0 / (4.0 * fs)) // 10 * 10)))
+    return float(max(10, min(300, int(3_000_000_000.0 / (4.0 * fs)) // 10 * 10)))
 
 
 def _mcr_for_rate(fs: float) -> int:
@@ -764,7 +768,10 @@ def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> N
     chunk_s = float(params.get("chunk_s", LIVE_CHUNK_S))
     chunk_bytes = cleanup.estimate_iq_bytes(chunk_s, float(params["fs"]))
     try:
-        shm_ok = shm.is_dir() and shutil.disk_usage(shm).free > 3 * chunk_bytes + 1024**3
+        # The loop keeps up to LIVE_MAX_AHEAD chunks queued plus the one the
+        # transmitter is currently draining, so budget for all of them.
+        need_bytes = (LIVE_MAX_AHEAD + 1) * chunk_bytes + 1024**3
+        shm_ok = shm.is_dir() and shutil.disk_usage(shm).free > need_bytes
     except OSError:
         shm_ok = False
     stream_dir = (shm if shm_ok else jobs.jobs_dir()) / f"gnss_live_{stamp}"

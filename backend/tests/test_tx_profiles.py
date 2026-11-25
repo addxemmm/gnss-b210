@@ -1,0 +1,115 @@
+"""Generic TX/profile invariants.
+
+These checks are signal-agnostic: every entry added to ``SIGNAL_PROFILES`` or
+``SIGNAL_RF`` must keep the transmit chain consistent (sample rate, B210 master
+clock, chunk size, constellation flag).  They complement the per-signal tests
+in ``test_signal_profiles.py``.
+"""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from app.services import defaults, quick
+
+
+PROFILE_KEYS = {
+    "fs",
+    "cn0",
+    "gain",
+    "atten_db",
+    "duration_s",
+    "loop",
+    "route_hold_s",
+    "max_sat",
+    "gal_max_sat",
+    "bds_max_sat",
+    "mcr_hz",
+    "modulation",
+    "note",
+}
+
+SYSTEM_FLAGS = ("galileo", "beidou", "b3i", "e5a", "e5b", "gps_l5", "gps_l2c")
+
+
+@pytest.mark.parametrize("signal", sorted(defaults.SIGNAL_PROFILES))
+def test_profile_has_the_fields_the_tx_path_needs(signal: str) -> None:
+    profile = defaults.SIGNAL_PROFILES[signal]
+    assert PROFILE_KEYS <= set(profile), f"{signal} is missing {PROFILE_KEYS - set(profile)}"
+    assert profile["fs"] > 0
+    assert 0.0 <= profile["cn0"] <= 100.0
+    assert 0.0 <= profile["gain"] <= 100.0
+    assert profile["atten_db"] >= 0.0
+    assert profile["duration_s"] > 0.0
+    assert profile["route_hold_s"] >= 0.0
+    assert profile["max_sat"] > 0
+
+
+@pytest.mark.parametrize("signal", sorted(defaults.SIGNAL_PROFILES))
+def test_profile_mcr_is_an_exact_integer_multiple_of_fs(signal: str) -> None:
+    profile = defaults.SIGNAL_PROFILES[signal]
+    fs = float(profile["fs"])
+    mcr = float(profile["mcr_hz"])
+    assert 40_000_000.0 <= mcr <= 61_440_000.0, f"{signal}: MCR {mcr} outside B210 range"
+    decimation = mcr / fs
+    assert abs(decimation - round(decimation)) < 1e-6, (
+        f"{signal}: MCR {mcr} is not an integer multiple of fs {fs} "
+        f"(ratio {decimation})"
+    )
+    # The helper used by the live path must reproduce the profile's MCR.
+    assert quick._mcr_for_rate(fs) == int(round(mcr)), (
+        f"{signal}: _mcr_for_rate({fs}) = {quick._mcr_for_rate(fs)}, "
+        f"profile says {mcr}"
+    )
+
+
+@pytest.mark.parametrize("signal", sorted(defaults.SIGNAL_PROFILES))
+def test_live_chunk_stays_within_the_shm_budget(signal: str) -> None:
+    fs = float(defaults.SIGNAL_PROFILES[signal]["fs"])
+    chunk_s = quick._live_chunk_seconds(fs)
+    assert 10.0 <= chunk_s <= 300.0
+    assert chunk_s % 10 == 0, f"{signal}: chunk {chunk_s} s is not a multiple of 10 s"
+    # 4 bytes per complex sample; keep one chunk around 3 GB.
+    assert 4.0 * fs * chunk_s <= 3.05e9, f"{signal}: chunk is too large for /dev/shm"
+
+
+def test_signal_rf_and_profiles_cover_the_same_signals() -> None:
+    assert set(quick.SIGNAL_RF) == set(defaults.SIGNAL_PROFILES)
+
+
+@pytest.mark.parametrize("signal", sorted(quick.SIGNAL_RF))
+def test_signal_rf_matches_the_profile_rate(signal: str) -> None:
+    carrier, min_fs = quick.SIGNAL_RF[signal]
+    profile = defaults.SIGNAL_PROFILES[signal]
+    assert carrier > 0
+    assert min_fs > 0
+    assert math.isclose(float(profile["fs"]), float(min_fs), rel_tol=1e-9), (
+        f"{signal}: profile fs {profile['fs']} != SIGNAL_RF min_fs {min_fs}"
+    )
+
+
+@pytest.mark.parametrize("signal", sorted(quick.SIGNAL_RF))
+def test_signal_maps_to_exactly_one_constellation_flag(signal: str) -> None:
+    flags = quick._signal_defaults(signal)
+    carrier, min_fs = quick.SIGNAL_RF[signal]
+    assert flags["carrier"] == carrier
+    assert flags["min_fs"] == min_fs
+
+    active = [name for name in SYSTEM_FLAGS if flags.get(name)]
+    if signal in ("GPS L1 C/A", "GPS L2C", "GPS L5"):
+        assert active == ([] if signal == "GPS L1 C/A" else [signal.lower().replace(" ", "_")])
+    elif signal == "BeiDou B3I":
+        # B3I is a B1I-family flag pair: beidou + b3i.
+        assert active == ["beidou", "b3i"]
+    elif signal == "BeiDou B1I":
+        assert active == ["beidou"]
+    elif signal == "Galileo E1":
+        assert active == ["galileo"]
+    elif signal == "Galileo E5a":
+        assert active == ["e5a"]
+    elif signal == "Galileo E5b":
+        assert active == ["e5b"]
+    else:  # pragma: no cover - guards future signals
+        assert len(active) == 1, f"{signal}: expected one constellation flag, got {active}"
