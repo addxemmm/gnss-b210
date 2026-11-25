@@ -1,0 +1,178 @@
+# Testing generated IQ with `scripts/validate_iq.sh`
+
+`scripts/validate_iq.sh` is a **file-only** validation harness. It runs GNSS-SDR
+on an `int16` interleaved (`ci16_le`) IQ recording, adapts a stock GNSS-SDR
+configuration to that file, and prints a compact summary plus a PASS/FAIL check
+against an optional expected position.
+
+It never opens the USRP and never transmits RF. Use it after `gnss-sim` (or any
+other IQ generator) to answer: *did the receiver acquire, track, decode
+ephemeris and compute a position?*
+
+## Requirements
+
+On the Linux machine that runs the receiver:
+
+- `gnss-sdr` in `PATH` (0.0.19 is known to work);
+- stock configs under `/usr/share/gnss-sdr/conf/` (override with
+  `GNSS_SDR_CONF_DIR`);
+- `python3` (stdlib only);
+- an IQ file in `ishort` format (`ci16_le`: 2 × int16 per sample).
+
+## Usage
+
+```bash
+scripts/validate_iq.sh <iq-file> --signal <sig> --fs <hz> [options]
+
+# Positional shorthand:
+scripts/validate_iq.sh <iq-file> <sig> <hz> [outdir] [options]
+```
+
+Signals and their GNSS-SDR templates:
+
+| `--signal` | Template | Notes |
+|---|---|---|
+| `GPS_L1CA` | `gnss-sdr_GPS_L1_ishort.conf` | GPS L1 C/A |
+| `GAL_E1` | `gnss-sdr_Galileo_E1_ishort.conf` | Galileo E1-B/E1-C, I/NAV |
+| `GAL_E5B` | `presets/gnss-sdr_GAL_E5B.conf` | Galileo E5b-I/Q, I/NAV + CS100 |
+| `BDS_B1I` | `gnss-sdr_BDS_B1I_byte.conf` | adapted from `byte` to `ishort` |
+| `BDS_B3I` | `gnss-sdr_BDS_B3I_short.conf` | B3I (D1/NH20) |
+
+Options:
+
+```text
+--lat/--lon/--alt <deg|deg|m>  Expected WGS84 position (default: truth.csv row 1)
+--tolerance-m <m>              Allowed 3-D error of the final/latest fix (default 100)
+--out/--log-dir <dir>          Output directory (default /tmp/gnss-validate/<sig>_<utc>)
+--truth <csv>                  Truth CSV (default: <iq-dir>/truth.csv if present)
+--prns <list>                  BDS/E5b PRN list, e.g. 14,19,21,22,31,34,35,42
+--channels <n>                 GPS/GAL channel count (default 8; BDS/E5b = #PRNs)
+--timeout <s>                  Wall-clock limit for gnss-sdr (default 900, 0 = none)
+```
+
+For `BDS_B1I`, `BDS_B3I` and `GAL_E5B`, a PRN list is **required** (via `--prns`
+or a truth CSV). GNSS-SDR otherwise scans all PRNs sequentially on each channel,
+which is extremely slow. The truth CSV is read by `system`/`signal` columns, so
+B1I/B3I and E5b files work with the same format produced by `gnss-sim`.
+
+## What gets adapted
+
+For every run the script writes `validate_<SIGNAL>.conf` into the output
+directory and injects/removes:
+
+- `SignalSource.filename`, `item_type=ishort`, `sampling_frequency`, `samples=0`;
+- `GNSS-SDR.internal_fs_sps` and a pass-through `Resampler`
+  (`sample_freq_in/out` both equal `--fs`);
+- `Ishort_To_Complex` + `Pass_Through` conditioner (fixes the B1I `byte`
+  template);
+- `PVT.positioning_mode=Single` (sane for a finite file), 500 ms output;
+- all acquisition/tracking/telemetry/observables/PVT dumps off, RTCM server and
+  TTY outputs off, RINEX/GPX/KML/GeoJSON output off;
+- BDS `Channels_<B1|B3>.count` / E5b `Channels_7X.count` and
+  `ChannelN.satellite` from the PRN list.
+
+GNSS-SDR runs **inside the output directory**, so its log, NMEA and summary
+files stay together and do not pollute the repository.
+
+## Summary and PASS/FAIL
+
+The script locates the newest `gnss-sdr.*.log.INFO.*` and prints:
+
+```text
+Acquisitions:  7 (C14, C19, C21, C22, C31, C34, C35)
+Tracked:       7 (C14, C19, C21, C22, C31, C34, C35)
+C/N0:          17.1 .. 48.5 dB-Hz (median 45.6, n=308)
+Ephemeris:     saved: BeiDou DNAV Ephemeris
+Almanac:       not saved (empty/invalid map)
+PVT positions: 7684
+First fix:     39.3357230, -98.9007630, 1783.5 m @ ...
+Last fix (log): 39.3019380, -99.3256960, -3375.5 m @ ...
+Latest TOW:    39.3357000, -98.9008000, 1782.8 m @ ...   (only if different)
+TOW order:     non-monotonic (3550 fixes, span 0:03:30.940000)
+Expected:      39.3357178, -98.9008041, 1795.0 m
+Error (last):  E ... m, N ... m, U ... m | 2D ... m, 3D ... m
+Last-10% med:  ...
+Tolerance:     100 m (3D, final/latest fix)
+RESULT:        FAIL (...)
+```
+
+PASS requires all of:
+
+1. `gnss-sdr` exited 0;
+2. at least one PVT fix;
+3. if an expected position is given, the **last** fix is within
+   `--tolerance-m` in 3-D (ENU computed against WGS84). When the newest
+   timestamp in the log differs from the last logged epoch (GNSS-SDR can emit
+   non-monotonic TOW at the tail), that latest-TOW fix must also be within
+   tolerance.
+
+`Last-10% med` is diagnostic only; it helps distinguish a real bias from a
+single bad final epoch. Position values in the INFO log are printed by GNSS-SDR
+with 4 decimals; the matching console-log epoch (6 decimals) is substituted
+when available, so the error calculation uses the better precision.
+
+Exit codes: `0` PASS, `1` validation failure, `2` usage/environment error.
+
+## Examples
+
+Galileo static file, expected position also auto-read from `truth.csv`:
+
+```bash
+scripts/validate_iq.sh /tmp/gal_alm_now/rf.iq GAL_E1 2500000 \
+  --lat 39.3357178 --lon -98.9008041 --alt 1795
+```
+
+BeiDou B3I with an explicit PRN list and a looser tolerance:
+
+```bash
+scripts/validate_iq.sh /tmp/b3i240/rf.iq BDS_B3I 20460000 \
+  --prns 14,19,21,22,31,34,35,42 \
+  --lat 39.3357178 --lon -98.9008041 --alt 1795 --tolerance-m 100
+```
+
+B1I using the adjacent truth CSV:
+
+```bash
+scripts/validate_iq.sh /dev/shm/b1i/rf.iq BDS_B1I 4092000 \
+  --truth /dev/shm/b1i/truth.csv
+```
+
+Positional form (IQ, signal, fs, output dir):
+
+```bash
+scripts/validate_iq.sh /tmp/gal_new2/rf.iq GAL_E1 2500000 /tmp/val/gal_new2
+```
+
+## Generating fresh test IQ
+
+`gnss-sim` produces `rf.iq`, `truth.csv` and SigMF metadata. Example GPS and B1I
+files at the Nairobi test site (both verified with this harness):
+
+```bash
+cd /home/emba/workspace/gnss/app
+GPS_RINEX=/home/emba/workspace/gnss/data/eph/eph_eb590a9d9e/nav.rnx
+BDS_RINEX=/home/emba/workspace/gnss/data/eph/eph_3e7c2676ff/nav.rnx
+
+./target/release/gnss-sim --rinex "$GPS_RINEX" --start 2026-11-24T04:00:00Z \
+  --duration 90 --fs 2500000 --lat 39.3357178 --lon -98.9008041 --alt 1795 \
+  --out /tmp/val/gen_gps
+
+./target/release/gnss-sim --rinex "$BDS_RINEX" --start 2026-11-24T05:00:00Z \
+  --duration 120 --fs 4092000 --beidou --no-gps --bds-max-sat 8 \
+  --lat 39.3357178 --lon -98.9008041 --alt 1795 \
+  --out /tmp/val/gen_b1i
+```
+
+Then run the harness against each `rf.iq`. Keep B1I recordings at ~120 s and
+avoid very low-elevation satellites when possible: short B1I files can decode
+ephemeris but produce too few usable epochs for an RTKLIB fix.
+
+## Known-state notes (2026-11-25)
+
+- Galileo E1 and B1I PVT are expected to stay within the default 100 m.
+- B3I PVT is intermittent: some runs end cleanly within ~15 m, others emit a
+  ~37 km tail or non-monotonic TOW. A `FAIL` on the B3I recording is therefore
+  a real signal of the known B3I issue, not a harness bug; see
+  `docs/STATUS.md` and `docs/BDS_B1I.md`.
+- Very large files are read at file-source speed; a 240 s / 20.46 Msps B3I
+  recording takes tens of seconds, not four minutes.
