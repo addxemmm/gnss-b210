@@ -11,6 +11,7 @@ use std::path::Path;
 use crate::beidou::{BeidouEph, BDT_SECOND_OFFSET, BDT_WEEK_OFFSET};
 use crate::coords::C;
 use crate::galileo::{GalileoEph, GalileoIono};
+use crate::glonass::GlonassEph;
 use crate::time::{from_gps_civil, GpsTime};
 
 /// Broadcast ephemeris for one GPS satellite.
@@ -245,6 +246,7 @@ pub struct RinexNav {
     pub ephemerides: Vec<Ephemeris>,
     pub galileo: Vec<GalileoEph>,
     pub beidou: Vec<BeidouEph>,
+    pub glonass: Vec<GlonassEph>,
     pub gal_iono: GalileoIono,
     pub iono: IonoParams,
     pub utc_a0: Option<f64>,
@@ -317,6 +319,25 @@ impl RinexNav {
                     .map(|e| e.retimed_to(target))
             })
             .collect();
+
+        let leap_seconds = self.leap_seconds_or_default();
+        let mut glo_slots: Vec<u8> = self.glonass.iter().map(|e| e.slot).collect();
+        glo_slots.sort_unstable();
+        glo_slots.dedup();
+        nav.glonass = glo_slots
+            .into_iter()
+            .filter_map(|slot| {
+                self.glonass
+                    .iter()
+                    .filter(|e| e.slot == slot)
+                    .min_by(|a, b| {
+                        (a.tb_gps_abs - target_abs)
+                            .abs()
+                            .total_cmp(&(b.tb_gps_abs - target_abs).abs())
+                    })
+                    .map(|e| e.retimed_to(target, leap_seconds))
+            })
+            .collect();
         nav
     }
 
@@ -339,6 +360,7 @@ impl RinexNav {
             ephemerides: Vec::new(),
             galileo: Vec::new(),
             beidou: Vec::new(),
+            glonass: Vec::new(),
             gal_iono: GalileoIono::default(),
             iono: IonoParams::default(),
             utc_a0: None,
@@ -358,6 +380,7 @@ impl RinexNav {
 
         let mut i = header_end + 1;
         let mut bad_records = 0usize;
+        let leap_seconds = nav.leap_seconds_or_default();
         while i < lines.len() {
             if lines[i].trim().is_empty() {
                 i += 1;
@@ -412,6 +435,18 @@ impl RinexNav {
                             bad_records += 1;
                         }
                     }
+                } else if sys == b'R' {
+                    match parse_glonass_record_v3(&lines[i..i + record_lines], leap_seconds) {
+                        Ok(Some(eph)) => nav.glonass.push(eph),
+                        Ok(None) => bad_records += 1,
+                        Err(msg) => {
+                            if bad_records < 3 {
+                                nav.warnings
+                                    .push(format!("record at line {}: {msg}", i + 1));
+                            }
+                            bad_records += 1;
+                        }
+                    }
                 }
                 i += record_lines;
                 continue;
@@ -433,9 +468,14 @@ impl RinexNav {
             i += 8;
         }
 
-        if nav.ephemerides.is_empty() && nav.galileo.is_empty() && nav.beidou.is_empty() {
+        if nav.ephemerides.is_empty()
+            && nav.galileo.is_empty()
+            && nav.beidou.is_empty()
+            && nav.glonass.is_empty()
+        {
             return Err(
-                "RINEX file contains no usable GPS, Galileo or BeiDou ephemerides".to_string(),
+                "RINEX file contains no usable GPS, Galileo, BeiDou or GLONASS ephemerides"
+                    .to_string(),
             );
         }
         if bad_records > 0 {
@@ -562,6 +602,38 @@ impl RinexNav {
             }
         }
         best.map(|(e, _)| e)
+    }
+
+    /// Select the GLONASS ephemeris for orbital slot `slot` closest to `t`.
+    pub fn best_glonass(&self, slot: u8, t: &GpsTime) -> Option<&GlonassEph> {
+        let target = t.absolute();
+        let mut best: Option<(&GlonassEph, f64)> = None;
+        for eph in self.glonass.iter().filter(|e| e.slot == slot) {
+            if eph.health != 0 {
+                continue;
+            }
+            let dt = (eph.tb_gps_abs - target).abs();
+            if dt > 5.0 * 3600.0 {
+                continue;
+            }
+            if best.is_none_or(|(_, best_dt)| dt < best_dt) {
+                best = Some((eph, dt));
+            }
+        }
+        best.map(|(e, _)| e)
+    }
+
+    /// All healthy GLONASS orbital slots present in the file.
+    pub fn healthy_glonass_slots(&self) -> Vec<u8> {
+        let mut slots: Vec<u8> = self
+            .glonass
+            .iter()
+            .filter(|e| e.health == 0)
+            .map(|e| e.slot)
+            .collect();
+        slots.sort_unstable();
+        slots.dedup();
+        slots
     }
 
     /// All healthy BeiDou SVIDs present in the file.
@@ -981,6 +1053,80 @@ fn parse_beidou_record_v3(lines: &[&str]) -> Result<Option<BeidouEph>, String> {
     }))
 }
 
+/// Parse one RINEX 3 GLONASS `R` record (4 lines).
+fn parse_glonass_record_v3(
+    lines: &[&str],
+    leap_seconds: i32,
+) -> Result<Option<GlonassEph>, String> {
+    if lines.len() < 4 {
+        return Err("truncated GLONASS record".to_string());
+    }
+    let first = lines[0];
+    if first.len() < 23 {
+        return Err("truncated GLONASS epoch".to_string());
+    }
+    let id = first
+        .get(0..3)
+        .ok_or_else(|| "missing GLONASS slot".to_string())?;
+    if !id.starts_with('R') {
+        return Err(format!("not a GLONASS record: {id}"));
+    }
+    let slot: u8 = id[1..]
+        .trim()
+        .parse()
+        .map_err(|_| format!("bad GLONASS slot {id}"))?;
+    let year = fixed_int(first, 4, 4).ok_or_else(|| "bad epoch year".to_string())?;
+    let month = fixed_int(first, 9, 2).unwrap_or(1).clamp(1, 12) as u32;
+    let day = fixed_int(first, 12, 2).unwrap_or(1).clamp(1, 31) as u32;
+    let hour = fixed_int(first, 15, 2).unwrap_or(0).clamp(0, 23) as u32;
+    let minute = fixed_int(first, 18, 2).unwrap_or(0).clamp(0, 59) as u32;
+    let second = fixed_float(first, 21, 2).unwrap_or(0.0).clamp(0.0, 60.0);
+    // RINEX 3 GLONASS: three 19-character values after the epoch.
+    let af0 = field19(first, 23);
+    let gamma = field19(first, 42);
+    let _message_time = field19(first, 61);
+
+    // Lines 2-4: X dX d2X health / Y dY d2Y freq / Z dZ d2Z age, each 19
+    // characters wide starting at column 4.  Fixed columns are required:
+    // adjacent negative values are not whitespace separated.
+    let mut values = Vec::with_capacity(12);
+    for line in &lines[1..4] {
+        for k in 0..4 {
+            values.push(field19(line, 4 + k * 19));
+        }
+    }
+    if values.len() < 12 {
+        return Err("truncated GLONASS state vector".to_string());
+    }
+    let pos_km = [values[0], values[4], values[8]];
+    let vel_km_s = [values[1], values[5], values[9]];
+    let acc_km_s2 = [values[2], values[6], values[10]];
+    let health = values[3].round() as i64;
+    let freq = values[7].round() as i64;
+    let age = values[11].round() as i64;
+    if !(0..=1).contains(&health) || !(-7..=6).contains(&freq) {
+        return Ok(None);
+    }
+    Ok(GlonassEph::from_rinex(
+        slot,
+        freq as i8,
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        af0,
+        gamma,
+        pos_km,
+        vel_km_s,
+        acc_km_s2,
+        health as u8,
+        age.clamp(0, 31) as u8,
+        leap_seconds,
+    ))
+}
+
 fn field19(line: &str, start: usize) -> f64 {
     let bytes = line.as_bytes();
     if start >= bytes.len() {
@@ -1071,6 +1217,19 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
 ";
 
 #[cfg(test)]
+const SAMPLE_RINEX_GLO: &str = "\
+     3.05           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE
+BNC 2.13.9          rtproc              20241124 065301 UTC PGM / RUN BY / DATE
+                                                            COMMENT
+    18                                                      LEAP SECONDS
+                                                            END OF HEADER
+R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
+      .236480644531E+05  .103614330292E+01  .279396772385E-08  .000000000000E+00
+     -.567299414063E+04 -.241332054138E+00  .931322574615E-09  .100000000000E+01
+     -.768567578125E+04  .336600685120E+01  .372529029846E-08  .000000000000E+00
+";
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1119,5 +1278,34 @@ mod tests {
         assert_eq!(ura_index_from_meters(2.0), 0);
         assert_eq!(ura_index_from_meters(4.0), 2);
         assert_eq!(ura_index_from_meters(10_000.0), 15);
+    }
+
+    #[test]
+    fn parses_a_glonass_r_record() {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_GLO).unwrap();
+        assert_eq!(nav.glonass.len(), 1);
+        let e = &nav.glonass[0];
+        assert_eq!(e.slot, 1);
+        assert_eq!(e.freq, 1);
+        assert_eq!(e.health, 0);
+        assert!((e.tb_glot - 9900.0).abs() < 1e-6);
+        assert_eq!(e.tb_field, 11);
+        assert!((e.pos[0] - 23_648_064.453_1).abs() < 1e-3);
+        assert!((e.vel[0] - 1_036.14330292).abs() < 1e-6);
+        assert!((e.tau_n - (-0.742636620998e-4)).abs() < 1e-18);
+        assert!((e.gamma - 0.909494701773e-12).abs() < 1e-24);
+        assert_eq!(nav.healthy_glonass_slots(), vec![1]);
+        let t = GpsTime::from_absolute(e.tb_gps_abs);
+        assert!(nav.best_glonass(1, &t).is_some());
+        assert!(nav.best_glonass(2, &t).is_none());
+    }
+
+    #[test]
+    fn retime_includes_glonass() {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_GLO).unwrap();
+        let target = GpsTime::from_absolute(nav.glonass[0].tb_gps_abs + 1800.0);
+        let retimed = nav.retimed_to(target);
+        assert_eq!(retimed.glonass.len(), 1);
+        assert!((retimed.glonass[0].tb_gps_abs - target.absolute()).abs() < 450.0);
     }
 }

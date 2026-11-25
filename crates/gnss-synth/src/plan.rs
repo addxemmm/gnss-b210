@@ -24,6 +24,11 @@ use gnss_core::galileo::{
 use gnss_core::galileo_codes::{
     e1_code, e1c_secondary, e5a_code, e5a_pilot_secondary, e5b_code, e5b_pilot_secondary,
 };
+use gnss_core::glonass::{
+    glonass_carrier_hz, solve_glonass_geometry, GlonassEph, GLONASS_L1_FREQ_HZ,
+};
+use gnss_core::glonass_codes::{glonass_code, GLONASS_CHIPS, GLONASS_CHIP_RATE};
+use gnss_core::gnav::GlonassNav;
 use gnss_core::gps_l2c_codes::{
     l2c_composite_code, L2C_CARRIER, L2C_CHIP_RATE, L2C_CM_SLOT_PARITY, L2C_COMPOSITE_SLOTS,
 };
@@ -42,6 +47,7 @@ pub enum GnssSystem {
     Gps,
     Galileo,
     Beidou,
+    Glonass,
 }
 
 impl GnssSystem {
@@ -50,6 +56,7 @@ impl GnssSystem {
             GnssSystem::Gps => "GPS",
             GnssSystem::Galileo => "Galileo",
             GnssSystem::Beidou => "BeiDou",
+            GnssSystem::Glonass => "GLONASS",
         }
     }
 }
@@ -81,6 +88,8 @@ pub enum NavSource {
     /// BeiDou B2a data: B-CNAV2 symbols at 200 sps with the fixed 5-chip
     /// `00010` data secondary code.
     B2aData(Bcnav2Message),
+    /// GLONASS G1 C/A: 100 sym/s GNAV strings (meander + relative coding).
+    GlonassData(GlonassNav),
 }
 
 /// CBOC sub-carrier selection.
@@ -146,6 +155,12 @@ pub struct Channel {
     pub carrier_phase_offset: f64,
     /// True for pilot components (excluded from truth rows).
     pub is_pilot: bool,
+    /// Complex-baseband offset of this component relative to the nominal
+    /// capture centre (Hz).  GLONASS FDMA uses this for the `k * 562.5 kHz`
+    /// channel offset; all other signals leave it at zero.
+    pub baseband_offset_hz: f64,
+    /// GLONASS ephemeris when this channel is a G1 C/A component.
+    pub glonass_eph: Option<GlonassEph>,
     /// When set, the navigation-data sign is applied only to code chips whose
     /// index has this parity.  L2C uses `Some(0)`: data rides on the even CM
     /// slots, the odd CL slots stay data-free.
@@ -300,6 +315,53 @@ pub fn select_beidou(
     candidates
 }
 
+/// Select visible, healthy GLONASS satellites at the scenario start.
+///
+/// One channel per satellite; the FDMA channel number comes from the RINEX
+/// `R` record and sets the carrier offset.
+pub fn select_glonass(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<(ChannelSetup, GlonassEph)> {
+    let (lat, lon, alt) = path.lla_at(0.0);
+    let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+    let mut candidates = Vec::new();
+    for slot in 1..=24u8 {
+        let Some(geph) = nav.best_glonass(slot, &start) else {
+            continue;
+        };
+        let g = solve_glonass_geometry(geph, rx, start.absolute(), (lat, lon));
+        if g.el < elevation_mask_deg {
+            continue;
+        }
+        let carrier = glonass_carrier_hz(geph.freq);
+        candidates.push((
+            ChannelSetup {
+                prn: slot,
+                eph: geph.as_ephemeris(),
+                az: g.az,
+                el: g.el,
+                range: g.range,
+                range_rate: g.range_rate,
+                doppler: doppler_from_delay_rate_at(carrier, g.delay_rate),
+                cn0_dbhz,
+            },
+            geph.clone(),
+        ));
+    }
+    candidates.sort_by(|a, b| {
+        b.0.el
+            .partial_cmp(&a.0.el)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    candidates.truncate(max_satellites);
+    candidates
+}
+
 /// Build the GPS LNAV encoder and C/A code for each selected satellite, and
 /// pre-compute the per-millisecond phase plan.
 pub fn build_channels(
@@ -354,6 +416,8 @@ pub fn build_channels(
             chip_rate: CA_CHIP_RATE,
             carrier_hz: gnss_core::rinex::F_L1,
             carrier_phase_offset: 0.0,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             is_pilot: false,
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
@@ -450,6 +514,8 @@ pub fn build_galileo_channels(
             chip_rate: E1_CHIP_RATE,
             carrier_hz: gnss_core::galileo::E1_CARRIER,
             carrier_phase_offset: 0.0,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             is_pilot: false,
             data_chip_parity: None,
             subcarrier: sub_b,
@@ -473,6 +539,8 @@ pub fn build_galileo_channels(
             chip_rate: E1_CHIP_RATE,
             carrier_hz: gnss_core::galileo::E1_CARRIER,
             carrier_phase_offset: 0.0,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             is_pilot: true,
             data_chip_parity: None,
             subcarrier: sub_c,
@@ -567,6 +635,8 @@ pub fn build_galileo_e5b_channels(
             chip_rate: E5B_CHIP_RATE,
             carrier_hz: E5B_CARRIER,
             carrier_phase_offset: 0.0,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             is_pilot: false,
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
@@ -590,6 +660,8 @@ pub fn build_galileo_e5b_channels(
             chip_rate: E5B_CHIP_RATE,
             carrier_hz: E5B_CARRIER,
             carrier_phase_offset: std::f64::consts::FRAC_PI_2,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             is_pilot: true,
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
@@ -691,6 +763,8 @@ pub fn build_galileo_e5a_channels(
             chip_rate: E5A_CHIP_RATE,
             carrier_hz: E5A_CARRIER,
             carrier_phase_offset: 0.0,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             is_pilot: false,
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
@@ -714,6 +788,8 @@ pub fn build_galileo_e5a_channels(
             chip_rate: E5A_CHIP_RATE,
             carrier_hz: E5A_CARRIER,
             carrier_phase_offset: std::f64::consts::FRAC_PI_2,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             is_pilot: true,
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
@@ -811,6 +887,8 @@ pub fn build_gps_l5_channels(
             chip_rate: L5_CHIP_RATE,
             carrier_hz: L5_CARRIER,
             carrier_phase_offset: 0.0,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             is_pilot: false,
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
@@ -834,6 +912,8 @@ pub fn build_gps_l5_channels(
             chip_rate: L5_CHIP_RATE,
             carrier_hz: L5_CARRIER,
             carrier_phase_offset: std::f64::consts::FRAC_PI_2,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             is_pilot: true,
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
@@ -929,6 +1009,8 @@ pub fn build_gps_l2c_channels(
             chip_rate: L2C_CHIP_RATE,
             carrier_hz: L2C_CARRIER,
             carrier_phase_offset: 0.0,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             is_pilot: false,
             data_chip_parity: Some(L2C_CM_SLOT_PARITY),
             subcarrier: Subcarrier::None,
@@ -1039,6 +1121,8 @@ pub fn build_gps_l1c_channels(
             carrier_phase_offset: 0.0,
             is_pilot: false,
             data_chip_parity: None,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             subcarrier: data_sub,
             amplitude: data_amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -1062,6 +1146,8 @@ pub fn build_gps_l1c_channels(
             carrier_phase_offset: std::f64::consts::FRAC_PI_2,
             is_pilot: true,
             data_chip_parity: None,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             subcarrier: pilot_sub,
             amplitude: pilot_amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -1152,6 +1238,69 @@ pub fn build_beidou_channels(
             chip_rate,
             carrier_hz: carrier,
             carrier_phase_offset: 0.0,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
+            is_pilot: false,
+            data_chip_parity: None,
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut channel, start, path, n_ms);
+        channels.push(channel);
+    }
+    channels
+}
+
+/// Build GLONASS G1 C/A channels: one FDMA carrier per satellite.
+#[allow(clippy::too_many_arguments)]
+pub fn build_glonass_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<Channel> {
+    let setups = select_glonass(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    );
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+    let code = glonass_code();
+    let mut channels = Vec::with_capacity(setups.len());
+    for (setup, geph) in setups {
+        let carrier = glonass_carrier_hz(geph.freq);
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        // One BPSK component carries the whole satellite power.
+        let amplitude = (2.0 * cn0_linear / sample_rate).sqrt();
+        let setup = ChannelSetup {
+            eph: geph.as_ephemeris(),
+            ..setup
+        };
+        let nav_source = GlonassNav::new(geph.clone(), leap_seconds);
+        let mut channel = Channel {
+            setup,
+            system: GnssSystem::Glonass,
+            signal: "G1 C/A",
+            gal_eph: None,
+            nav: NavSource::GlonassData(nav_source),
+            code: code.to_vec(),
+            code_len: GLONASS_CHIPS,
+            chip_rate: GLONASS_CHIP_RATE,
+            carrier_hz: carrier,
+            carrier_phase_offset: 0.0,
+            baseband_offset_hz: carrier - GLONASS_L1_FREQ_HZ,
+            glonass_eph: Some(geph),
             is_pilot: false,
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
@@ -1240,6 +1389,8 @@ pub fn build_beidou_b2a_channels(
             carrier_phase_offset: 0.0,
             is_pilot: false,
             data_chip_parity: None,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -1263,6 +1414,8 @@ pub fn build_beidou_b2a_channels(
             carrier_phase_offset: std::f64::consts::FRAC_PI_2,
             is_pilot: true,
             data_chip_parity: None,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -1311,7 +1464,11 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
         let (lat, lon, alt) = path.lla_at(elapsed);
         let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
         let t_rx = start_abs + elapsed;
-        let g = solve_geometry(&channel.setup.eph, rx, t_rx, (lat, lon));
+        let g = if let Some(geph) = &channel.glonass_eph {
+            solve_glonass_geometry(geph, rx, t_rx, (lat, lon))
+        } else {
+            solve_geometry(&channel.setup.eph, rx, t_rx, (lat, lon))
+        };
         if let Some((delay0, tx0)) = prev {
             // Received baseband carrier phase is -2*pi*f_c*tau, so only the
             // *change* in propagation delay produces the Doppler; the 1 ms of
@@ -1334,10 +1491,18 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
             let code0 =
                 (epoch_chips - channel.chip_rate * delay0).rem_euclid(channel.code_len as f64);
             let code_span = channel.chip_rate * d_delay;
+            // The nominal capture centre is 1602 MHz for GLONASS FDMA; each
+            // satellite has its own carrier, so the complex baseband also
+            // carries the `k * 562.5 kHz` channel offset.  For all other
+            // signals `baseband_offset_hz` is zero.
+            let offset_phase =
+                std::f64::consts::TAU * channel.baseband_offset_hz * (k as f64 - 1.0) * 1.0e-3;
             let phase0 = (-std::f64::consts::TAU * channel.carrier_hz * delay0
+                + offset_phase
                 + channel.carrier_phase_offset)
                 .rem_euclid(std::f64::consts::TAU);
-            let dphase = -std::f64::consts::TAU * channel.carrier_hz * delay_delta;
+            let dphase = -std::f64::consts::TAU * channel.carrier_hz * delay_delta
+                + std::f64::consts::TAU * channel.baseband_offset_hz * 1.0e-3;
             let bit_sign = match &mut channel.nav {
                 NavSource::Gps(nav) => {
                     let bit = nav.bit_at(tx0 + 1.0e-3);
@@ -1388,6 +1553,10 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                 NavSource::B2aData(nav) => {
                     // 200 sps B-CNAV2 symbol with the 1 kchip/s secondary code.
                     nav.data_sign(tx0 + 0.5e-3)
+                }
+                NavSource::GlonassData(nav) => {
+                    // 100 sym/s GNAV; each symbol occupies 10 ms.
+                    nav.sign_at(tx0 + 0.5e-3)
                 }
             };
             channel.steps.push(MsStep {
@@ -1453,7 +1622,11 @@ pub fn truth_rows(
             if ch.is_pilot {
                 continue;
             }
-            let g: Geometry = solve_geometry(&ch.setup.eph, ecef, t.absolute(), (lat, lon));
+            let g: Geometry = if let Some(geph) = &ch.glonass_eph {
+                solve_glonass_geometry(geph, ecef, t.absolute(), (lat, lon))
+            } else {
+                solve_geometry(&ch.setup.eph, ecef, t.absolute(), (lat, lon))
+            };
             rows.push(TruthRow {
                 elapsed_s: elapsed,
                 utc: utc.clone(),
@@ -1992,6 +2165,63 @@ C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
             // Doppler is computed at the B2a carrier, not the B1I carrier.
             let expected = -B2A_CARRIER * row.range_rate_mps / gnss_core::coords::C;
             assert!((row.doppler_hz - expected).abs() < 40.0);
+        }
+    }
+
+    const SAMPLE_RINEX_GLO: &str = "\
+     3.05           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE
+BNC 2.13.9          rtproc              20241124 065301 UTC PGM / RUN BY / DATE
+                                                            COMMENT
+    18                                                      LEAP SECONDS
+                                                            END OF HEADER
+R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
+      .236480644531E+05  .103614330292E+01  .279396772385E-08  .000000000000E+00
+     -.567299414063E+04 -.241332054138E+00  .931322574615E-09  .100000000000E+01
+     -.768567578125E+04  .336600685120E+01  .372529029846E-08  .000000000000E+00
+";
+
+    fn glonass_channels() -> Vec<Channel> {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_GLO).unwrap();
+        let start = gnss_core::time::utc_str_to_gps("2024-01-10T23:45:00Z", 18).unwrap();
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        build_glonass_channels(&nav, start, &path, 0.01, 10_000_000.0, 18, -90.0, 4, 45.0)
+    }
+
+    #[test]
+    fn glonass_builds_one_fdma_channel_per_satellite() {
+        let channels = glonass_channels();
+        assert_eq!(channels.len(), 1);
+        let ch = &channels[0];
+        assert_eq!(ch.system, GnssSystem::Glonass);
+        assert_eq!(ch.signal, "G1 C/A");
+        assert_eq!(ch.code_len, GLONASS_CHIPS);
+        assert_eq!(ch.chip_rate, GLONASS_CHIP_RATE);
+        assert_eq!(ch.code.len(), GLONASS_CHIPS);
+        assert!(ch.glonass_eph.is_some());
+        assert!(matches!(ch.nav, NavSource::GlonassData(_)));
+        // Slot 1 uses frequency channel +1 in the RINEX record.
+        assert!((ch.carrier_hz - 1_602_562_500.0).abs() < 1e-6);
+        assert!((ch.baseband_offset_hz - 562_500.0).abs() < 1e-6);
+        // 511 chips per millisecond at 10 Msps: the code span is ~511 chips.
+        assert!((ch.steps[0].code_span - 511.0).abs() < 1.0);
+        // The per-ms phase advance carries the FDMA offset plus the Doppler.
+        let implied = ch.steps[0].dphase / (std::f64::consts::TAU * 1e-3);
+        assert!((implied - ch.baseband_offset_hz).abs() < 10_000.0);
+    }
+
+    #[test]
+    fn glonass_truth_rows_use_the_glonass_solver() {
+        let channels = glonass_channels();
+        let start = gnss_core::time::utc_str_to_gps("2024-01-10T23:45:00Z", 18).unwrap();
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let rows = truth_rows(&channels, start, 0.2, &path, 0.1, 18);
+        assert_eq!(rows.len(), 3);
+        for row in &rows {
+            assert_eq!(row.system, "GLONASS");
+            assert_eq!(row.signal, "G1 C/A");
+            assert_eq!(row.prn, 1);
+            assert!(row.doppler_hz.abs() < 10_000.0);
+            assert!((17.0e6..33.0e6).contains(&row.range_m));
         }
     }
 }

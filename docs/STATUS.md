@@ -1,4 +1,4 @@
-# 项目状态（2026-11-23）
+# 项目状态（2026-11-25）
 
 ## 已完成
 
@@ -43,7 +43,7 @@
 - Dashboard：设备/FPGA/UHD/USB/磁盘/GPSDO/安全状态。
 - 场景/地图（高级）：Leaflet、国内/国外免 key 底图切换、航点、OSRM 路线、保存路线。
 - 运动剖面：10 个预设（步行/骑行/电助力/摩托/城市/高速/卡车公交/火车/无人机/船）、阶段模板（城市走走停停/高速/步行/骑行/摩托/停车转弯）、分阶段参数表、10 Hz 轨迹预览、速度曲线、保存轨迹 CSV。
-- GNSS 配置：支持矩阵（GPS/Galileo/BeiDou/GLONASS/SBAS/QZSS/NavIC），按单系统选择；已实现 GPS L1 C/A/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B3I；星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建任务。
+- GNSS 配置：支持矩阵（GPS/Galileo/BeiDou/GLONASS/SBAS/QZSS/NavIC），按单系统选择；已实现 GPS L1 C/A/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B3I、GLONASS G1 C/A；星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建任务。
 - 地图：默认高德（GCJ-02），国外可切 OSM/Esri/Carto；Leaflet subdomains 白屏已修复。
 - 星历：上传/列表/删除 RINEX。
 - 任务/发射：生成任务列表、启动/停止、日志、产物下载。
@@ -58,6 +58,7 @@
 - 自研 GPS L2C 核心：27 级 LFSR（poly `0o445112474`）CM 10230 码/20 ms + CL 767250 码/1.5 s，按码片时分复用为 1,534,500 时隙（1.5 s、1.023 Mchip/s，偶数时隙 CM、奇数 CL），导航符号只加在 CM 时隙；复用同一 CNAV 300 bit，L2C 为 12 s/50 sps（TOW 计数仍为 6 s LSB，每条电文 +2）；1227.60 MHz、最小 2.046 Msps、BPSK(1)。
 - 自研 GPS L1C 核心（2026-11-25，**信号链完成，仅自检**）：Weil 码（10223 Legendre + 7 chip 插入，63 PRN，数据/导频各 10230 chip/10 ms/1.023 Mchip/s）、1800 chip 导频二级码（100 sps、18 s）、CNAV-2 1800 symbol/18 s（TOI+BCH(51,8)、SF2 600 bit、SF3 274 bit、CRC-24Q、LDPC(1200,600)/(548,274)、46×38 交织）、L1C-D（BOC(1,1)）+ L1C-P（TMBOC(6,1,4/33)，fs<12.3 Msps 退化为 BOC(1,1)）正交、1:3 功率；1575.42 MHz、最小 2.046 Msps。自带解码自检（BCH/LDPC/CRC/星历/UTC 回环）。GNSS-SDR 0.0.19/0.0.22 无 L1C 接收链，`validate_iq.sh GPS_L1C` 明确返回 SELF-CHECK ONLY，不伪造 PASS。
 - 自研 Galileo E5a 核心：E5a-I/E5a-Q 10230 码（14 级 Gold，G1 poly 0x28d8 / G2 poly 0x20a1）、E5a-I CS20 数据二级码、E5a-Q CS100 导频二级码、F/NAV 500 bit/10 s（12 bit 同步、214 bit 数据、CRC-24Q、6 bit 尾、卷积 1/2、8×61 交织、50 sps）、页 1-4 星历/钟差/电离层/GST-UTC、页 5/6 历书；1176.45 MHz、20.46 Msps、BPSK(10)，数据 E5a-I + 导频 E5a-Q 正交。
+- 自研 GLONASS G1 核心：RINEX 3 `R` 记录解析（PZ-90 位置/速度/加速度、时钟、γ、健康、频点）；511 chip 共用 m 序列（511 kchip/s、1 ms）；PZ-90 状态矢量 RK4 积分（J2 + 旋转坐标系，与 RTKLIB `geph2pos` 一致）；GLONASS 时间 = UTC+3 h；GNAV 字 1–5（85 bit、8 bit Hamming、差分 + meander、100 sym/s、30 bit 时间标记）；每星独立 FDMA 载波 `1602 MHz + k*562.5 kHz`；10 Msps、中心 1602 MHz。历书字 6–15 目前为零填充合法占位。
 - 自研 C++/UHD 发射器：IQ16 流式、定时首包、underrun 统计、dry-run、serial/`GNSS_ALLOW_TX` 门禁。
 - 运动引擎（Python）：WGS84/ECEF/ENU、折线弧长、梯形/三角形速度、显式阶段、10 Hz 采样、校验、7 个测试通过。
 - 星历/任务/轨迹 API：上传、列表、任务状态机、轨迹 CSV、TX dry-run。
@@ -78,6 +79,7 @@
 - **2026-11-23 手机 3D Fix 成功**：In Use 9，模拟位置 Nairobi；参数 2.5 Msps / MCR 40 MHz / gain 20 / 数字衰减 0 / CN0 45 / 最新星历。GNSS-SDR 独立验证位置 -1.2864, 36.8172, 1794 m。
 - 定位关键修复：伪距钟差符号 `range/c - clock_bias`、GPS 奇偶链跨子帧（word10）、Cuc/Cus 16 位、TGD 高字节、page18/25 每帧、MCR 40、最新星历。
 - **2026-11-23 双系统手机实测（仅诊断）**：可见 12 颗 GPS + 4 颗 Galileo，In Use 12，但 3D Fix 在成功/无定位间跳动；因此按需求改为**单系统**，当前默认发射 GPS-only，手机恢复稳定。组合模式仅保留在底层，不在 UI 提供。
+- **2026-11-25 GLONASS G1 自研链路验证**：`--glonass`、10 Msps、中心 1602 MHz、120 s 文件；GNSS-SDR 0.0.19 `1G` 链捕获/跟踪 6 颗（R22/R07/R06/R21/R23/R13），C/N0 42–52.5 dB-Hz，GNAV CRC 正确并解出星历/UTC，4155 个 PVT；最后历元 2D 2.0 m、3D 10.1 m（垂直约 −10 m，主要来自 PZ-90 坐标按 WGS84 解释 + 未建模电离层/对流层）。`validate_iq.sh GLONASS_L1` PASS。
 - **2026-11-23/24 Galileo E1 自研链路（已修复并验证）**：E1-B/E1-C 4092 碼、CBOC(6,1,1/11)（窄带退化为 BOC(1,1)）、I/NAV 字 1-6、CRC-24Q、卷积码/交织均按 OS SIS ICD 实现并通过 ICD FEC 向量测试。GNSS-SDR 可捕获/跟踪并解码 Galileo 星历、IONO/UTC，CRC 正确。**2026-11-24 修复 Galileo-only 定位问题**：根因是 E1 码周期为 4 ms，`plan_channel` 每 1 ms 步进时丢掉了 elapsed 项，码相位每毫秒跳 1023 chips（1/4 周期），接收机无法相关；同时修正 I/NAV 奇数秒页起始、15 页/30 s 字分配、SSP 0x04/0x2B/0x2F、word 0 的 WN/TOW、E1-B 数据极性，以及 I/NAV/CS25 的采样点。GNSS-SDR 静态与运动均定位正确，手机 Mi 10 Galileo-only **6–7 可见 / 5–7 参与 / 3D Fix / hAcc 3.8–9.9 m**。
 - **2026-11-24 Galileo 手机与运动实测（静态 + 连续运动）**：直播 IQ 由 GNSS-SDR 锁定 E05/E08/E13/E15/E34 并定位；手机重启/清 aiding 后 Galileo-only 静态 **7 可见 / 7 参与 / 3D Fix / hAcc 9.9 m**（39.335697, -98.900767）；持续 route + **240 s hold** 后手机保持 **7/7**，速度 **9.97–10.01 m/s**，位置从 39.33570 连续移动到 **39.34111**（终点误差约 1 m），按 1 m/s² 减速到 0；GNSS-SDR 同样跟踪整段轨迹。关键操作：切换信号/星座后需重启手机或清 aiding 做全空搜索，Galileo 首次锁定/星历约 30–90 s；运动测试要在 hold 内先锁定，避免运动开始后才重捕。
 - **2026-11-25 用户确认**：GPS L1 C/A、Galileo E1、BeiDou B1I 的静态与动态（路线运动）均已实测可行。

@@ -50,9 +50,9 @@ SIGNALS = [
      "modulation": "BPSK(10)", "min_fs_msps": 20.46, "status": "implemented",
      "note": "复用 D1；GNSS-SDR 捕获/电文通过，PVT 精度待调"},
     # GLONASS
-    {"system": "GLONASS", "signal": "G1 FDMA", "band": "G1", "freq_mhz": 1602.0,
-     "modulation": "BPSK(0.5)", "min_fs_msps": 8.0, "status": "planned",
-     "note": "14 个频点"},
+    {"system": "GLONASS", "signal": "G1 C/A", "band": "G1", "freq_mhz": 1602.0,
+     "modulation": "BPSK(0.5)", "min_fs_msps": 10.0, "status": "implemented",
+     "note": "FDMA k=-7..+6，1602 MHz 中心；GNAV 电文 1-5；GNSS-SDR 1G 验证"},
     {"system": "GLONASS", "signal": "G2 FDMA", "band": "G2", "freq_mhz": 1246.0,
      "modulation": "BPSK(0.5)", "min_fs_msps": 7.0, "status": "planned",
      "note": "14 个频点"},
@@ -80,5 +80,5 @@ def capabilities() -> dict:
         "systems": systems,
         "implemented": implemented,
         "signals": SIGNALS,
-        "note": "已实现 GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B2a/B3I（一次只发单系统；L1C/B2a 仅自检）；其余为路线图状态。",
+        "note": "已实现 GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B2a/B3I、GLONASS G1 C/A（一次只发单系统；L1C/B2a 仅自检）；其余为路线图状态。",
     }

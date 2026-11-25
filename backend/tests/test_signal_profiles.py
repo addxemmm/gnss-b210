@@ -231,3 +231,42 @@ def test_gps_l1c_capability_is_implemented_but_self_check_only() -> None:
     assert entry["status"] == "implemented"
     assert entry["min_fs_msps"] == 2.046
     assert "自检" in entry["note"]
+def test_glonass_signal_profile() -> None:
+    profile = _signal_defaults("GLONASS G1 C/A")
+    assert profile["glonass"] is True
+    assert profile["galileo"] is False
+    assert profile["beidou"] is False
+    assert profile["gps_l5"] is False
+    assert profile["gps_l2c"] is False
+    assert profile["carrier"] == 1_602_000_000.0
+    assert profile["min_fs"] == 10_000_000.0
+    assert SIGNAL_RF["GLONASS G1 C/A"] == (1_602_000_000.0, 10_000_000.0)
+
+
+def test_glonass_uses_a_40_mhz_master_clock() -> None:
+    # 10 Msps * 4 = 40 MHz, an exact B210 decimation.
+    assert _mcr_for_rate(10_000_000.0) == 40_000_000
+
+
+def test_glonass_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "job_dir", lambda job_id: tmp_path / job_id)
+    job = {
+        "id": "glo-test",
+        "params": {
+            "rinex": "nav.rnx",
+            "start": "2026-11-24T06:00:00Z",
+            "glonass": True,
+        },
+    }
+    cmd = jobs._build_cmd(job)
+    assert "--glonass" in cmd
+
+
+def test_glonass_profile_is_registered() -> None:
+    from app.services.defaults import SIGNAL_PROFILES, _SIGNAL_CARRIER
+
+    profile = SIGNAL_PROFILES["GLONASS G1 C/A"]
+    assert profile["fs"] == 10_000_000.0
+    assert profile["mcr_hz"] == 40_000_000
+    assert profile["modulation"] == "BPSK(0.5)"
+    assert _SIGNAL_CARRIER["GLONASS G1 C/A"] == 1_602_000_000.0

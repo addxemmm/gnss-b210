@@ -188,11 +188,41 @@ SIGNAL_PROFILES: dict[str, dict] = {
         "modulation": "BPSK(10)",
         "note": "B2a-D/B2a-P + B-CNAV2；MCR 40.92 MHz；无 GNSS-SDR B2a，仅自检",
     },
+    "GLONASS G1 C/A": {
+        "fs": 10_000_000.0,
+        "cn0": 50.0,
+        "gain": 89.75,
+        "atten_db": 0.0,
+        "duration_s": 90.0,
+        "loop": True,
+        "route_hold_s": 120.0,
+        "max_sat": 12,
+        "gal_max_sat": 8,
+        "bds_max_sat": 10,
+        "mcr_hz": 40_000_000,
+        "modulation": "BPSK(0.5)",
+        "note": "FDMA k=-7..+6，1602 MHz 中心；GNAV 1-5；GNSS-SDR 1G 验证",
+    },
 }
 
 
 def profile_for(signal: str) -> dict:
     return SIGNAL_PROFILES.get(signal, SIGNAL_PROFILES["GPS L1 C/A"])
+
+
+# RF carrier per console signal, used to keep the advanced GNSS page in sync.
+_SIGNAL_CARRIER: dict[str, float] = {
+    "GPS L1 C/A": 1_575_420_000.0,
+    "GPS L2C": 1_227_600_000.0,
+    "GPS L5": 1_176_450_000.0,
+    "Galileo E1": 1_575_420_000.0,
+    "Galileo E5a": 1_176_450_000.0,
+    "Galileo E5b": 1_207_140_000.0,
+    "BeiDou B1I": 1_561_098_000.0,
+    "BeiDou B3I": 1_268_520_000.0,
+    "GLONASS G1 C/A": 1_602_000_000.0,
+}
+
 
 EDITABLE = set(DEFAULT_DOC)
 
@@ -204,7 +234,9 @@ def defaults_path() -> Path:
 def load() -> dict:
     doc = read_json(defaults_path(), {}) or {}
     merged = {**DEFAULT_DOC, **{k: v for k, v in doc.items() if k in EDITABLE}}
-    merged["freq"] = 1_575_420_000.0
+    merged["freq"] = _SIGNAL_CARRIER.get(
+        str(merged.get("signal", "")), 1_575_420_000.0
+    )
     return merged
 
 

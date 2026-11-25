@@ -1,4 +1,4 @@
-# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C/L1C、BeiDou B2a（信号链完成）、GLONASS G1（待合并）
+# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C/L1C、GLONASS G1（已完成并验证）、BeiDou B2a（信号链完成、仅自检）
 
 > **状态（2026-11-25 增补）**
 > - **GPS L1C：信号链已完成、仅有自检**（commit 见 `feat/gps-l1c`）。Weil 码、
@@ -6,6 +6,37 @@
 >   CRC-24Q + 46×38 交织）、L1C-D BOC(1,1) + L1C-P TMBOC(6,1,4/33) 正交、
 >   1575.42 MHz、最小 2.046 Msps。GNSS-SDR 无 L1C 接收链，`validate_iq.sh
 >   GPS_L1C` 只报告 SELF-CHECK ONLY；接收机验收待后续。
+> - **BeiDou B2a：信号链已完成、仅有自检**。B2a-D/B2a-P + B-CNAV2（CRC-24Q +
+>   GF(64) LDPC(96,48)），`validate_iq.sh BDS_B2A` 只报告 SELF-CHECK ONLY；
+>   接收机验收待后续。
+
+> **2026-11-25 追加：为什么下一步是 GLONASS L1 C/A（G1）**
+>
+> 安装的 GNSS-SDR 0.0.19 只支持 GPS L1/L2C/L5、Galileo E1/E5a/E5b、
+> BeiDou B1I/B3I、GLONASS L1/L2。B2a、B1C、L1C、E6 都无法用现成接收链验证；
+> 而 GLONASS L1 C/A **有完整的 GNSS-SDR 1G 接收链，手机也实际接收 G1**，
+> 因此它是剩余信号中“可端到端验证 + 手机可观测”价值最高的一个。
+> 本轮实现选择：
+> - **FDMA 中心 1602.0 MHz**，`fs = 10 Msps`。GNSS-SDR 的 `Acquisition_1G` /
+>   `Tracking_1G` 内部按 `k*0.5625 MHz` 加频点偏移，所以 IQ 必须以 1602 MHz
+>   为中心；`--freq` 只接受 1602 MHz（±1 Hz）。
+> - 每颗星一个 `Channel`，载波 `1602 MHz + k*562.5 kHz`；码为所有星共用的
+>   511 chip m 序列（511 kchip/s、1 ms），`k` 取 RINEX `R` 记录的频率字段
+>   （与 GNSS-SDR 的 `GLONASS_PRN` 表一致）。
+> - 轨道用 PZ-90 状态矢量 + RK4（与 RTKLIB `geph2pos` 相同的 60 s 步长、
+>   J2 与旋转坐标系方程），时钟 `-tau_n + gamma*dt`；GLONASS 时间 = UTC+3 h。
+> - 电文实现 GNAV 字 1–5（星历 + 时钟/UTC/日号），字 6–15 为合法但空的历书
+>   （已知缺口；显式 `--prns` 的 GNSS-SDR PVT 不需要历书）。
+>
+> **验证结果（2026-11-25，文件源）**：120 s / 10 Msps / 1602 MHz，GNSS-SDR 0.0.19
+> `1G` 链捕获/跟踪 6 颗（R22/R07/R06/R21/R23/R13），C/N0 42–52.5 dB-Hz，
+> GNAV CRC 正确并解出星历/UTC，4155 个 PVT；最后历元 2D 2.0 m、3D 10.1 m。
+> 垂直 −10 m 主要来自“PZ-90 坐标按 WGS84 解释”（GNSS-SDR/RTKLIB 同样不做
+> Helmert 变换，保持两端一致）以及未建模的电离层/对流层。当前缺口：
+> 历书字 6–15 为零填充；RINEX 2 GLONASS 记录未解析（服务器文件为 RINEX 3.05）；
+> 跨 GLOT 午夜的场景需要 N_T/日号重新选择星历（验证时选在同一 GLOT 日）。
+>
+> 下文保留最初的 E5b/L5/L2C 选型分析作为设计记录。
 
 > **状态（2026-11-25）**
 > - **Galileo E5b：已完成并验证**（commit `ea8ecc9`）。`validate_iq.sh GAL_E5B` PASS：
