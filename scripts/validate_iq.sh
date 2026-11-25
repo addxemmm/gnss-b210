@@ -361,12 +361,8 @@ lines += [
     "PVT.trop_model=Saastamoinen",
     "PVT.output_rate_ms=500",
     "PVT.display_rate_ms=1000",
-]
-if signal == "GAL_E5B":
-    lines += ["PVT.averaging_depth=100", "PVT.flag_averaging=true"]
-else:
-    lines += ["PVT.averaging_depth=1", "PVT.flag_averaging=false"]
-lines += [
+    "PVT.averaging_depth=100",
+    "PVT.flag_averaging=true",
     "PVT.dump=false",
     "PVT.dump_filename=./pvt",
     "PVT.nmea_dump_filename=./pvt.nmea",
