@@ -82,6 +82,7 @@ CONF="$OUT/bds.conf"
   echo "Tracking_B1.item_type=gr_complex"
   echo "Tracking_B1.pll_bw_hz=25.0"
   echo "Tracking_B1.dll_bw_hz=2.5"
+echo "Tracking_B1.extend_correlation_symbols=20"
   echo "Tracking_B1.dump=false"
   echo
   echo "TelemetryDecoder_B1.implementation=BEIDOU_B1I_Telemetry_Decoder"

@@ -184,9 +184,11 @@ ephemeris but produce too few usable epochs for an RTKLIB fix.
   passed with 6 satellites, 586 fixes and a 36.5 m 3-D error. E5b needs PVT
   averaging enabled (the harness does this automatically); phones do not
   receive E5b, so GNSS-SDR/F9P is the validation target.
-- B3I PVT is intermittent: some runs end cleanly within ~15 m, others emit a
-  ~37 km tail or non-monotonic TOW. A `FAIL` on the B3I recording is therefore
-  a real signal of the known B3I issue, not a harness bug; see
-  `docs/STATUS.md` and `docs/BDS_B1I.md`.
+- B3I PVT: the simulator signal is correct. The previous ~37 km tail was caused by
+  GNSS-SDR's B3I tracking block defaulting to 1 ms coherent integration while
+  D1 symbols are 20 ms. `validate_iq.sh` now injects
+  `Tracking_B3.extend_correlation_symbols=20`; with that setting the 240 s
+  recording produces 0/6956 bad fixes (last fix 39.3357/-98.9008/1793 m).
+  The `TOW update does not match` warnings are benign GNSS-SDR artifacts.
 - Very large files are read at file-source speed; a 240 s / 20.46 Msps B3I
   recording takes tens of seconds, not four minutes.

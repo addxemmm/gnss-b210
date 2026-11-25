@@ -337,6 +337,14 @@ lines += [
 for i, prn in enumerate(prns):
     lines.append(f"Channel{i}.satellite={prn}")
 
+if signal in ("BDS_B1I", "BDS_B3I"):
+    lines += [
+        "",
+        "; BeiDou D1: 20 ms coherent integration per 50 bps nav bit",
+        "; (GNSS-SDR default 1 ms breaks the 20 ms/symbol DNAV decoder)",
+        "Tracking_" + prefix + ".extend_correlation_symbols=20",
+    ]
+
 lines += [
     "",
     ";######### DUMPS OFF (validate_iq.sh) #########",

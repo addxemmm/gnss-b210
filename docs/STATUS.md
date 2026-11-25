@@ -79,7 +79,7 @@
 - **2026-11-25 用户确认**：GPS L1 C/A、Galileo E1、BeiDou B1I 的静态与动态（路线运动）均已实测可行。
 - **2026-11-25 Galileo I/NAV 历书**：已按参考 `ComposeAlmWords` 从 36 颗 SV 的健康星历生成 I/NAV 字 7–10 历书块；GNSS-SDR 收到 `New Galileo Almanac data` 并 `Saved Galileo almanac data`，当前时间 retime 的 120 s 文件仍正常 PVT。手机 `alm=true` 需要完整 12 分钟历书周期，留待长时测试。
 - **2026-11-24 BeiDou B1I 自研链路（GNSS-SDR 验证通过）**：RINEX 3 C 记录、BDT 时间、B1I 主码、D1 子帧 1/2/3 电文（BCH 校验 + 交织，逐位对照 ICD 与参考实现验证）、NH20 二级码、4.092 Msps 最小采样率、1561.098 MHz 载波；CLI/后端/Web 已接入单系统 B1I 选项。GNSS-SDR 0.0.19 可捕获/跟踪、解码 DNAV 星历/历书并完成 B1I-only PVT：静态 Nairobi 平均误差约北向 -6 m / 东向 +16 m，末次 fix -1.28649, 36.81737, 1810 m（7 颗）；150 s 运动轨迹也能跟随到终点。**关键修复**：D1 `toe` 是 17 位、8 s LSB、跨子帧 2/3 拆分（此前误写成 20 位拆分，接收机解出的 toe 小 8 倍，导致 PVT 完全失败）；BDS 轨道 Ω 节点必须使用 BDT toe 而不是 GPS 时间 toe（否则固定东向约 6.5 km 偏差）；D1 子帧 4/5 已实现 SV1–24/25–30 历书页与 WNa，完整一轮 12 分钟。B210 发射 B1I 必须用 **40.92 MHz MCR**（40 MHz 只能得到 4.0 Msps，`gnss-tx` 会拒绝）。GEO（D2）、扩展历书 31–63、UTC/系统时差与 B1C/B2a/B2b/B3I 仍为规划中。
-- **2026-11-25 BeiDou B3I**：新增 B3I 10230 码、1268.52 MHz、20.46 Msps 通道，复用 D1 子帧与 NH20；GNSS-SDR 可捕获 7 颗并解出 almanac/iono/ephemeris，但 PVT 当前有约 40 km 偏差，待查码相位/TOW/频点配置；暂标记 implemented，精度待调。
+- **2026-11-25 BeiDou B3I（已验证）**：新增 B3I 10230 码、1268.52 MHz、20.46 Msps 通道，复用 D1 子帧与 NH20；GNSS-SDR 可捕获 7 颗并解出 almanac/iono/ephemeris。此前约 11% PVT 坏解的根因是 **GNSS-SDR B3I 跟踪块默认 `extend_correlation_symbols=1`（1 ms）**，而 D1 为 50 bps/20 ms；设为 **20** 后 **0/6956 坏解**，末次 39.3357/-98.9008/1793 m（2D 约 2 m）。
 - **2026-11-25 Galileo E5b**：新增 E5b-I/E5b-Q（10230 码、CS100 二级码、1207.14 MHz、20.46 Msps、BPSK(10)），复用 I/NAV/CRC/交织/历书；`validate_iq.sh GAL_E5B` **PASS**：6 颗捕获/跟踪、586 个 PVT 解、末次 39.3357/-98.9006/1763 m，3D 误差 **36.5 m**。手机不支持 E5b，验证使用 GNSS-SDR/专业接收机。
 - **关键修复**：BOC/CBOC 子载波必须锁定到码片网格（用连续码相位计算），不能按 ms 边界重置，否则跟踪立即失锁。
 - **2026-11-24 远端 Nairobi 手机 3D Fix 成功**：新增 GPS **almanac 子帧 4/5**（按 PRN 偏移页序列，1–3 帧收齐）；手机飞行模式 + 清 aiding data 后全空搜索，配合 gain 85/衰减 0/最新星历，Nairobi 静态 **10–11 颗、3D Fix、3–4 m**，位置 -1.2864, 36.8172。手机物理位置在中国，已证明远端欺骗可行。
@@ -102,8 +102,7 @@
 ## 下一步
 
 1. Galileo：修 word 5 的 IONO/健康字段；做 10–30 分钟长时、高动态验证；确认手机完整 12 分钟历书周期后 `alm=true`。
-2. 修 B3I PVT 约 40 km 偏差（码相位/TOW/频点/电文），通过后再把 B3I 标为完全验证。
-3. 继续多星座：BeiDou D1 扩展历书 31–63、UTC/系统时差、GEO D2、B1C/B2a/B2b；GPS L1C/L5、Galileo E5a。
+2. 继续多星座：BeiDou D1 扩展历书 31–63、UTC/系统时差、GEO D2、B1C/B2a/B2b；GPS L1C/L5、Galileo E5a。
 4. BeiDou B1I 静态/动态已确认；下一步固化 89.75 dB / `bds_max_sat=10` 推荐参数，并做长时间稳定性。
 5. 电离层/对流层、多径、动态选星、校准。
 6. 任务台继续打磨：路线循环、发射历史回放、常用位置收藏。
