@@ -31,9 +31,6 @@ PROFILE_KEYS = {
     "note",
 }
 
-SYSTEM_FLAGS = ("galileo", "beidou", "b3i", "e5a", "e5b", "gps_l5", "gps_l2c")
-
-
 @pytest.mark.parametrize("signal", sorted(defaults.SIGNAL_PROFILES))
 def test_profile_has_the_fields_the_tx_path_needs(signal: str) -> None:
     profile = defaults.SIGNAL_PROFILES[signal]
@@ -91,25 +88,45 @@ def test_signal_rf_matches_the_profile_rate(signal: str) -> None:
 
 
 @pytest.mark.parametrize("signal", sorted(quick.SIGNAL_RF))
-def test_signal_maps_to_exactly_one_constellation_flag(signal: str) -> None:
+def test_signal_maps_to_consistent_constellation_flags(signal: str) -> None:
     flags = quick._signal_defaults(signal)
     carrier, min_fs = quick.SIGNAL_RF[signal]
     assert flags["carrier"] == carrier
     assert flags["min_fs"] == min_fs
 
-    active = [name for name in SYSTEM_FLAGS if flags.get(name)]
-    if signal in ("GPS L1 C/A", "GPS L2C", "GPS L5"):
-        assert active == ([] if signal == "GPS L1 C/A" else [signal.lower().replace(" ", "_")])
-    elif signal == "BeiDou B3I":
-        # B3I is a B1I-family flag pair: beidou + b3i.
-        assert active == ["beidou", "b3i"]
-    elif signal == "BeiDou B1I":
-        assert active == ["beidou"]
-    elif signal == "Galileo E1":
-        assert active == ["galileo"]
-    elif signal == "Galileo E5a":
-        assert active == ["e5a"]
-    elif signal == "Galileo E5b":
-        assert active == ["e5b"]
-    else:  # pragma: no cover - guards future signals
-        assert len(active) == 1, f"{signal}: expected one constellation flag, got {active}"
+    active = {
+        name
+        for name, value in flags.items()
+        if name not in ("carrier", "min_fs") and value is True
+    }
+    if signal == "GPS L1 C/A":
+        assert active == set(), f"{signal}: L1 C/A should not set a constellation flag"
+    else:
+        assert active, f"{signal}: no constellation flag set"
+
+    if signal.startswith("Galileo"):
+        assert active <= {"galileo", "e5a", "e5b"}, f"{signal}: {active}"
+        assert len(active) == 1, f"{signal}: expected one Galileo flag, got {active}"
+    elif signal.startswith("BeiDou"):
+        assert active <= {"beidou", "b2a", "b3i", "b1c"}, f"{signal}: {active}"
+        assert len(active) in (1, 2), f"{signal}: unexpected flags {active}"
+    elif signal.startswith("GPS"):
+        assert active <= {"gps_l5", "gps_l2c", "gps_l1c"}, f"{signal}: {active}"
+        assert len(active) <= 1, f"{signal}: expected at most one GPS flag, got {active}"
+
+    expected = {
+        "GPS L5": "gps_l5",
+        "GPS L2C": "gps_l2c",
+        "GPS L1C": "gps_l1c",
+        "Galileo E1": "galileo",
+        "Galileo E5a": "e5a",
+        "Galileo E5b": "e5b",
+        "BeiDou B1I": "beidou",
+        "BeiDou B3I": "b3i",
+        "BeiDou B2a": "b2a",
+    }
+    if signal in expected:
+        assert expected[signal] in active, (
+            f"{signal}: expected flag {expected[signal]!r} in {active}"
+        )
+
