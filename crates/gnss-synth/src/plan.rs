@@ -7,7 +7,9 @@
 
 use anyhow::{bail, Result};
 use gnss_core::b2a_codes::{b2a_code, b2a_pilot_secondary, B2A_CARRIER, B2A_CHIPS, B2A_CHIP_RATE};
+use gnss_core::b2b_codes::{b2b_code, is_b2b_prn, B2B_CARRIER, B2B_CHIPS, B2B_CHIP_RATE};
 use gnss_core::bcnav2::Bcnav2Message;
+use gnss_core::bcnav3::{Bcnav3Message, BdtUtc};
 use gnss_core::beidou::{
     is_geo_sv, BeidouEph, D1Almanac, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE, B3I_CARRIER,
     BDT_SECOND_OFFSET,
@@ -88,6 +90,8 @@ pub enum NavSource {
     /// BeiDou B2a data: B-CNAV2 symbols at 200 sps with the fixed 5-chip
     /// `00010` data secondary code.
     B2aData(Bcnav2Message),
+    /// BeiDou B2b data: B-CNAV3 symbols at 1000 sps (one per 1 ms code period).
+    B2bData(Bcnav3Message),
     /// GLONASS G1 C/A: 100 sym/s GNAV strings (meander + relative coding).
     GlonassData(GlonassNav),
 }
@@ -1426,7 +1430,95 @@ pub fn build_beidou_b2a_channels(
     channels
 }
 
-/// Move a BeiDou ephemeris onto the B-CNAV2 300 s toe/toc grid.
+/// Build BeiDou B2b (B2b_I data) channels: one BPSK(10) component per SV.
+///
+/// BDS-SIS-ICD-B2b-1.0 defines only the I (data) component; there is no pilot
+/// and no secondary code.  Each satellite therefore contributes a single
+/// 10230-chip channel at 1207.14 MHz, with B-CNAV3 at 1000 sps.
+#[allow(clippy::too_many_arguments)]
+pub fn build_beidou_b2b_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<Channel> {
+    let setups = select_beidou(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    );
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+    let mut channels = Vec::with_capacity(setups.len());
+    for (setup, eph) in setups {
+        if !is_b2b_prn(eph.svid) {
+            continue;
+        }
+        // B-CNAV3 quantises toe/toc to 300 s.  Align the orbit model to the
+        // same grid so the broadcast reference time matches the generated
+        // geometry (otherwise the receiver evaluates a stale ephemeris).
+        let eph = align_b2a_time(&eph);
+        let Some(code) = b2b_code(eph.svid) else {
+            continue;
+        };
+        let mut setup = setup;
+        // Recompute the look angles from the aligned ephemeris; retiming can
+        // move toe by up to 150 s.
+        let aligned_eph = eph.as_ephemeris();
+        let (lat, lon, alt) = path.lla_at(0.0);
+        let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+        let g = solve_geometry(&aligned_eph, rx, start.absolute(), (lat, lon));
+        setup.az = g.az;
+        setup.el = g.el;
+        setup.range = g.range;
+        setup.range_rate = g.range_rate;
+        setup.doppler = gnss_core::orbit::doppler_from_delay_rate_at(B2B_CARRIER, g.delay_rate);
+        let setup = ChannelSetup {
+            eph: aligned_eph,
+            ..setup
+        };
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        // A single BPSK component carries the whole satellite power.
+        let amplitude = (2.0 * cn0_linear / sample_rate).sqrt();
+        let utc =
+            BdtUtc::from_leap_seconds(leap_seconds, eph.bdt_week(), BeidouEph::bdt_sow(eph.toe));
+        let message = Bcnav3Message::new(eph.clone(), utc);
+
+        let mut channel = Channel {
+            setup,
+            system: GnssSystem::Beidou,
+            signal: "B2b-D",
+            gal_eph: None,
+            nav: NavSource::B2bData(message),
+            code,
+            code_len: B2B_CHIPS,
+            chip_rate: B2B_CHIP_RATE,
+            carrier_hz: B2B_CARRIER,
+            carrier_phase_offset: 0.0,
+            is_pilot: false,
+            data_chip_parity: None,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut channel, start, path, n_ms);
+        channels.push(channel);
+    }
+    channels
+}
+
+/// Move a BeiDou ephemeris onto the B-CNAV2/B-CNAV3 300 s toe/toc grid.
 fn align_b2a_time(eph: &BeidouEph) -> BeidouEph {
     let absolute = eph.toe.absolute();
     let bdt = absolute - BDT_SECOND_OFFSET;
@@ -1553,6 +1645,11 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                 NavSource::B2aData(nav) => {
                     // 200 sps B-CNAV2 symbol with the 1 kchip/s secondary code.
                     nav.data_sign(tx0 + 0.5e-3)
+                }
+                NavSource::B2bData(nav) => {
+                    // 1000 sps B-CNAV3 symbol: exactly one symbol per 1 ms
+                    // code period, no secondary code.
+                    nav.symbol_sign(tx0 + 0.5e-3)
                 }
                 NavSource::GlonassData(nav) => {
                     // 100 sym/s GNAV; each symbol occupies 10 ms.
@@ -2149,6 +2246,69 @@ C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
             (sow / 300.0).round() as i64,
             (BeidouEph::bdt_sow(eph.toe) / 300.0).round() as i64
         );
+    }
+
+    fn b2b_channels() -> Vec<Channel> {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        build_beidou_b2b_channels(&nav, start, &path, 0.010, 20_460_000.0, 18, -90.0, 1, 45.0)
+    }
+
+    #[test]
+    fn b2b_builds_one_data_component_per_satellite() {
+        let channels = b2b_channels();
+        assert_eq!(channels.len(), 1, "B2b has no pilot component");
+        let ch = &channels[0];
+        assert_eq!(ch.system, GnssSystem::Beidou);
+        assert_eq!(ch.signal, "B2b-D");
+        assert!(!ch.is_pilot);
+        assert_eq!(ch.carrier_hz, B2B_CARRIER);
+        assert_eq!(ch.code_len, B2B_CHIPS);
+        assert_eq!(ch.chip_rate, B2B_CHIP_RATE);
+        assert_eq!(ch.carrier_phase_offset, 0.0);
+        assert!(matches!(ch.nav, NavSource::B2bData(_)));
+        // One BPSK component carries the whole satellite power.
+        let expected = (2.0 * 10f64.powf(45.0 / 10.0) / 20_460_000.0).sqrt();
+        assert!((ch.amplitude - expected).abs() < 1e-12);
+        // 10230 chips per millisecond, minus the delay-rate contribution.
+        assert!((ch.steps[0].code_span - B2B_CHIP_RATE * 1e-3).abs() < 1.0);
+        assert_eq!(ch.steps.len(), 10);
+        // B-CNAV3 toe/toc must sit on the 300 s broadcast grid.
+        let bdt_toe = BeidouEph::bdt_sow(ch.setup.eph.toe);
+        assert!((bdt_toe / 300.0 - (bdt_toe / 300.0).round()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn b2b_truth_rows_only_include_the_data_component() {
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels = b2b_channels();
+        let rows = truth_rows(&channels, start, 0.2, &path, 0.1, 18);
+        assert_eq!(rows.len(), 3);
+        for row in &rows {
+            assert_eq!(row.system, "BeiDou");
+            assert_eq!(row.signal, "B2b-D");
+            assert!(row.doppler_hz.abs() < 10_000.0);
+            // Doppler is computed at the B2b carrier, not the B1I carrier.
+            let expected = -B2B_CARRIER * row.range_rate_mps / gnss_core::coords::C;
+            assert!((row.doppler_hz - expected).abs() < 40.0);
+        }
+    }
+
+    #[test]
+    fn b2b_uses_the_one_second_bcnav3_symbol_rate() {
+        let channels = b2b_channels();
+        match &channels[0].nav {
+            NavSource::B2bData(nav) => {
+                // The generator exposes the symbol rate through its constant;
+                // 1000 sps means exactly one symbol per 1 ms code period.
+                assert_eq!(gnss_core::bcnav3::B2B_SYMBOL_RATE, 1000.0);
+                assert_eq!(gnss_core::bcnav3::B2B_FRAME_SECONDS, 1.0);
+                let _ = nav;
+            }
+            other => panic!("expected B2b data source, got {other:?}"),
+        }
     }
 
     #[test]

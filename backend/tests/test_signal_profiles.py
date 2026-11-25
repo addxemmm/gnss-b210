@@ -185,6 +185,67 @@ def test_b2a_capability_is_implemented_with_self_check_note() -> None:
     assert "自检" in b2a["note"]
     assert b2a["min_fs_msps"] == 20.46
     assert b2a["freq_mhz"] == 1176.45
+
+
+def test_b2b_signal_profile() -> None:
+    profile = _signal_defaults("BeiDou B2b")
+    assert profile["galileo"] is False
+    assert profile["beidou"] is False
+    assert profile["b2a"] is False
+    assert profile["b2b"] is True
+    assert profile["b3i"] is False
+    assert profile["e5b"] is False
+    assert profile["gps_l5"] is False
+    assert profile["carrier"] == 1_207_140_000.0
+    assert profile["min_fs"] == 20_460_000.0
+    assert SIGNAL_RF["BeiDou B2b"] == (1_207_140_000.0, 20_460_000.0)
+
+
+def test_b2b_does_not_enable_b1i_b2a_or_b3i() -> None:
+    profile = _signal_defaults("BeiDou B2b")
+    assert profile["beidou"] is False
+    assert profile["b2a"] is False
+    assert profile["b3i"] is False
+
+
+def test_b2b_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "job_dir", lambda job_id: tmp_path / job_id)
+    job = {
+        "id": "b2b-test",
+        "params": {
+            "rinex": "nav.rnx",
+            "start": "2026-11-25T09:00:00Z",
+            "beidou_b2b": True,
+            "bds_max_sat": 10,
+        },
+    }
+    cmd = jobs._build_cmd(job)
+    assert "--beidou-b2b" in cmd
+    assert "--beidou-b2a" not in cmd
+    assert "--beidou" not in cmd
+    assert cmd[cmd.index("--beidou-b2b") + 1] == "--bds-max-sat"
+
+
+def test_b2b_profile_is_registered() -> None:
+    from app.services.defaults import SIGNAL_PROFILES, _SIGNAL_CARRIER
+
+    profile = SIGNAL_PROFILES["BeiDou B2b"]
+    assert profile["fs"] == 20_460_000.0
+    assert profile["mcr_hz"] == 40_920_000
+    assert profile["modulation"] == "BPSK(10)"
+    assert "自检" in profile["note"]
+    assert _SIGNAL_CARRIER["BeiDou B2b"] == 1_207_140_000.0
+
+
+def test_b2b_capability_is_implemented_with_self_check_note() -> None:
+    from app.api.gnss import SIGNALS
+
+    b2b = next(s for s in SIGNALS if s["system"] == "BeiDou" and s["signal"] == "B2b")
+    assert b2b["status"] == "implemented"
+    assert "自检" in b2b["note"]
+    assert "B-CNAV3" in b2b["note"]
+    assert b2b["min_fs_msps"] == 20.46
+    assert b2b["freq_mhz"] == 1207.14
 def test_gps_l1c_signal_profile() -> None:
     profile = _signal_defaults("GPS L1C")
     assert profile["galileo"] is False

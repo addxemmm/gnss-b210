@@ -43,6 +43,7 @@ SIGNAL_RF: dict[str, tuple[float, float]] = {
     "Galileo E5b": (1_207_140_000.0, 20_460_000.0),
     "BeiDou B1I": (1_561_098_000.0, 4_092_000.0),
     "BeiDou B2a": (1_176_450_000.0, 20_460_000.0),
+    "BeiDou B2b": (1_207_140_000.0, 20_460_000.0),
     "BeiDou B3I": (1_268_520_000.0, 20_460_000.0),
     "GLONASS G1 C/A": (1_602_000_000.0, 10_000_000.0),
 }
@@ -53,8 +54,9 @@ def _signal_defaults(signal: str) -> dict[str, object]:
     carrier, min_fs = SIGNAL_RF.get(signal, SIGNAL_RF["GPS L1 C/A"])
     return {
         "galileo": "Galileo" in signal and "E5a" not in signal and "E5b" not in signal,
-        "beidou": "BeiDou" in signal and "B2a" not in signal,
+        "beidou": "BeiDou" in signal and "B2a" not in signal and "B2b" not in signal,
         "b2a": "B2a" in signal,
+        "b2b": "B2b" in signal,
         "b3i": "B3I" in signal,
         "e5a": "E5a" in signal,
         "e5b": "E5b" in signal,
@@ -331,6 +333,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     galileo = bool(sig["galileo"])
     beidou = bool(sig["beidou"])
     b2a = bool(sig["b2a"])
+    b2b = bool(sig["b2b"])
     b3i = bool(sig["b3i"])
     e5a = bool(sig["e5a"])
     e5b = bool(sig["e5b"])
@@ -396,6 +399,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "glonass": glonass,
         "beidou": beidou,
         "beidou_b2a": b2a,
+        "beidou_b2b": b2b,
         "beidou_b3i": b3i,
         "no_gps": signal.startswith(("Galileo", "BeiDou", "GLONASS")),
         "atten_db": atten,
@@ -676,6 +680,8 @@ def _generate_live_chunk(
         cmd += ["--beidou", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("beidou_b2a"):
         cmd += ["--beidou-b2a", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
+    if params.get("beidou_b2b"):
+        cmd += ["--beidou-b2b", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("beidou_b3i"):
         cmd += ["--beidou-b3i"]
     if params.get("no_gps"):

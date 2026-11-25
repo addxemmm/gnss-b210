@@ -40,6 +40,8 @@ Signals and their GNSS-SDR templates:
 | `GAL_E5B` | `presets/gnss-sdr_GAL_E5B.conf` | Galileo E5b-I/Q, I/NAV + CS100 |
 | `BDS_B1I` | `gnss-sdr_BDS_B1I_byte.conf` | adapted from `byte` to `ishort` |
 | `BDS_B3I` | `gnss-sdr_BDS_B3I_short.conf` | B3I (D1/NH20) |
+| `BDS_B2A` | — | **self-check only** — no GNSS-SDR B2a chain |
+| `BDS_B2B` | — | **self-check only** — no GNSS-SDR B2b chain |
 
 Options:
 
@@ -63,6 +65,12 @@ acquisition/tracking/telemetry blocks. The script prints a `SELF-CHECK ONLY`
 notice and exits 2; it never fabricates a PASS. Verify the generated L1C signal
 with `cargo test -p gnss-core cnav2` (BCH/LDPC/CRC/interleaver and
 ephemeris/UTC round-trip) and the `gnss-synth` L1C correlation tests.
+
+`BDS_B2A` and `BDS_B2B` are also reported as `SELF-CHECK ONLY` (exit code 3):
+GNSS-SDR has no B2a/B2b receiver. Verify them with
+`cargo test -p gnss-core b2a`, `cargo test -p gnss-core bcnav2`,
+`cargo test -p gnss-core b2b`, `cargo test -p gnss-core bcnav3`, and the
+corresponding `gnss-synth` correlation tests.
 
 ## What gets adapted
 

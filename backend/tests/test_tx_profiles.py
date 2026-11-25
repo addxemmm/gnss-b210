@@ -108,7 +108,7 @@ def test_signal_maps_to_consistent_constellation_flags(signal: str) -> None:
         assert active <= {"galileo", "e5a", "e5b"}, f"{signal}: {active}"
         assert len(active) == 1, f"{signal}: expected one Galileo flag, got {active}"
     elif signal.startswith("BeiDou"):
-        assert active <= {"beidou", "b2a", "b3i", "b1c"}, f"{signal}: {active}"
+        assert active <= {"beidou", "b2a", "b2b", "b3i", "b1c"}, f"{signal}: {active}"
         assert len(active) in (1, 2), f"{signal}: unexpected flags {active}"
     elif signal.startswith("GPS"):
         assert active <= {"gps_l5", "gps_l2c", "l1c", "gps_l1c"}, f"{signal}: {active}"
@@ -126,6 +126,7 @@ def test_signal_maps_to_consistent_constellation_flags(signal: str) -> None:
         "BeiDou B1I": "beidou",
         "BeiDou B3I": "b3i",
         "BeiDou B2a": "b2a",
+        "BeiDou B2b": "b2b",
         "GLONASS G1 C/A": "glonass",
     }
     if signal in expected:
