@@ -8,9 +8,9 @@
 >   B3I 240 s 文件 PASS（3D 11.4 m）。
 > - **GPS L5：已完成并验证**（commit `d97c162`，合并 `b443054`）。`validate_iq.sh GPS_L5` PASS：
 >   5 颗捕获/跟踪、1495 个 PVT、3D 误差 80.3 m。
-> - **Galileo E5a：进行中**（独立 worktree）。复用 E5b 的码/CS100/正交框架，新增 F/NAV；
->   手机支持 E5a，可做手机验收。
-> - 后续顺序：**E5a → L2C → B2a**；BeiDou D1 扩展历书 31–63 并行进行。
+> - **Galileo E5a：已完成并验证**（commit `421cb32`，合并 `9baea1b`）。`validate_iq.sh GAL_E5A` PASS：
+>   8 颗捕获/跟踪、30 个 F/NAV 页 CRC 正确、900 个 PVT、3D 误差 12.8 m；手机可验证。
+> - 后续顺序：**L2C → B2a**；BeiDou D1 扩展历书 31–63 已完成。
 >
 > 下文保留最初的选型分析作为设计记录；第 6.3 节和“待确认”里的 B3I 问题已结案。
 
@@ -453,7 +453,7 @@ PVT.output_rate_ms=500
 
 1. ~~Galileo E5b~~ —— **已完成并验证**（3D 36.5 m）。
 2. ~~GPS L5~~ —— **已完成并验证**（3D 80.3 m）。
-3. **Galileo E5a** —— 复用 E5b 的 10230 码/CS100/正交通道，只新增 F/NAV；**手机可验证**，优先于 L2C。
+3. ~~Galileo E5a~~ —— **已完成并验证**（3D 12.8 m，F/NAV）。
 4. **GPS L2C** —— 复用 L5 的 CNAV；新增 CM/CL 复用与 27 位码；适合长时/低 IQ 场景。
 5. **BeiDou B2a** —— 无 GNSS-SDR B2a 支持，需 PocketSDR 验证；LDPC 风险最高，放最后。
 
