@@ -46,6 +46,22 @@ pub const D1_PREAMBLE: u32 = 0x712;
 pub const D1_NH_CODE: u32 = 0x72B20;
 /// Length of the D1 Neumann-Hoffman code (chips).
 pub const D1_NH_LEN: u32 = 20;
+/// Pages in one full D1 almanac cycle (72 pages = 36 min at 30 s per page).
+///
+/// The cycle is three groups of 24 pages: group 0 repeats the basic almanac
+/// (SV 1..30) plus AmID 1 of the expanded almanac, groups 1 and 2 carry AmID 2
+/// and 3.  A receiver needs the whole 36-minute cycle for SV 31..63.
+pub const D1_ALMANAC_CYCLE: u32 = 72;
+/// Pages per subframe-4/5 almanac group.
+pub const D1_ALMANAC_GROUP_PAGES: u32 = 24;
+/// `AmEpID` value transmitted on the basic almanac pages (ICD `11b`).
+pub const D1_AMEPID: u64 = 3;
+/// First SV ID carried by the expanded-almanac pages (AmID 1..3).
+pub const D1_EXTENDED_ALMANAC_FIRST_SV: u16 = 31;
+/// Last BeiDou SV ID.
+pub const D1_MAX_SV: u16 = 63;
+/// SV IDs per expanded-almanac AmID group (31..43, 44..56, 57..63).
+const D1_EXTENDED_ALMANAC_PER_GROUP: u16 = 13;
 
 /// Whether `svid` is a BeiDou geostationary satellite (uses D2, not D1).
 pub fn is_geo_sv(svid: u8) -> bool {
@@ -284,6 +300,8 @@ pub struct D1Almanac {
     pub toa: f64,
     pub a0: f64,
     pub a1: f64,
+    /// Raw 9-bit SV health field of the almanac health page (0 = healthy).
+    pub health: u16,
 }
 
 impl D1Almanac {
@@ -311,6 +329,8 @@ impl D1Almanac {
             toa,
             a0: eph.af0,
             a1: eph.af1,
+            // 9-bit health field: 0 means healthy, the rest is the raw flag.
+            health: u16::from(eph.health),
         }
     }
 
@@ -343,6 +363,9 @@ impl D1Message {
     }
 
     /// Attach almanac pages (subframes 4/5) for all known SV IDs.
+    ///
+    /// Accepts one entry per BeiDou SV ID (1..=63).  Entries are matched by
+    /// `svid`, so the vector does not have to be ordered or complete.
     pub fn with_almanac(mut self, almanac: Vec<D1Almanac>, week: u8) -> Self {
         self.almanac = almanac;
         self.almanac_week = week;
@@ -395,10 +418,16 @@ impl D1Message {
     fn build_subframe(&self, subframe: usize, sow: i64) -> [u8; D1_SUBFRAME_BITS] {
         let mut out = [0u8; D1_SUBFRAME_BITS];
         // Subframes 1-3 carry the broadcast satellite's own data; 4/5 are
-        // subcommutated almanac pages (24 pages, one page per 30 s frame).
+        // subcommutated almanac pages.  One page is broadcast per 30 s frame
+        // over a 72-page (36 min) cycle: subframe 4 repeats SV 1..24, while
+        // subframe 5 pages 1..6 carry SV 25..30, pages 11..23 carry the
+        // expanded almanac (SV 31..63) selected by the AmID group, and page
+        // 24 carries the expanded health page.
         if subframe >= 3 {
-            let page = (((sow / 30).rem_euclid(24)) + 1) as u32;
-            return self.build_page(subframe, sow, page);
+            let cycle = (sow / 30).rem_euclid(i64::from(D1_ALMANAC_CYCLE)) as u32;
+            let page = cycle % D1_ALMANAC_GROUP_PAGES + 1;
+            let group = cycle / D1_ALMANAC_GROUP_PAGES;
+            return self.build_page(subframe, sow, page, group);
         }
         let mut words = if subframe < self.words.len() {
             self.words[subframe]
@@ -421,7 +450,17 @@ impl D1Message {
     }
 
     /// Build one subframe-4/5 almanac page.
-    fn build_page(&self, subframe: usize, sow: i64, page: u32) -> [u8; D1_SUBFRAME_BITS] {
+    ///
+    /// `group` is the 24-page group of the 72-page cycle (0..=2).  It selects
+    /// the expanded-almanac `AmID` (group + 1) and therefore which block of
+    /// SV 31..63 the subframe-5 pages 11..23 and the page-24 health page carry.
+    fn build_page(
+        &self,
+        subframe: usize,
+        sow: i64,
+        page: u32,
+        group: u32,
+    ) -> [u8; D1_SUBFRAME_BITS] {
         let mut out = [0u8; D1_SUBFRAME_BITS];
         let sfid = (subframe + 1) as u32;
         let w0 = (D1_PREAMBLE << 19) | (sfid << 12) | ((((sow as u32) >> 12) & 0xff) << 4);
@@ -430,6 +469,10 @@ impl D1Message {
         set_abs(&mut out, 31, 12, u64::from(sow as u32 & 0x0fff));
         set_abs(&mut out, 44, 7, u64::from(page));
 
+        // `AmEpID` (basic pages) and `AmID` (expanded pages) share the 2-bit
+        // field at 291..292.  GNSS-SDR only parses the expanded pages once it
+        // has seen `AmEpID == 3`, so the basic pages carry the ICD value 11b.
+        let amid = u64::from(group) + 1;
         if subframe == 3 {
             if let Some(alm) = self
                 .almanac
@@ -438,6 +481,7 @@ impl D1Message {
             {
                 write_almanac(&mut out, alm);
             }
+            set_abs(&mut out, 291, 2, D1_AMEPID);
         } else {
             match page {
                 1..=6 => {
@@ -445,6 +489,7 @@ impl D1Message {
                     if let Some(alm) = self.almanac.iter().find(|a| u16::from(a.svid) == svid) {
                         write_almanac(&mut out, alm);
                     }
+                    set_abs(&mut out, 291, 2, D1_AMEPID);
                 }
                 8 => {
                     // Almanac week number and the page-8 copy of toa.
@@ -455,10 +500,35 @@ impl D1Message {
                         set_abs(&mut out, 211, 3, raw & 0x7);
                     }
                 }
+                11..=23 => {
+                    // Expanded almanac: AmID selects SV 31..43 / 44..56 /
+                    // 57..63; the third group only uses pages 11..17.
+                    let svid = D1_EXTENDED_ALMANAC_FIRST_SV
+                        + (page as u16 - 11)
+                        + D1_EXTENDED_ALMANAC_PER_GROUP * group as u16;
+                    if svid <= D1_MAX_SV {
+                        if let Some(alm) = self.almanac.iter().find(|a| u16::from(a.svid) == svid) {
+                            write_almanac(&mut out, alm);
+                        }
+                    }
+                    set_abs(&mut out, 291, 2, amid);
+                }
+                24 => {
+                    // Expanded health page: AmID in word 8 and 9-bit health
+                    // words for the matching SV block.
+                    set_abs(&mut out, 216, 2, amid);
+                    let first =
+                        D1_EXTENDED_ALMANAC_FIRST_SV + D1_EXTENDED_ALMANAC_PER_GROUP * group as u16;
+                    let count = if group == 2 {
+                        D1_MAX_SV - first + 1
+                    } else {
+                        D1_EXTENDED_ALMANAC_PER_GROUP
+                    };
+                    write_health_page(&mut out, &self.almanac, first, count);
+                }
                 _ => {}
             }
         }
-        set_abs(&mut out, 291, 2, 0); // AmEpID: basic almanac only
         recompute_parity(&mut out);
         out
     }
@@ -488,7 +558,10 @@ fn raw_signed(value: f64, lsb: f64, bits: u32) -> u64 {
     (raw as u64) & ((1u64 << bits) - 1)
 }
 
-/// Fill one almanac page in subframe 4/5 (pages 1..24).
+/// Fill one almanac page in subframe 4/5.
+///
+/// The layout is identical for the basic pages (SV 1..30) and the expanded
+/// pages (SV 31..63); only the page number and AmID differ.
 fn write_almanac(bits: &mut [u8; D1_SUBFRAME_BITS], alm: &D1Almanac) {
     let sqrt_a = raw_unsigned(alm.sqrt_a, 2f64.powi(-11), 24);
     set_abs(bits, 51, 2, sqrt_a >> 22);
@@ -520,6 +593,44 @@ fn write_almanac(bits: &mut [u8; D1_SUBFRAME_BITS], alm: &D1Almanac) {
     set_abs(bits, 271, 20, m0 & 0xf_ffff);
 }
 
+/// Map a logical D1 data-bit index to its 1-based position in the subframe.
+///
+/// Word 1 carries 26 data bits (11 preamble + 3 subframe ID + 12 SOW) and the
+/// remaining nine words carry 22 data bits each, with the BCH parity bits
+/// interleaved between them.  This is the numbering GNSS-SDR's DNAV decoder
+/// uses for the health pages.
+fn data_bit_position(index: usize) -> usize {
+    if index < 26 {
+        index + 1
+    } else {
+        let rest = index - 26;
+        30 * (1 + rest / 22) + rest % 22 + 1
+    }
+}
+
+/// Write the 9-bit SV health fields of a subframe-5 health page.
+///
+/// The health words start at subframe bit 51 (logical data index 46) and pack
+/// `count` satellites from `first_sv` onwards, skipping the BCH parity bits.
+fn write_health_page(
+    bits: &mut [u8; D1_SUBFRAME_BITS],
+    almanac: &[D1Almanac],
+    first_sv: u16,
+    count: u16,
+) {
+    for i in 0..count {
+        let svid = first_sv + i;
+        let health = almanac
+            .iter()
+            .find(|a| u16::from(a.svid) == svid)
+            .map_or(0, |a| a.health & 0x1ff);
+        for k in 0..9usize {
+            let pos = data_bit_position(46 + 9 * i as usize + k);
+            bits[pos - 1] = ((health >> (8 - k)) & 1) as u8;
+        }
+    }
+}
+
 /// Recompute the BCH parity of all ten words after setting data fields.
 fn recompute_parity(bits: &mut [u8; D1_SUBFRAME_BITS]) {
     for w in 0..10usize {
@@ -530,12 +641,14 @@ fn recompute_parity(bits: &mut [u8; D1_SUBFRAME_BITS]) {
         let coded = if w == 0 {
             bch30(word & !0x0f)
         } else {
-            let mut a = 0u16;
-            let mut b = 0u16;
-            for m in 0..11u32 {
-                a = (a << 1) | ((word >> (29 - 2 * m)) & 1) as u16;
-                b = (b << 1) | ((word >> (28 - 2 * m)) & 1) as u16;
-            }
+            // The 22 information bits of a D1 word are protected as two
+            // BCH(15,11) codewords: the first 11 bits (word bits 29..19) form
+            // codeword A, the next 11 (bits 18..8) form codeword B.  This is
+            // the same split the subframe 1-3 words use and the one a receiver
+            // reverses when it de-interleaves the word, so the almanac fields
+            // land on their ICD positions after decoding.
+            let a = ((word >> 19) & 0x7ff) as u16;
+            let b = ((word >> 8) & 0x7ff) as u16;
             interleave30(bch15(a), bch15(b))
         };
         for k in 0..30 {
@@ -788,6 +901,266 @@ mod tests {
         }
     }
 
+    /// Deterministic almanac set covering every BeiDou SV ID.
+    fn almanac_fixture() -> Vec<D1Almanac> {
+        (1..=63u8)
+            .map(|svid| {
+                let s = f64::from(svid);
+                D1Almanac {
+                    svid,
+                    sqrt_a: 5282.0 + 0.5 * s,
+                    e: 1.0e-3 + 1.0e-5 * s,
+                    omega: 0.1 + 0.01 * s,
+                    m0: 1.0 + 0.02 * s,
+                    omega0: 2.0 + 0.005 * s,
+                    omega_dot: -5.0e-9 - 1.0e-11 * s,
+                    delta_i: 0.01 + 1.0e-4 * s,
+                    toa: 4096.0 * (1.0 + s),
+                    a0: 1.0e-4,
+                    a1: -1.0e-12,
+                    health: if svid % 7 == 0 { 1 } else { 0 },
+                }
+            })
+            .collect()
+    }
+
+    /// Golden subframe bits produced by the 24-page implementation
+    /// (commit ed20673): subframe 4 pages 1..24 followed by subframe 5
+    /// pages 1..8, 75 hex digits (300 bits) per page.
+    const GOLDEN_BASIC_PAGES: [&str; 32] = [
+        "e241002404806c29450035c00069c851b0e9c104230c734b01547f9281df1ed5cb4e63bf0c2",
+        "e24100240c00ade9460006c00069c851e50ea3042d80235301c97f92411038e94b4e97e6015",
+        "e24100241380ed49470017c00069c85219368a043806f35b8246ff92015552fcca0acc0cc7e",
+        "e24100241b01298948002b000069c8524d5e4104428d936402cf3f91c1a96d10495b0033c3c",
+        "e24100242281646949003a000069c8528185c8044d08f36c03423f9181ec8723ca5b345ac2b",
+        "e24100242a01a5a94a0009000069c852b5aa23045785f37483d7bf914123a13709b36881860",
+        "e24100243181e0494b0018000069c852e9d232046201037d045d3f910166bb4a88c39ca88c0",
+        "e241002439022e894c002e400069c8531df861046c89438504d5ff910166d55e09c7d0cf482",
+        "e2410024408266794d003f400069c85352207c047709638d85507f90c1b8ef718d4404f645a",
+        "e24100244802a7b94e000c400069c853864423048186739605f6ff9082f20984cce8391d0cc",
+        "e24100244f82e8c94f001d400069c853ba6f55048c05239e0671ff90423d23984d346d44013",
+        "e241002457032959500034800069c853ee954c04968003a686ce7f9002783dabcfa0a16ac6d",
+        "e24100245e836b49510025800069c85422bb4704a106d3af075aff8fc25d57bf4ff0d591c12",
+        "e24100246603a579520016800069c85456e15e04ab82e3b787cf7f8f821871d28ee109b88e5",
+        "e24100246d83e5c9530007800069c8548b0a2104b604b3bf88747f8f42d78be60fdd3ddf89d",
+        "e241002475042a09540031c00069c854bf318c04c08b03c808e27f8f42d7a5f98c697206434",
+        "e24100247c846819550020c00069c854f354e304cb0213d08972ff8f0292c00d0ee9a62d49e",
+        "e24100248404a919560013c00069c855277c9204d58363d889faff8ec24cda208eddda54461",
+        "e24100248b84ece9570002c00069c8555ba48104e00fb3e10a5b7f8e8209f433ce660e7b059",
+        "e241002493052d7958003e000069c8558fc8f704ea87b3e98adbff8e43c30e474f0e42a20f3",
+        "e24100249a856f6959002f000069c855c3f0b604f503c3f18b43ff8e0386285acc3a76c8c28",
+        "e2410024a205a1595a001c000069c855f81b7904ff8fd3fa0bf07f8dc37a426e4e4aaaefce5",
+        "e2410024a985e1e95b000d000069c8562c401805098b34028c47bf8d833f5c818cbedf1683b",
+        "e2410024b1062a795c003b400069c85660643705140d640a8ccfbf8d833f76950deb133d82d",
+        "e2414018060066095d002a400069c856948cf6051e8954130d4e3f8d43f090a88ff347644ce",
+        "e24140180d80a4395e0019400069c856c8b5a505290f841b8dcebf8d03b5aabc0fe37b8b41c",
+        "e24140181500e2295f0008400069c856fcdf1805338aa4238e76bf8cc36bc4cf4c2bafb2013",
+        "e24140181c8127b960000b800069c8573100c2053e09f42c0ec07f8c832edee2cc1fe3d90a2",
+        "e241401824016b0961001a800069c85765294905488e64348f50ff8c43e1f8f652d817ffcc2",
+        "e24140182b81ac79620029800069c8579953d005530e443d0fc17f8c04bf1309d0b84c26c56",
+        "e24140183301cac000000000000000000000000000000000000000000000000000000000000",
+        "e24140183a82055000000000000000000000000000000002103350000041000000000000000",
+    ];
+
+    #[test]
+    fn basic_almanac_pages_stay_compatible() {
+        let eph = sample_eph();
+        let msg = D1Message::new(&eph).with_almanac(almanac_fixture(), 66);
+        let positions = data_positions();
+        for (i, golden) in GOLDEN_BASIC_PAGES.iter().enumerate() {
+            let (subframe, page) = if i < 24 {
+                (3usize, i as u32 + 1)
+            } else {
+                (4usize, (i - 24) as u32 + 1)
+            };
+            let offset = if subframe == 3 { 18 } else { 24 };
+            let bits = msg.build_subframe(subframe, i64::from(page - 1) * 30 + offset);
+            let view = decoded(&bits);
+            assert_eq!(read_abs(&view, 44, 7), u64::from(page), "page field");
+            // A receiver must see exactly the same information bits as before
+            // the 72-page rework; only the AmEpID field (0 -> 11b) changed.
+            for (k, digit) in golden.chars().enumerate() {
+                let nibble = digit.to_digit(16).unwrap() as u8;
+                for b in 0..4usize {
+                    let idx = k * 4 + b;
+                    if (290..292).contains(&idx) || !positions.contains(&idx) {
+                        continue;
+                    }
+                    assert_eq!(view[idx], (nibble >> (3 - b)) & 1, "page {page} bit {idx}");
+                }
+            }
+            // Every transmitted word must still carry valid BCH parity.
+            for w in 1..10 {
+                let word = word_at(&bits, w);
+                let (a, b) = deinterleave30(word);
+                assert_eq!(bch15(a >> 4), a, "page {page} word {w} A parity");
+                assert_eq!(bch15(b >> 4), b, "page {page} word {w} B parity");
+            }
+            let amepid = read_abs(&view, 291, 2);
+            if subframe == 3 || page <= 6 {
+                assert_eq!(amepid, D1_AMEPID, "page {page} AmEpID");
+            } else {
+                // Pages 7..10 are info pages and keep the old reserved value.
+                assert_eq!(amepid, 0, "page {page} AmEpID");
+            }
+        }
+    }
+
+    #[test]
+    fn almanac_cycle_is_72_pages() {
+        let eph = sample_eph();
+        let msg = D1Message::new(&eph).with_almanac(almanac_fixture(), 66);
+        // The payload repeats after 72 frames (36 min); the SOW and its BCH
+        // parity naturally differ, so compare the information bits.
+        let first = decoded(&msg.build_subframe(3, 18));
+        let wrapped = decoded(&msg.build_subframe(3, 72 * 30 + 18));
+        assert_eq!(payload_words(&first), payload_words(&wrapped));
+        assert_eq!(read_abs(&first, 44, 7), 1);
+        assert_eq!(read_abs(&wrapped, 44, 7), 1);
+        let last = decoded(&msg.build_subframe(4, 71 * 30 + 24));
+        assert_eq!(read_abs(&last, 44, 7), 24);
+
+        // Cycle position 23 is the last page of group 0 (AmID 1); position 24
+        // starts group 1 (AmID 2) and position 71 is the AmID 3 health page.
+        let g0 = decoded(&msg.build_subframe(4, 22 * 30 + 24));
+        assert_eq!((read_abs(&g0, 44, 7), read_abs(&g0, 291, 2)), (23, 1));
+        let g1 = decoded(&msg.build_subframe(4, 34 * 30 + 24));
+        assert_eq!((read_abs(&g1, 44, 7), read_abs(&g1, 291, 2)), (11, 2));
+        assert_eq!((read_abs(&last, 44, 7), read_abs(&last, 216, 2)), (24, 3));
+    }
+
+    #[test]
+    fn extended_almanac_maps_sv_31_to_63() {
+        let eph = sample_eph();
+        let almanac = almanac_fixture();
+        let msg = D1Message::new(&eph).with_almanac(almanac.clone(), 66);
+        // (cycle position, page, AmID, SV ID)
+        let cases = [
+            (10u32, 11u32, 1u64, 31u16),
+            (22, 23, 1, 43),
+            (34, 11, 2, 44),
+            (46, 23, 2, 56),
+            (58, 11, 3, 57),
+            (64, 17, 3, 63),
+        ];
+        for (cycle, page, amid, svid) in cases {
+            let view = decoded(&msg.build_subframe(4, i64::from(cycle) * 30 + 24));
+            assert_eq!(read_abs(&view, 44, 7), u64::from(page), "cycle {cycle}");
+            assert_eq!(read_abs(&view, 291, 2), amid, "cycle {cycle} AmID");
+            let alm = almanac.iter().find(|a| u16::from(a.svid) == svid).unwrap();
+            let sqrt_a = (read_abs(&view, 51, 2) << 22) | read_abs(&view, 61, 22);
+            let expected = raw_unsigned(alm.sqrt_a, 2f64.powi(-11), 24);
+            assert_eq!(sqrt_a, expected, "SV {svid} sqrtA");
+        }
+        // The third group only defines pages 11..17.
+        let undefined = decoded(&msg.build_subframe(4, 65 * 30 + 24));
+        assert_eq!(read_abs(&undefined, 44, 7), 18);
+        assert_eq!(read_abs(&undefined, 291, 2), 3);
+        assert_eq!(read_abs(&undefined, 61, 22), 0);
+    }
+
+    #[test]
+    fn full_cycle_covers_every_sv() {
+        let eph = sample_eph();
+        let msg = D1Message::new(&eph).with_almanac(almanac_fixture(), 66);
+        let mut seen = [false; 64];
+        for cycle in 0..i64::from(D1_ALMANAC_CYCLE) {
+            for (subframe, offset) in [(3usize, 18i64), (4, 24)] {
+                let view = decoded(&msg.build_subframe(subframe, cycle * 30 + offset));
+                let sqrt_a = (read_abs(&view, 51, 2) << 22) | read_abs(&view, 61, 22);
+                if sqrt_a == 0 {
+                    continue;
+                }
+                let svid = ((sqrt_a as f64 * 2f64.powi(-11) - 5282.0) / 0.5).round() as usize;
+                assert!((1..=63).contains(&svid), "unexpected sqrtA {sqrt_a}");
+                seen[svid] = true;
+            }
+        }
+        for (svid, seen_sv) in seen.iter().enumerate().skip(1) {
+            assert!(*seen_sv, "SV {svid} never broadcast");
+        }
+    }
+
+    #[test]
+    fn expanded_almanac_roundtrip_above_30() {
+        let eph = sample_eph();
+        let alm = D1Almanac {
+            svid: 57,
+            sqrt_a: 5313.0,
+            e: 2.0e-3,
+            omega: -1.2,
+            m0: 2.4,
+            omega0: -0.4,
+            omega_dot: 4.0e-9,
+            delta_i: -0.02,
+            toa: 4096.0 * 300.0,
+            a0: -3.0e-4,
+            a1: 5.0e-13,
+            health: 0,
+        };
+        let msg = D1Message::new(&eph).with_almanac(vec![alm.clone()], 66);
+        // Group 2, page 11 -> SV 57.
+        let bits = msg.build_subframe(4, 58 * 30 + 24);
+        let view = decoded(&bits);
+        assert_eq!(read_abs(&view, 44, 7), 11);
+        assert_eq!(read_abs(&view, 291, 2), 3);
+
+        let sqrt_a = (read_abs(&view, 51, 2) << 22) | read_abs(&view, 61, 22);
+        assert_eq!(sqrt_a, raw_unsigned(alm.sqrt_a, 2f64.powi(-11), 24));
+        assert_eq!(
+            read_abs(&view, 91, 11),
+            raw_signed(alm.a1, 2f64.powi(-38), 11)
+        );
+        assert_eq!(
+            read_abs(&view, 102, 11),
+            raw_signed(alm.a0, 2f64.powi(-20), 11)
+        );
+        let omega0 = (read_abs(&view, 121, 22) << 2) | read_abs(&view, 151, 2);
+        assert_eq!(omega0, raw_signed(alm.omega0 / PI, 2f64.powi(-23), 24));
+        assert_eq!(
+            read_abs(&view, 153, 17),
+            raw_unsigned(alm.e, 2f64.powi(-21), 17)
+        );
+        let delta_i = (read_abs(&view, 170, 3) << 13) | read_abs(&view, 181, 13);
+        assert_eq!(delta_i, raw_signed(alm.delta_i / PI, 2f64.powi(-19), 16));
+        assert_eq!(read_abs(&view, 194, 8), raw_unsigned(alm.toa, 4096.0, 8));
+        let omega_dot = (read_abs(&view, 202, 1) << 16) | read_abs(&view, 211, 16);
+        assert_eq!(
+            omega_dot,
+            raw_signed(alm.omega_dot / PI, 2f64.powi(-38), 17)
+        );
+        let omega = (read_abs(&view, 227, 6) << 18) | read_abs(&view, 241, 18);
+        assert_eq!(omega, raw_signed(alm.omega / PI, 2f64.powi(-23), 24));
+        let m0 = (read_abs(&view, 259, 4) << 20) | read_abs(&view, 271, 20);
+        assert_eq!(m0, raw_signed(alm.m0 / PI, 2f64.powi(-23), 24));
+
+        for w in 1..10 {
+            let word = word_at(&bits, w);
+            let (a, b) = deinterleave30(word);
+            assert_eq!(bch15(a >> 4), a, "expanded word {w} A parity");
+            assert_eq!(bch15(b >> 4), b, "expanded word {w} B parity");
+        }
+    }
+
+    #[test]
+    fn expanded_health_page_carries_sv_31_to_63() {
+        let eph = sample_eph();
+        let almanac = almanac_fixture();
+        let msg = D1Message::new(&eph).with_almanac(almanac.clone(), 66);
+        // (cycle position, AmID, first SV, count)
+        let groups = [(23u32, 1u64, 31u16, 13u16), (47, 2, 44, 13), (71, 3, 57, 7)];
+        for (cycle, amid, first, count) in groups {
+            let view = decoded(&msg.build_subframe(4, i64::from(cycle) * 30 + 24));
+            assert_eq!(read_abs(&view, 44, 7), 24);
+            assert_eq!(read_abs(&view, 216, 2), amid, "cycle {cycle} AmID");
+            for i in 0..count {
+                let svid = first + i;
+                let alm = almanac.iter().find(|a| u16::from(a.svid) == svid).unwrap();
+                assert_eq!(read_health(&view, i as usize), u64::from(alm.health));
+            }
+        }
+    }
+
     #[test]
     fn almanac_page_roundtrip() {
         let eph = sample_eph();
@@ -803,12 +1176,14 @@ mod tests {
             toa: 4096.0,
             a0: 1.5e-4,
             a1: -2.0e-12,
+            health: 0,
         };
         let msg = D1Message::new(&eph).with_almanac(vec![alm], 66);
         // Frame 11 -> page 12; subframe 4 carries SV 12.
         let sf4 = msg.build_subframe(3, 11 * 30 + 18);
-        assert_eq!(read_abs(&sf4, 44, 7), 12);
-        let sqrt_a = (read_abs(&sf4, 51, 2) << 22) | read_abs(&sf4, 61, 22);
+        let view = decoded(&sf4);
+        assert_eq!(read_abs(&view, 44, 7), 12);
+        let sqrt_a = (read_abs(&view, 51, 2) << 22) | read_abs(&view, 61, 22);
         let expected = ((5282.0 / 2f64.powi(-11)).round() as u64) & 0x00ff_ffff;
         assert_eq!(sqrt_a, expected);
         for w in 1..10 {
@@ -819,17 +1194,72 @@ mod tests {
         }
 
         // Frame 7 -> page 8 of subframe 5: WNa lives there.
-        let sf5 = msg.build_subframe(4, 7 * 30 + 24);
+        let sf5 = decoded(&msg.build_subframe(4, 7 * 30 + 24));
         assert_eq!(read_abs(&sf5, 44, 7), 8);
         assert_eq!(read_abs(&sf5, 190, 8), 66);
     }
 
-    fn read_abs(bits: &[u8; D1_SUBFRAME_BITS], first: usize, len: u32) -> u64 {
+    fn read_abs(bits: &[u8], first: usize, len: u32) -> u64 {
         let mut value = 0u64;
         for k in 0..len as usize {
             value = (value << 1) | u64::from(bits[first - 1 + k]);
         }
         value
+    }
+
+    /// The subframe as a receiver sees it after BCH decoding and
+    /// de-interleaving: word 0 raw, then 22 information bits followed by the
+    /// eight parity bits of each of the nine remaining words.
+    fn decoded(bits: &[u8; D1_SUBFRAME_BITS]) -> Vec<u8> {
+        let mut out: Vec<u8> = bits[0..30].to_vec();
+        for w in 1..10 {
+            let (a, b) = deinterleave30(word_at(bits, w));
+            for m in 0..11 {
+                out.push(((a >> (14 - m)) & 1) as u8);
+            }
+            for m in 0..11 {
+                out.push(((b >> (14 - m)) & 1) as u8);
+            }
+            for m in 0..4 {
+                out.push(((a >> (3 - m)) & 1) as u8);
+            }
+            for m in 0..4 {
+                out.push(((b >> (3 - m)) & 1) as u8);
+            }
+        }
+        out
+    }
+
+    /// Bit positions of the information bits in a decoded subframe.
+    fn data_positions() -> Vec<usize> {
+        let mut v: Vec<usize> = (0..26).collect();
+        for w in 1..10 {
+            v.extend(30 * w..30 * w + 22);
+        }
+        v
+    }
+
+    /// Read the 9-bit health word of the `index`th satellite on a health page.
+    fn read_health(bits: &[u8], index: usize) -> u64 {
+        let mut value = 0u64;
+        for k in 0..9usize {
+            let pos = data_bit_position(46 + 9 * index + k);
+            value = (value << 1) | u64::from(bits[pos - 1]);
+        }
+        value
+    }
+
+    /// 22-bit data fields of almanac words 2..10 (word 1 carries the SOW).
+    fn payload_words(bits: &[u8]) -> Vec<u32> {
+        (2..10)
+            .map(|w| {
+                let mut v = 0u32;
+                for x in &bits[w * 30..w * 30 + 22] {
+                    v = (v << 1) | u32::from(*x);
+                }
+                v
+            })
+            .collect()
     }
 
     fn word_at(bits: &[u8; D1_SUBFRAME_BITS], index: usize) -> u32 {
