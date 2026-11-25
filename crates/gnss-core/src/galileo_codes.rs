@@ -311,3 +311,239 @@ mod e5b_tests {
         assert!(e5b_pilot_secondary(37).is_none());
     }
 }
+
+// ---------------------------------------------------------------------------
+// Galileo E5a (E5a-I data / E5a-Q pilot)
+// ---------------------------------------------------------------------------
+
+/// Galileo E5a primary-code length (chips).
+pub const E5A_CHIPS: usize = 10230;
+/// Galileo E5a primary-code chip rate (chip/s).
+pub const E5A_CHIP_RATE: f64 = 10_230_000.0;
+
+/// E5a-I G1 initial states for SVID 1..=50 (OS SIS ICD Annex C).
+const E5A_I_INIT: [u16; 50] = [
+    0x30c5, 0x189c, 0x2e8b, 0x217f, 0x26ca, 0x3733, 0x1b8c, 0x155f, 0x0357, 0x309e, 0x2ee4, 0x0eba,
+    0x3cff, 0x1e26, 0x0d1c, 0x1b05, 0x28aa, 0x1399, 0x29fe, 0x0198, 0x1370, 0x1eba, 0x2f25, 0x33c2,
+    0x160a, 0x1901, 0x39d7, 0x2597, 0x3193, 0x2eae, 0x0350, 0x1889, 0x3335, 0x2474, 0x374e, 0x05df,
+    0x22ce, 0x3b15, 0x3b9b, 0x29ad, 0x182c, 0x2e17, 0x0d84, 0x332d, 0x3935, 0x2abb, 0x21f3, 0x33d1,
+    0x1eca, 0x16bf,
+];
+
+/// E5a-Q G1 initial states for SVID 1..=50 (OS SIS ICD Annex C).
+const E5A_Q_INIT: [u16; 50] = [
+    0x2baa, 0x0a62, 0x29d3, 0x33e9, 0x2ef6, 0x29b0, 0x37ad, 0x2f28, 0x0f96, 0x03c5, 0x15cf, 0x3452,
+    0x1c3d, 0x1da4, 0x3f6e, 0x053f, 0x04b5, 0x0d18, 0x2a26, 0x15dd, 0x08b2, 0x1298, 0x001f, 0x0c5f,
+    0x08ca, 0x2186, 0x1272, 0x24aa, 0x315b, 0x298c, 0x0ff7, 0x35c5, 0x0a2a, 0x2f6b, 0x07c9, 0x0421,
+    0x39fd, 0x0abc, 0x3eee, 0x1c85, 0x3cb8, 0x0d80, 0x2dfb, 0x1efd, 0x3ab7, 0x3cad, 0x1424, 0x2d22,
+    0x2391, 0x2b09,
+];
+
+/// E5a Gold-code generator polynomials.  Both branches use the same G1
+/// polynomial; only the initial state differs.  (E5b uses different G1
+/// polynomials for its I and Q branches.)
+const E5A_G1_POLY: u32 = 0x28d8;
+const E5A_G2_INIT: u32 = 0x3fff;
+const E5A_G2_POLY: u32 = 0x20a1;
+
+/// CS100 E5a-Q pilot secondary codes, 100 chips per SVID (SVID 1..=50).
+/// Each row is 4 little-endian u32 words; only the low 100 bits are used.
+const E5A_CS100: [[u32; 4]; 50] = [
+    [0xb96f6fc1, 0x82a876f1, 0x8d931df8, 0x00000003],
+    [0xcbd1aa66, 0x49ee3073, 0x4a0acc17, 0x0000000a],
+    [0x95a4059a, 0x8a60f583, 0x1c159eed, 0x00000008],
+    [0x0264c5cb, 0x18def41e, 0xd2aefb27, 0x0000000e],
+    [0xeb53f89d, 0xf184306e, 0x9512c9a5, 0x0000000c],
+    [0xc97ee35d, 0x0289ee5c, 0x9fdf290f, 0x00000001],
+    [0x7ba1eeca, 0x63e49014, 0xee65d1ad, 0x00000006],
+    [0x6d2d53f7, 0x78ca1cfa, 0x7ea44453, 0x00000004],
+    [0x17531f9e, 0xa57ae21c, 0x93f7d21a, 0x0000000d],
+    [0x7f0e8a53, 0x370815c5, 0x9266d606, 0x00000002],
+    [0x0824c3f8, 0x923454a6, 0x6a7a21bd, 0x0000000e],
+    [0x5e59507f, 0x272235bf, 0x64ba9d34, 0x00000008],
+    [0x3b460c0d, 0xba998ed4, 0xdbed1b5a, 0x00000007],
+    [0x9919c36f, 0xb4719afc, 0xbcbac42f, 0x0000000a],
+    [0xd1df4dd8, 0xa9c24fda, 0x5a3cf743, 0x00000008],
+    [0xe16049f4, 0x0e331c4b, 0x3f56f762, 0x00000009],
+    [0x611c682c, 0x4feb723f, 0xddbf7495, 0x00000001],
+    [0x734e1566, 0x4dfcc1e2, 0x5a46abfb, 0x0000000b],
+    [0x80e5ab99, 0x25049346, 0x5387b9dd, 0x00000001],
+    [0x6bd8eb81, 0x35e59607, 0x3663b7d3, 0x00000005],
+    [0x024a2a65, 0x1e67952e, 0x37cb9db0, 0x00000006],
+    [0x08569cc3, 0x46f5b7d8, 0xcdda3f3c, 0x0000000e],
+    [0x84d52bc3, 0x84f6cfb8, 0x38284f88, 0x0000000b],
+    [0x57a4ffbc, 0x49ce86e7, 0x3a28f5a6, 0x00000008],
+    [0x07909299, 0xb30ebeae, 0xd40891c7, 0x0000000a],
+    [0xaaca1c9d, 0x2f988b44, 0x75bfa430, 0x00000003],
+    [0x92ad58e3, 0xeca89203, 0xd09cd640, 0x0000000e],
+    [0x7931db30, 0xfaafcade, 0xe9a050da, 0x0000000d],
+    [0xa45fa386, 0x881f58f4, 0x29266e22, 0x0000000f],
+    [0xeee40646, 0xdd63cbf1, 0x9a5e55d2, 0x0000000b],
+    [0xf482a2e7, 0x0bd7bcaf, 0xc65938fc, 0x0000000c],
+    [0x103549ac, 0x5fae8cfc, 0x909c624e, 0x00000001],
+    [0x29b2144a, 0x4f53bc38, 0xf8dbb84e, 0x0000000b],
+    [0x0f1bcdce, 0xf2fbaab5, 0x91b72817, 0x00000000],
+    [0x1368fd29, 0xf462ebdc, 0x14071926, 0x00000004],
+    [0x587bc315, 0xd9101663, 0xeacda2d0, 0x00000009],
+    [0xb43ffc47, 0x11c2834b, 0x37d6b1b5, 0x00000001],
+    [0x38e1354f, 0x03bb91fb, 0x4b069ad6, 0x0000000d],
+    [0x83789860, 0x5ee5446f, 0x5d16164a, 0x00000008],
+    [0xe5476b44, 0xfacfa716, 0x9e80713f, 0x00000006],
+    [0x60508ca4, 0x8e4d7ae6, 0x8579054f, 0x0000000b],
+    [0x63c99ef9, 0x137d2b84, 0x0eaca058, 0x0000000c],
+    [0x5799946b, 0x109938f3, 0x8252d03c, 0x0000000e],
+    [0x57e5a66f, 0x7255d822, 0x1e080b05, 0x00000003],
+    [0x20cbcf62, 0x57b324fc, 0x2a9ef6bd, 0x0000000c],
+    [0xa417c747, 0x69bd6862, 0x8a653f73, 0x00000005],
+    [0x58c412a7, 0x58059f41, 0xd87adb98, 0x00000004],
+    [0x09fe3a64, 0xb792f685, 0x360e5547, 0x00000001],
+    [0x795c526c, 0xb8120f0d, 0x7eb99805, 0x00000005],
+    [0x15e50819, 0xc6486919, 0xaf92ef05, 0x00000006],
+];
+
+/// E5a-I data secondary code: 20 chips at 1 kchip/s (20 ms period).
+///
+/// OS SIS ICD: `10000100001011101001`.  Logical 1 -> -1, logical 0 -> +1.
+pub const E5A_I_SECONDARY: [i8; 20] = [
+    -1, 1, 1, 1, 1, -1, 1, 1, 1, 1, -1, 1, -1, -1, -1, 1, -1, 1, 1, -1,
+];
+
+/// Generate the E5a-I (data) or E5a-Q (pilot) primary code for `svid`.
+pub fn e5a_code(svid: u8, pilot: bool) -> Option<Vec<i8>> {
+    if !(1..=50).contains(&svid) {
+        return None;
+    }
+    let idx = svid as usize - 1;
+    let init = if pilot {
+        E5A_Q_INIT[idx]
+    } else {
+        E5A_I_INIT[idx]
+    };
+    let mut g1 = E5bLfsr::new(u32::from(init), E5A_G1_POLY);
+    let mut g2 = E5bLfsr::new(E5A_G2_INIT, E5A_G2_POLY);
+    let mut code = Vec::with_capacity(E5A_CHIPS);
+    for _ in 0..E5A_CHIPS {
+        let chip = g1.next_bit() ^ g2.next_bit();
+        code.push(if chip == 1 { -1 } else { 1 });
+    }
+    Some(code)
+}
+
+/// Decode the 100-chip CS100 E5a-Q pilot secondary code for `svid`.
+pub fn e5a_pilot_secondary(svid: u8) -> Option<[i8; 100]> {
+    if !(1..=50).contains(&svid) {
+        return None;
+    }
+    let row = &E5A_CS100[svid as usize - 1];
+    let mut out = [0i8; 100];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let word = row[i / 32];
+        *slot = if (word >> (i % 32)) & 1 == 1 { -1 } else { 1 };
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod e5a_tests {
+    use super::*;
+
+    /// First 64 chips of the E5a primary codes, from the OS SIS ICD tables
+    /// (cross-checked against an independent GNSS-SDR implementation).
+    const PRN1_I: &str = "0011110011101010100111011010011110110000011110110001001110100110";
+    const PRN2_I: &str = "1001110110001100111100010100010011000100101101100110011100110100";
+    const PRN31_I: &str = "1111001010111100011000101001100011110000101110010110111000111011";
+    const PRN1_Q: &str = "0101000101010101001101111010110101011110010111110100001000010110";
+    const PRN2_Q: &str = "1101011001110101001110011010111110111000000001110001000110100000";
+    const PRN31_Q: &str = "1100000000100001000110101111011110101001010010110011011101100011";
+
+    fn bits(s: &str) -> Vec<i8> {
+        s.chars().map(|c| if c == '1' { -1 } else { 1 }).collect()
+    }
+
+    #[test]
+    fn e5a_codes_have_the_right_length_and_balance() {
+        for svid in 1..=36u8 {
+            for pilot in [false, true] {
+                let code = e5a_code(svid, pilot).unwrap();
+                assert_eq!(code.len(), E5A_CHIPS);
+                let ones = code.iter().filter(|c| **c < 0).count();
+                assert!(
+                    (4950..=5300).contains(&ones),
+                    "SVID {svid} pilot={pilot} has {ones} ones"
+                );
+                let corr: i32 = code.iter().map(|c| i32::from(*c) * i32::from(*c)).sum();
+                assert_eq!(corr, E5A_CHIPS as i32);
+            }
+        }
+        assert!(e5a_code(0, false).is_none());
+        assert!(e5a_code(51, false).is_none());
+    }
+
+    #[test]
+    fn e5a_first_chips_match_the_icd_tables() {
+        for (svid, pilot, want) in [
+            (1u8, false, PRN1_I),
+            (2, false, PRN2_I),
+            (31, false, PRN31_I),
+            (1, true, PRN1_Q),
+            (2, true, PRN2_Q),
+            (31, true, PRN31_Q),
+        ] {
+            let code = e5a_code(svid, pilot).unwrap();
+            assert_eq!(
+                &code[..64],
+                bits(want).as_slice(),
+                "SVID {svid} pilot={pilot}"
+            );
+        }
+    }
+
+    #[test]
+    fn e5a_i_and_q_codes_are_distinct() {
+        for svid in 1..=36u8 {
+            assert_ne!(
+                e5a_code(svid, false).unwrap(),
+                e5a_code(svid, true).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn e5a_codes_are_distinct_from_e5b() {
+        for svid in 1..=36u8 {
+            for pilot in [false, true] {
+                assert_ne!(
+                    e5a_code(svid, pilot).unwrap(),
+                    e5b_code(svid, pilot).unwrap(),
+                    "SVID {svid} pilot={pilot} E5a equals E5b"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn e5a_cs100_is_100_chips_and_distinct_from_e5b() {
+        let mut seen = std::collections::HashSet::new();
+        for svid in 1..=36u8 {
+            let code = e5a_pilot_secondary(svid).unwrap();
+            assert_eq!(code.len(), 100);
+            assert!(seen.insert(code.to_vec()), "SVID {svid} duplicate CS100");
+            assert_ne!(
+                code,
+                e5b_pilot_secondary(svid).unwrap(),
+                "SVID {svid} E5a CS100 equals E5b CS100"
+            );
+        }
+        assert!(e5a_pilot_secondary(51).is_none());
+    }
+
+    #[test]
+    fn e5a_i_secondary_code_matches_the_icd() {
+        let icd = "10000100001011101001";
+        assert_eq!(E5A_I_SECONDARY.len(), icd.len());
+        for (i, c) in icd.chars().enumerate() {
+            let expected = if c == '1' { -1 } else { 1 };
+            assert_eq!(E5A_I_SECONDARY[i], expected, "chip {i}");
+        }
+    }
+}

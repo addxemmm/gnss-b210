@@ -16,6 +16,9 @@ def test_signal_profiles_have_per_system_defaults() -> None:
     assert profiles["GPS L1 C/A"]["gain"] == 85.0
     assert profiles["GPS L5"]["fs"] == 20_460_000.0
     assert profiles["GPS L5"]["mcr_hz"] == 40_920_000
+    assert profiles["Galileo E5a"]["fs"] == 20_460_000.0
+    assert profiles["Galileo E5a"]["mcr_hz"] == 40_920_000
+    assert profiles["Galileo E5a"]["modulation"] == "BPSK(10)"
 
 
 def test_time_scales_keep_system_offsets() -> None:

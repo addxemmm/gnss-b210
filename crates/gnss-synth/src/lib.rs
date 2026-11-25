@@ -16,8 +16,8 @@ use gnss_core::time::GpsTime;
 use serde_json::json;
 
 use crate::plan::{
-    build_beidou_channels, build_channels, build_galileo_channels, build_galileo_e5b_channels,
-    build_gps_l5_channels, select_channels, truth_rows,
+    build_beidou_channels, build_channels, build_galileo_channels, build_galileo_e5a_channels,
+    build_galileo_e5b_channels, build_gps_l5_channels, select_channels, truth_rows,
 };
 use crate::trajectory::RxPath;
 
@@ -41,6 +41,8 @@ pub struct SimConfig {
     pub galileo: bool,
     /// Also transmit Galileo E5b-I/E5b-Q (reuses the I/NAV message).
     pub galileo_e5b: bool,
+    /// Also transmit Galileo E5a-I/E5a-Q (F/NAV, 1176.45 MHz).
+    pub galileo_e5a: bool,
     /// Transmit GPS L5 I5/Q5 (CNAV, 1176.45 MHz) instead of L1 C/A.
     pub gps_l5: bool,
     /// Suppress GPS L1 C/A (used for Galileo-only scenarios).
@@ -103,11 +105,11 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.sample_rate
         );
     }
-    if (cfg.galileo_e5b || cfg.gps_l5 || (cfg.beidou && cfg.beidou_b3i))
+    if (cfg.galileo_e5b || cfg.galileo_e5a || cfg.gps_l5 || (cfg.beidou && cfg.beidou_b3i))
         && cfg.sample_rate < 20_460_000.0
     {
         bail!(
-            "--fs must be at least 20.46 Msps for BPSK(10) L5/E5b/B3I, got {:.0}",
+            "--fs must be at least 20.46 Msps for BPSK(10) L5/E5a/E5b/B3I, got {:.0}",
             cfg.sample_rate
         );
     }
@@ -148,7 +150,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.cn0_dbhz,
         ) {
             Ok(setups) => setups,
-            Err(_) if cfg.galileo || cfg.galileo_e5b || cfg.beidou => Vec::new(),
+            Err(_) if cfg.galileo || cfg.galileo_e5a || cfg.galileo_e5b || cfg.beidou => Vec::new(),
             Err(err) => return Err(err),
         }
     };
@@ -166,7 +168,12 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     if cfg.galileo && cfg.galileo_e5b {
         bail!("Galileo E1 and E5b cannot be combined; simulate one signal at a time");
     }
-    if cfg.gps_l5 && (cfg.galileo || cfg.galileo_e5b || cfg.beidou) {
+    if cfg.galileo_e5a && (cfg.galileo || cfg.galileo_e5b || cfg.beidou) {
+        bail!(
+            "Galileo E5a cannot be combined with E1, E5b or BeiDou; simulate one signal at a time"
+        );
+    }
+    if cfg.gps_l5 && (cfg.galileo || cfg.galileo_e5a || cfg.galileo_e5b || cfg.beidou) {
         bail!("GPS L5 cannot be combined with Galileo or BeiDou; simulate one system at a time");
     }
     if cfg.gps_l5 {
@@ -209,6 +216,28 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     if cfg.galileo_e5b {
         progress("adding Galileo E5b channels", 0.05);
         let gal = build_galileo_e5b_channels(
+            &cfg.nav,
+            cfg.start,
+            &cfg.rx,
+            cfg.duration,
+            cfg.sample_rate,
+            cfg.leap_seconds,
+            cfg.elevation_mask_deg,
+            cfg.galileo_max_satellites,
+            cfg.cn0_dbhz,
+            cfg.gal_simple_clock,
+        );
+        if gal.is_empty() {
+            bail!(
+                "no healthy Galileo satellites above {:.1} deg elevation at the start time",
+                cfg.elevation_mask_deg
+            );
+        }
+        channels.extend(gal);
+    }
+    if cfg.galileo_e5a {
+        progress("adding Galileo E5a channels", 0.05);
+        let gal = build_galileo_e5a_channels(
             &cfg.nav,
             cfg.start,
             &cfg.rx,
@@ -347,6 +376,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "elevation_mask_deg": cfg.elevation_mask_deg,
             "max_satellites": cfg.max_satellites,
             "galileo": cfg.galileo,
+            "galileo_e5a": cfg.galileo_e5a,
             "galileo_e5b": cfg.galileo_e5b,
             "gps_l5": cfg.gps_l5,
             "galileo_max_satellites": cfg.galileo_max_satellites,
@@ -413,7 +443,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "ionosphere": "none (0 m)",
             "troposphere": "none (0 m)",
             "multipath": "none",
-            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5); Galileo I/NAV words 1-6 (E1/E5b); BeiDou D1 subframes 1-3 (B1I/B3I)"
+            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I)"
         }
     });
     let manifest_path = cfg.out_dir.join("manifest.json");
@@ -777,6 +807,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             elevation_mask_deg: -90.0,
             max_satellites: 1,
             galileo: false,
+            galileo_e5a: false,
             galileo_e5b: false,
             gps_l5: false,
             no_gps: false,

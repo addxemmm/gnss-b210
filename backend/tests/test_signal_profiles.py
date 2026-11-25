@@ -1,5 +1,8 @@
 """Signal-profile and master-clock regression tests for the new B3I/E5b paths."""
 
+from pathlib import Path
+
+from app.services import jobs
 from app.services.quick import SIGNAL_RF, _mcr_for_rate, _signal_defaults
 
 
@@ -20,10 +23,24 @@ def test_e5b_signal_profile() -> None:
     assert profile["galileo"] is False
     assert profile["beidou"] is False
     assert profile["b3i"] is False
+    assert profile["e5a"] is False
     assert profile["e5b"] is True
     assert profile["gps_l5"] is False
     assert profile["carrier"] == 1_207_140_000.0
     assert profile["min_fs"] == 20_460_000.0
+
+
+def test_e5a_signal_profile() -> None:
+    profile = _signal_defaults("Galileo E5a")
+    assert profile["galileo"] is False
+    assert profile["beidou"] is False
+    assert profile["b3i"] is False
+    assert profile["e5a"] is True
+    assert profile["e5b"] is False
+    assert profile["gps_l5"] is False
+    assert profile["carrier"] == 1_176_450_000.0
+    assert profile["min_fs"] == 20_460_000.0
+    assert SIGNAL_RF["Galileo E5a"] == (1_176_450_000.0, 20_460_000.0)
 
 
 def test_gps_l5_signal_profile() -> None:
@@ -53,3 +70,20 @@ def test_mcr_uses_integer_multiples() -> None:
     assert _mcr_for_rate(4_092_000.0) == 40_920_000
     assert _mcr_for_rate(2_500_000.0) == 40_000_000
     assert _mcr_for_rate(5_000_000.0) == 40_000_000
+
+
+def test_e5a_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "job_dir", lambda job_id: tmp_path / job_id)
+    job = {
+        "id": "e5a-test",
+        "params": {
+            "rinex": "nav.rnx",
+            "start": "2026-11-25T09:00:00Z",
+            "galileo_e5a": True,
+            "gal_max_sat": 8,
+        },
+    }
+    cmd = jobs._build_cmd(job)
+    assert "--galileo-e5a" in cmd
+    assert "--gal-max-sat" in cmd
+    assert cmd[cmd.index("--galileo-e5a") + 1] == "--gal-max-sat"
