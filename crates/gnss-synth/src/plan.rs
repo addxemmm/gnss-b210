@@ -6,8 +6,11 @@
 //! broadcast ephemeris.
 
 use anyhow::{bail, Result};
+use gnss_core::b2a_codes::{b2a_code, b2a_pilot_secondary, B2A_CARRIER, B2A_CHIPS, B2A_CHIP_RATE};
+use gnss_core::bcnav2::Bcnav2Message;
 use gnss_core::beidou::{
     is_geo_sv, BeidouEph, D1Almanac, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE, B3I_CARRIER,
+    BDT_SECOND_OFFSET,
 };
 use gnss_core::beidou_codes::{b1i_code, b3i_code, B3I_CHIPS, B3I_CHIP_RATE};
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
@@ -59,7 +62,8 @@ pub enum NavSource {
     /// Galileo E5a-I: one F/NAV symbol per 20 ms, multiplied by the 20-chip
     /// data secondary code.
     GalileoFnavData(FnavMessage),
-    /// Galileo E1-C pilot: no data, only the CS251 secondary code.
+    /// Pilot secondary code applied once per `chip_ms` milliseconds
+    /// (Galileo E1-C/E5a-Q/E5b-Q, BeiDou B2a-P).
     GalileoPilotSecondary {
         code: Vec<i8>,
         chip_ms: f64,
@@ -70,6 +74,9 @@ pub enum NavSource {
     GpsL2cData(CnavMessage),
     /// BeiDou B1I/B3I D1: navigation bits XORed with the 20-bit NH code.
     BeidouData(D1Message),
+    /// BeiDou B2a data: B-CNAV2 symbols at 200 sps with the fixed 5-chip
+    /// `00010` data secondary code.
+    B2aData(Bcnav2Message),
 }
 
 /// CBOC sub-carrier selection.
@@ -1019,6 +1026,133 @@ pub fn build_beidou_channels(
     channels
 }
 
+/// Build BeiDou B2a data (B2a-D) and pilot (B2a-P) channels.
+///
+/// Each satellite contributes two orthogonal components at 1176.45 MHz: the
+/// data component carries B-CNAV2 at 200 sps with the fixed 5-chip `00010`
+/// secondary code, the pilot component carries the 100-chip per-SV secondary
+/// code.  Power is split equally between the components.
+#[allow(clippy::too_many_arguments)]
+pub fn build_beidou_b2a_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<Channel> {
+    let setups = select_beidou(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    );
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+    let mut channels = Vec::with_capacity(setups.len() * 2);
+    for (setup, eph) in setups {
+        // B-CNAV2 quantises toe/toc to 300 s.  Align the orbit model to the
+        // same grid so the broadcast reference time matches the generated
+        // geometry (otherwise the receiver evaluates a stale ephemeris).
+        let eph = align_b2a_time(&eph);
+        let Some(data_code) = b2a_code(eph.svid, false) else {
+            continue;
+        };
+        let Some(pilot_code) = b2a_code(eph.svid, true) else {
+            continue;
+        };
+        let Some(secondary) = b2a_pilot_secondary(eph.svid) else {
+            continue;
+        };
+        let mut setup = setup;
+        // Recompute the look angles from the aligned ephemeris; retiming can
+        // move toe by up to 150 s.
+        let aligned_eph = eph.as_ephemeris();
+        let (lat, lon, alt) = path.lla_at(0.0);
+        let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+        let g = solve_geometry(&aligned_eph, rx, start.absolute(), (lat, lon));
+        setup.az = g.az;
+        setup.el = g.el;
+        setup.range = g.range;
+        setup.range_rate = g.range_rate;
+        setup.doppler = gnss_core::orbit::doppler_from_delay_rate_at(B2A_CARRIER, g.delay_rate);
+        let setup = ChannelSetup {
+            eph: aligned_eph,
+            ..setup
+        };
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        let amplitude = (cn0_linear / sample_rate).sqrt();
+        let message = Bcnav2Message::new(eph.clone());
+
+        let mut data = Channel {
+            setup: setup.clone(),
+            system: GnssSystem::Beidou,
+            signal: "B2a-D",
+            gal_eph: None,
+            nav: NavSource::B2aData(message),
+            code: data_code,
+            code_len: B2A_CHIPS,
+            chip_rate: B2A_CHIP_RATE,
+            carrier_hz: B2A_CARRIER,
+            carrier_phase_offset: 0.0,
+            is_pilot: false,
+            data_chip_parity: None,
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut data, start, path, n_ms);
+        channels.push(data);
+
+        let mut pilot = Channel {
+            setup,
+            system: GnssSystem::Beidou,
+            signal: "B2a-P",
+            gal_eph: None,
+            nav: NavSource::GalileoPilotSecondary {
+                code: secondary.to_vec(),
+                chip_ms: 1.0,
+            },
+            code: pilot_code,
+            code_len: B2A_CHIPS,
+            chip_rate: B2A_CHIP_RATE,
+            carrier_hz: B2A_CARRIER,
+            carrier_phase_offset: std::f64::consts::FRAC_PI_2,
+            is_pilot: true,
+            data_chip_parity: None,
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut pilot, start, path, n_ms);
+        channels.push(pilot);
+    }
+    channels
+}
+
+/// Move a BeiDou ephemeris onto the B-CNAV2 300 s toe/toc grid.
+fn align_b2a_time(eph: &BeidouEph) -> BeidouEph {
+    let absolute = eph.toe.absolute();
+    let bdt = absolute - BDT_SECOND_OFFSET;
+    let rounded = (bdt / 300.0).round() * 300.0;
+    let target_abs = rounded + BDT_SECOND_OFFSET;
+    let week = (target_abs / 604_800.0).floor() as i32;
+    let target = GpsTime {
+        week,
+        tow: target_abs - week as f64 * 604_800.0,
+    };
+    if (target.absolute() - absolute).abs() < 1e-9 {
+        eph.clone()
+    } else {
+        eph.retimed_to(target)
+    }
+}
+
 /// Build a 36-entry Galileo almanac vector from the ephemerides in the nav
 /// file, one entry per SVID (default/invalid when missing).
 fn build_galileo_almanac(nav: &RinexNav, start: GpsTime) -> Vec<GalileoAlmanac> {
@@ -1108,6 +1242,10 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                     // Sample the middle of the millisecond so the nav bit and
                     // the NH chip are unambiguously in the same 20 ms symbol.
                     nav.symbol_sign(tx0 + 0.5e-3)
+                }
+                NavSource::B2aData(nav) => {
+                    // 200 sps B-CNAV2 symbol with the 1 kchip/s secondary code.
+                    nav.data_sign(tx0 + 0.5e-3)
                 }
             };
             channel.steps.push(MsStep {
@@ -1521,6 +1659,96 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
                 assert_eq!(nav.timing().symbol_rate, 50.0);
             }
             other => panic!("expected L2C CNAV source, got {other:?}"),
+        }
+    }
+
+    const SAMPLE_RINEX_BDS: &str = "\
+     3.04           NAVIGATION DATA     M                   RINEX VERSION / TYPE
+BCEmerge            test                20250606 005005 GMT PGM / RUN BY / DATE
+BDSA   2.4214e-08  1.2666e-07 -1.1325e-06  1.7881e-06       IONOSPHERIC CORR
+BDSB   1.1674e+05 -1.6384e+05  2.0316e+06 -1.7695e+06       IONOSPHERIC CORR
+                                                            END OF HEADER
+C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
+     1.000000000000e+00-5.000000000000e-01 3.671224349802e-09-1.654736970140e+00
+    -1.448206603527e-07 9.597035823390e-04 6.367918103933e-06 5.282626733780e+03
+     3.456000000000e+05 1.443549990654e-08-3.039956879389e+00-4.004687070847e-08
+     9.839670621548e-01 2.451562500000e+02-5.793013325115e-01-6.745280968027e-09
+     3.267993267894e-10 0.000000000000e+00 1.013000000000e+03 0.000000000000e+00
+     2.000000000000e+00 0.000000000000e+00 1.030000000000e-08 1.030000000000e-08
+     3.456000000000e+05 1.000000000000e+00
+";
+
+    fn b2a_channels() -> Vec<Channel> {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        build_beidou_b2a_channels(&nav, start, &path, 0.010, 20_460_000.0, -90.0, 1, 45.0)
+    }
+
+    #[test]
+    fn b2a_builds_data_and_pilot_components() {
+        let channels = b2a_channels();
+        assert_eq!(channels.len(), 2);
+        let data = &channels[0];
+        let pilot = &channels[1];
+        assert_eq!(data.system, GnssSystem::Beidou);
+        assert_eq!(data.signal, "B2a-D");
+        assert_eq!(pilot.signal, "B2a-P");
+        assert!(!data.is_pilot);
+        assert!(pilot.is_pilot);
+        assert_eq!(data.carrier_hz, B2A_CARRIER);
+        assert_eq!(pilot.carrier_hz, B2A_CARRIER);
+        assert_eq!(data.code_len, B2A_CHIPS);
+        assert_eq!(data.chip_rate, B2A_CHIP_RATE);
+        assert_eq!(data.carrier_phase_offset, 0.0);
+        assert!((pilot.carrier_phase_offset - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        assert!(matches!(data.nav, NavSource::B2aData(_)));
+        assert!(matches!(pilot.nav, NavSource::GalileoPilotSecondary { .. }));
+        // Equal power split between the two components.
+        assert!((data.amplitude - pilot.amplitude).abs() < 1e-12);
+        let expected = (10f64.powf(45.0 / 10.0) / 20_460_000.0).sqrt();
+        assert!((data.amplitude - expected).abs() < 1e-12);
+        // 10230 chips per millisecond, minus the delay-rate contribution.
+        assert!((data.steps[0].code_span - B2A_CHIP_RATE * 1e-3).abs() < 1.0);
+        assert_eq!(data.steps.len(), 10);
+        // B-CNAV2 toe/toc must sit on the 300 s broadcast grid.
+        let bdt_toe = BeidouEph::bdt_sow(data.setup.eph.toe);
+        assert!((bdt_toe / 300.0 - (bdt_toe / 300.0).round()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn b2a_aligns_the_ephemeris_to_the_300_second_grid() {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let mut eph = nav.beidou[0].clone();
+        // Move toe 100 s off the B-CNAV2 grid.
+        eph.toe = gnss_core::time::GpsTime {
+            week: eph.toe.week,
+            tow: eph.toe.tow + 100.0,
+        };
+        let aligned = align_b2a_time(&eph);
+        let sow = BeidouEph::bdt_sow(aligned.toe);
+        assert!((sow - (sow / 300.0).round() * 300.0).abs() < 1e-6);
+        // The broadcast toe field now matches the orbit-model reference time.
+        assert_eq!(
+            (sow / 300.0).round() as i64,
+            (BeidouEph::bdt_sow(eph.toe) / 300.0).round() as i64
+        );
+    }
+
+    #[test]
+    fn b2a_truth_rows_only_include_the_data_component() {
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels = b2a_channels();
+        let rows = truth_rows(&channels, start, 0.2, &path, 0.1, 18);
+        assert_eq!(rows.len(), 3);
+        for row in &rows {
+            assert_eq!(row.system, "BeiDou");
+            assert_eq!(row.signal, "B2a-D");
+            assert!(row.doppler_hz.abs() < 10_000.0);
+            // Doppler is computed at the B2a carrier, not the B1I carrier.
+            let expected = -B2A_CARRIER * row.range_rate_mps / gnss_core::coords::C;
+            assert!((row.doppler_hz - expected).abs() < 40.0);
         }
     }
 }

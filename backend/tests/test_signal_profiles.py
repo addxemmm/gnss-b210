@@ -129,3 +129,59 @@ def test_gps_l2c_profile_is_registered() -> None:
     assert profile["fs"] == 2_046_000.0
     assert profile["mcr_hz"] == 40_920_000
     assert profile["modulation"] == "BPSK(1)"
+
+
+def test_b2a_signal_profile() -> None:
+    profile = _signal_defaults("BeiDou B2a")
+    assert profile["galileo"] is False
+    assert profile["beidou"] is False
+    assert profile["b2a"] is True
+    assert profile["b3i"] is False
+    assert profile["e5b"] is False
+    assert profile["gps_l5"] is False
+    assert profile["carrier"] == 1_176_450_000.0
+    assert profile["min_fs"] == 20_460_000.0
+    assert SIGNAL_RF["BeiDou B2a"] == (1_176_450_000.0, 20_460_000.0)
+
+
+def test_b2a_does_not_enable_b1i_or_b3i() -> None:
+    profile = _signal_defaults("BeiDou B2a")
+    assert profile["beidou"] is False
+    assert profile["b3i"] is False
+
+
+def test_b2a_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "job_dir", lambda job_id: tmp_path / job_id)
+    job = {
+        "id": "b2a-test",
+        "params": {
+            "rinex": "nav.rnx",
+            "start": "2026-11-25T09:00:00Z",
+            "beidou_b2a": True,
+            "bds_max_sat": 10,
+        },
+    }
+    cmd = jobs._build_cmd(job)
+    assert "--beidou-b2a" in cmd
+    assert "--beidou" not in cmd
+    assert cmd[cmd.index("--beidou-b2a") + 1] == "--bds-max-sat"
+
+
+def test_b2a_profile_is_registered() -> None:
+    from app.services.defaults import SIGNAL_PROFILES
+
+    profile = SIGNAL_PROFILES["BeiDou B2a"]
+    assert profile["fs"] == 20_460_000.0
+    assert profile["mcr_hz"] == 40_920_000
+    assert profile["modulation"] == "BPSK(10)"
+    assert "自检" in profile["note"]
+
+
+def test_b2a_capability_is_implemented_with_self_check_note() -> None:
+    from app.api.gnss import SIGNALS
+
+    b2a = next(s for s in SIGNALS if s["system"] == "BeiDou" and s["signal"] == "B2a")
+    assert b2a["status"] == "implemented"
+    assert "自检" in b2a["note"]
+    assert b2a["min_fs_msps"] == 20.46
+    assert b2a["freq_mhz"] == 1176.45

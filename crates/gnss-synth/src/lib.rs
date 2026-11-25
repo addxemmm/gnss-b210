@@ -16,9 +16,9 @@ use gnss_core::time::GpsTime;
 use serde_json::json;
 
 use crate::plan::{
-    build_beidou_channels, build_channels, build_galileo_channels, build_galileo_e5a_channels,
-    build_galileo_e5b_channels, build_gps_l2c_channels, build_gps_l5_channels, select_channels,
-    truth_rows,
+    build_beidou_b2a_channels, build_beidou_channels, build_channels, build_galileo_channels,
+    build_galileo_e5a_channels, build_galileo_e5b_channels, build_gps_l2c_channels,
+    build_gps_l5_channels, select_channels, truth_rows,
 };
 use crate::trajectory::RxPath;
 
@@ -57,6 +57,8 @@ pub struct SimConfig {
     pub beidou: bool,
     /// Use B3I instead of B1I for the BeiDou channel.
     pub beidou_b3i: bool,
+    /// Transmit BeiDou B2a (B-CNAV2, 1176.45 MHz, 20.46 Msps).
+    pub beidou_b2a: bool,
     pub beidou_max_satellites: usize,
     pub seed: u64,
     pub agc_target_rms: f64,
@@ -108,11 +110,15 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.sample_rate
         );
     }
-    if (cfg.galileo_e5b || cfg.galileo_e5a || cfg.gps_l5 || (cfg.beidou && cfg.beidou_b3i))
+    if (cfg.galileo_e5b
+        || cfg.galileo_e5a
+        || cfg.gps_l5
+        || (cfg.beidou && cfg.beidou_b3i)
+        || cfg.beidou_b2a)
         && cfg.sample_rate < 20_460_000.0
     {
         bail!(
-            "--fs must be at least 20.46 Msps for BPSK(10) L5/E5a/E5b/B3I, got {:.0}",
+            "--fs must be at least 20.46 Msps for BPSK(10) L5/E5a/E5b/B3I/B2a, got {:.0}",
             cfg.sample_rate
         );
     }
@@ -147,7 +153,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         .with_context(|| format!("cannot create output directory {}", cfg.out_dir.display()))?;
 
     progress("selecting satellites", 0.0);
-    let gps_setups = if cfg.no_gps || cfg.gps_l5 || cfg.gps_l2c {
+    let gps_setups = if cfg.no_gps || cfg.gps_l5 || cfg.gps_l2c || cfg.beidou_b2a {
         Vec::new()
     } else {
         match select_channels(
@@ -159,7 +165,15 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.cn0_dbhz,
         ) {
             Ok(setups) => setups,
-            Err(_) if cfg.galileo || cfg.galileo_e5a || cfg.galileo_e5b || cfg.beidou => Vec::new(),
+            Err(_)
+                if cfg.galileo
+                    || cfg.galileo_e5a
+                    || cfg.galileo_e5b
+                    || cfg.beidou
+                    || cfg.beidou_b2a =>
+            {
+                Vec::new()
+            }
             Err(err) => return Err(err),
         }
     };
@@ -190,6 +204,18 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     {
         bail!(
             "GPS L2C cannot be combined with GPS L5, Galileo or BeiDou; simulate one system at a time"
+        );
+    }
+    if cfg.beidou_b2a
+        && (cfg.beidou
+            || cfg.galileo
+            || cfg.galileo_e5a
+            || cfg.galileo_e5b
+            || cfg.gps_l5
+            || cfg.gps_l2c)
+    {
+        bail!(
+            "BeiDou B2a cannot be combined with B1I/B3I, Galileo or GPS; simulate one signal at a time"
         );
     }
     if cfg.gps_l5 {
@@ -316,6 +342,26 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         }
         channels.extend(bds);
     }
+    if cfg.beidou_b2a {
+        progress("adding BeiDou B2a channels", 0.07);
+        let bds = build_beidou_b2a_channels(
+            &cfg.nav,
+            cfg.start,
+            &cfg.rx,
+            cfg.duration,
+            cfg.sample_rate,
+            cfg.elevation_mask_deg,
+            cfg.beidou_max_satellites,
+            cfg.cn0_dbhz,
+        );
+        if bds.is_empty() {
+            bail!(
+                "no healthy BeiDou MEO/IGSO satellites above {:.1} deg elevation at the start time",
+                cfg.elevation_mask_deg
+            );
+        }
+        channels.extend(bds);
+    }
     if channels.is_empty() {
         bail!("no satellites selected for any enabled constellation");
     }
@@ -351,6 +397,25 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     )?;
 
     let utc_start = gnss_core::time::format_utc(&cfg.start, cfg.leap_seconds);
+    let (constellation, signal_label) = if cfg.beidou_b2a {
+        ("BeiDou", "B2a")
+    } else if cfg.beidou_b3i {
+        ("BeiDou", "B3I")
+    } else if cfg.beidou {
+        ("BeiDou", "B1I")
+    } else if cfg.gps_l5 {
+        ("GPS", "L5")
+    } else if cfg.gps_l2c {
+        ("GPS", "L2C")
+    } else if cfg.galileo_e5a {
+        ("Galileo", "E5a")
+    } else if cfg.galileo_e5b {
+        ("Galileo", "E5b")
+    } else if cfg.galileo {
+        ("Galileo", "E1")
+    } else {
+        ("GPS", "L1 C/A")
+    };
     let sigmf_path = cfg.out_dir.join("rf.sigmf-meta");
     let sigmf = output::sigmf_value(&output::SigMfParams {
         sample_rate: cfg.sample_rate,
@@ -362,6 +427,8 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         duration_s: cfg.duration,
         datatype: "ci16_le",
         data_file: "rf.iq",
+        constellation,
+        signal: signal_label,
     });
     output::write_json(&sigmf_path, &sigmf)?;
 
@@ -420,6 +487,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "galileo_max_satellites": cfg.galileo_max_satellites,
             "beidou": cfg.beidou,
             "beidou_b3i": cfg.beidou_b3i,
+            "beidou_b2a": cfg.beidou_b2a,
             "beidou_max_satellites": cfg.beidou_max_satellites,
             "no_gps": cfg.no_gps,
             "gal_simple_clock": cfg.gal_simple_clock,
@@ -481,7 +549,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "ionosphere": "none (0 m)",
             "troposphere": "none (0 m)",
             "multipath": "none",
-            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I)"
+            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I); BeiDou B-CNAV2 MT10/11/30-34/40 (B2a)"
         }
     });
     let manifest_path = cfg.out_dir.join("manifest.json");
@@ -854,6 +922,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             galileo_max_satellites: 0,
             beidou: false,
             beidou_b3i: false,
+            beidou_b2a: false,
             beidou_max_satellites: 0,
             seed: 1,
             agc_target_rms: 3000.0,
@@ -971,6 +1040,74 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
                 1.0
             };
             let replica = ch.code[idx] as f64 * data;
+            let a = iq.mul(derot);
+            acc.re += a.re * replica;
+            acc.im += a.im * replica;
+        }
+        let expected = ch.amplitude * spm as f64 * stats.scale;
+        assert!(
+            acc.norm() > 0.4 * expected,
+            "peak {} expected {}",
+            acc.norm(),
+            expected
+        );
+        std::fs::remove_file(&file).ok();
+    }
+
+    const SAMPLE_RINEX_BDS: &str = "\
+     3.04           NAVIGATION DATA     M                   RINEX VERSION / TYPE
+BCEmerge            test                20250606 005005 GMT PGM / RUN BY / DATE
+BDSA   2.4214e-08  1.2666e-07 -1.1325e-06  1.7881e-06       IONOSPHERIC CORR
+BDSB   1.1674e+05 -1.6384e+05  2.0316e+06 -1.7695e+06       IONOSPHERIC CORR
+                                                            END OF HEADER
+C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
+     1.000000000000e+00-5.000000000000e-01 3.671224349802e-09-1.654736970140e+00
+    -1.448206603527e-07 9.597035823390e-04 6.367918103933e-06 5.282626733780e+03
+     3.456000000000e+05 1.443549990654e-08-3.039956879389e+00-4.004687070847e-08
+     9.839670621548e-01 2.451562500000e+02-5.793013325115e-01-6.745280968027e-09
+     3.267993267894e-10 0.000000000000e+00 1.013000000000e+03 0.000000000000e+00
+     2.000000000000e+00 0.000000000000e+00 1.030000000000e-08 1.030000000000e-08
+     3.456000000000e+05 1.000000000000e+00
+";
+
+    #[test]
+    fn beidou_b2a_iq_has_a_data_correlation_peak() {
+        use crate::plan::build_beidou_b2a_channels;
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 20_460_000.0;
+        let duration = 0.002;
+        let channels = build_beidou_b2a_channels(&nav, start, &path, duration, fs, -90.0, 1, 45.0);
+        assert_eq!(channels.len(), 2);
+        let total = (duration * fs).round() as u64;
+        let file = std::env::temp_dir().join("gnss_synth_b2a_iq_test.bin");
+        let stats =
+            crate::synth::generate_iq(&file, &channels, total, fs, 7, 3000.0, |_| {}).unwrap();
+        assert_eq!(stats.samples, total);
+
+        let bytes = std::fs::read(&file).unwrap();
+        let sample = |i: usize| -> (f64, f64) {
+            let o = i * 4;
+            (
+                i16::from_le_bytes([bytes[o], bytes[o + 1]]) as f64,
+                i16::from_le_bytes([bytes[o + 2], bytes[o + 3]]) as f64,
+            )
+        };
+        let ch = &channels[0];
+        let st = &ch.steps[0];
+        let spm = 20_460usize;
+        let mut acc = Complex { re: 0.0, im: 0.0 };
+        for s in 0..spm {
+            let frac = s as f64 / spm as f64;
+            let idx = ((st.code0 + st.code_span * frac).floor() as i64)
+                .rem_euclid(ch.code_len as i64) as usize;
+            let ph = st.phase0 + s as f64 * (st.dphase / spm as f64);
+            let (sp, cp) = ph.sin_cos();
+            let (i, q) = sample(s);
+            let iq = Complex { re: i, im: q };
+            let derot = Complex { re: cp, im: -sp };
+            let replica = ch.code[idx] as f64 * st.bit_sign;
             let a = iq.mul(derot);
             acc.re += a.re * replica;
             acc.im += a.im * replica;

@@ -4,6 +4,9 @@
 //! This is the clean-room core. It intentionally does not depend on UHD;
 //! the transmitter is a separate C++ process.
 
+pub mod b2a_codes;
+pub mod bcnav2;
+pub mod bcnav2_decode;
 pub mod beidou;
 pub mod beidou_codes;
 pub mod ca;
@@ -19,6 +22,12 @@ pub mod orbit;
 pub mod rinex;
 pub mod time;
 
+pub use b2a_codes::{
+    b2a_code, b2a_code_bits, b2a_pilot_secondary, B2A_CARRIER, B2A_CHIPS, B2A_CHIP_RATE,
+    B2A_DATA_SECONDARY, B2A_MIN_SAMPLE_RATE, B2A_PILOT_SECONDARY_CHIPS,
+};
+pub use bcnav2::{Bcnav2Message, B2A_FRAME_BITS, B2A_FRAME_SECONDS, B2A_SYMBOL_RATE};
+pub use bcnav2_decode::{decode_frame, DecodeError, DecodedBcnav2};
 pub use beidou::{BeidouEph, D1Message, B3I_CARRIER};
 pub use beidou_codes::{b1i_code, b3i_code, B1I_CHIPS, B1I_CHIP_RATE, B3I_CHIPS, B3I_CHIP_RATE};
 pub use ca::{ca_code, ca_code_bits, CA_CHIPS, CA_CHIP_RATE};
