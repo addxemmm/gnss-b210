@@ -23,6 +23,7 @@
 #   BDS_B3I    BeiDou B3I          -> gnss-sdr_BDS_B3I_short.conf
 #   BDS_B1C    BeiDou B1C          -> self-check only (no GNSS-SDR B1C in 0.0.19)
 #   BDS_B2A    BeiDou B2a          -> self-check only (GNSS-SDR 0.0.19 has no B2a)
+#   BDS_B2B    BeiDou B2b          -> self-check only (GNSS-SDR has no B2b)
 #
 # Exit codes: 0 = PASS, 1 = validation failure, 2 = usage/environment error,
 #             3 = signal not supported by GNSS-SDR (no receiver run).
@@ -42,9 +43,9 @@ Usage: $PROG <iq-file> --signal <sig> --fs <hz> [options]
        $PROG <iq-file> <sig> <hz> [outdir] [options]
 
 Signals: GPS_L1CA | GPS_L1C | GPS_L2C | GPS_L5 | GLONASS_L1 |
-         GAL_E1 | GAL_E5A | GAL_E5B | BDS_B1I | BDS_B1C | BDS_B3I | BDS_B2A
+         GAL_E1 | GAL_E5A | GAL_E5B | BDS_B1I | BDS_B1C | BDS_B3I | BDS_B2A | BDS_B2B
 
-Note: GPS_L1C, BDS_B1C and BDS_B2A have no GNSS-SDR receiver yet; they are
+Note: GPS_L1C, BDS_B1C, BDS_B2A and BDS_B2B have no GNSS-SDR receiver yet; they are
       reported as "self-check only" and never as PASS/FAIL.
 
 Options:
@@ -112,7 +113,7 @@ if [ -z "${OUT:-}" ] && [ "${#POSITIONAL[@]}" -ge 4 ]; then OUT="${POSITIONAL[3]
 [ -n "$IQ" ] || { usage >&2; die "missing IQ file"; }
 [ -f "$IQ" ] || die "IQ file not found: $IQ"
 [ -r "$IQ" ] || die "IQ file not readable: $IQ"
-[ -n "${SIGNAL:-}" ] || die "missing --signal (GPS_L1CA|GPS_L1C|GPS_L2C|GPS_L5|GLONASS_L1|GAL_E1|GAL_E5A|GAL_E5B|BDS_B1I|BDS_B1C|BDS_B3I|BDS_B2A)"
+[ -n "${SIGNAL:-}" ] || die "missing --signal (GPS_L1CA|GPS_L1C|GPS_L2C|GPS_L5|GLONASS_L1|GAL_E1|GAL_E5A|GAL_E5B|BDS_B1I|BDS_B1C|BDS_B3I|BDS_B2A|BDS_B2B)"
 
 normalize_signal() {
   local s
@@ -129,6 +130,7 @@ normalize_signal() {
     BDSB1I|BEIDOUB1I|B1I) echo BDS_B1I ;;
     BDSB1C|BEIDOUB1C|B1C) echo BDS_B1C ;;
     BDSB2A|BEIDOUB2A|B2A) echo BDS_B2A ;;
+    BDSB2B|BEIDOUB2B|B2B) echo BDS_B2B ;;
     BDSB3I|BEIDOUB3I|B3I) echo BDS_B3I ;;
     *) return 1 ;;
   esac
@@ -162,6 +164,21 @@ No receiver run was performed and no PASS/FAIL is claimed.
 Verify the generator with:
   cargo test -p gnss-core bcnav2
   cargo test -p gnss-synth b2a
+EOF
+  exit 3
+fi
+
+# B2b is also absent from GNSS-SDR.  Report the honest status; the generator is
+# verified by the Rust B-CNAV3 round-trip (LDPC(162,81) + CRC-24Q) and the code
+# table checks, not by a receiver.
+if [ "$SIGNAL" = "BDS_B2B" ]; then
+  cat >&2 <<'EOF'
+BDS_B2B: self-check only — GNSS-SDR has no B2b acquisition/tracking/telemetry block.
+No receiver run was performed and no PASS/FAIL is claimed.
+Verify the generator with:
+  cargo test -p gnss-core b2b
+  cargo test -p gnss-core bcnav3
+  cargo test -p gnss-synth b2b
 EOF
   exit 3
 fi

@@ -16,10 +16,10 @@ use gnss_core::time::GpsTime;
 use serde_json::json;
 
 use crate::plan::{
-    build_beidou_b1c_channels, build_beidou_b2a_channels, build_beidou_channels, build_channels,
-    build_galileo_channels, build_galileo_e5a_channels, build_galileo_e5b_channels,
-    build_glonass_channels, build_gps_l1c_channels, build_gps_l2c_channels, build_gps_l5_channels,
-    select_channels, truth_rows,
+    build_beidou_b1c_channels, build_beidou_b2a_channels, build_beidou_b2b_channels,
+    build_beidou_channels, build_channels, build_galileo_channels, build_galileo_e5a_channels,
+    build_galileo_e5b_channels, build_glonass_channels, build_gps_l1c_channels,
+    build_gps_l2c_channels, build_gps_l5_channels, select_channels, truth_rows,
 };
 use crate::trajectory::RxPath;
 
@@ -66,6 +66,8 @@ pub struct SimConfig {
     pub beidou_b2a: bool,
     /// Transmit BeiDou B1C (B-CNAV1, 1575.42 MHz, BOC/QMBOC).
     pub beidou_b1c: bool,
+    /// Transmit BeiDou B2b (B-CNAV3, 1207.14 MHz, 20.46 Msps).
+    pub beidou_b2b: bool,
     pub beidou_max_satellites: usize,
     pub seed: u64,
     pub agc_target_rms: f64,
@@ -125,11 +127,12 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         || cfg.galileo_e5a
         || cfg.gps_l5
         || (cfg.beidou && cfg.beidou_b3i)
-        || cfg.beidou_b2a)
+        || cfg.beidou_b2a
+        || cfg.beidou_b2b)
         && cfg.sample_rate < 20_460_000.0
     {
         bail!(
-            "--fs must be at least 20.46 Msps for BPSK(10) L5/E5a/E5b/B3I/B2a, got {:.0}",
+            "--fs must be at least 20.46 Msps for BPSK(10) L5/E5a/E5b/B3I/B2a/B2b, got {:.0}",
             cfg.sample_rate
         );
     }
@@ -187,6 +190,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         || cfg.gps_l2c
         || cfg.beidou_b2a
         || cfg.beidou_b1c
+        || cfg.beidou_b2b
         || cfg.gps_l1c
         || cfg.glonass
     {
@@ -207,6 +211,8 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
                     || cfg.galileo_e5b
                     || cfg.beidou
                     || cfg.beidou_b2a
+                    || cfg.beidou_b1c
+                    || cfg.beidou_b2b
                     || cfg.glonass =>
             {
                 Vec::new()
@@ -246,6 +252,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     if cfg.beidou_b2a
         && (cfg.beidou
             || cfg.beidou_b1c
+            || cfg.beidou_b2b
             || cfg.galileo
             || cfg.galileo_e5a
             || cfg.galileo_e5b
@@ -255,12 +262,13 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             || cfg.glonass)
     {
         bail!(
-            "BeiDou B2a cannot be combined with B1I/B3I/B1C, Galileo, GPS or GLONASS; simulate one signal at a time"
+            "BeiDou B2a cannot be combined with B1I/B3I/B1C/B2b, Galileo, GPS or GLONASS; simulate one signal at a time"
         );
     }
     if cfg.beidou_b1c
         && (cfg.beidou
             || cfg.beidou_b2a
+            || cfg.beidou_b2b
             || cfg.galileo
             || cfg.galileo_e5a
             || cfg.galileo_e5b
@@ -270,7 +278,23 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             || cfg.glonass)
     {
         bail!(
-            "BeiDou B1C cannot be combined with B1I/B3I/B2a, Galileo, GPS or GLONASS; simulate one signal at a time"
+            "BeiDou B1C cannot be combined with B1I/B3I/B2a/B2b, Galileo, GPS or GLONASS; simulate one signal at a time"
+        );
+    }
+    if cfg.beidou_b2b
+        && (cfg.beidou
+            || cfg.beidou_b2a
+            || cfg.beidou_b1c
+            || cfg.galileo
+            || cfg.galileo_e5a
+            || cfg.galileo_e5b
+            || cfg.gps_l5
+            || cfg.gps_l2c
+            || cfg.gps_l1c
+            || cfg.glonass)
+    {
+        bail!(
+            "BeiDou B2b cannot be combined with B1I/B3I/B2a/B1C, Galileo, GPS or GLONASS; simulate one signal at a time"
         );
     }
     if cfg.gps_l1c
@@ -282,6 +306,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             || cfg.beidou
             || cfg.beidou_b2a
             || cfg.beidou_b1c
+            || cfg.beidou_b2b
             || cfg.glonass)
     {
         bail!(
@@ -297,7 +322,8 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             || cfg.galileo_e5b
             || cfg.beidou
             || cfg.beidou_b2a
-            || cfg.beidou_b1c)
+            || cfg.beidou_b1c
+            || cfg.beidou_b2b)
     {
         bail!(
             "GLONASS G1 cannot be combined with GPS L2C/L5/L1C, Galileo or BeiDou; simulate one system at a time"
@@ -489,6 +515,27 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         }
         channels.extend(bds);
     }
+    if cfg.beidou_b2b {
+        progress("adding BeiDou B2b channels", 0.07);
+        let bds = build_beidou_b2b_channels(
+            &cfg.nav,
+            cfg.start,
+            &cfg.rx,
+            cfg.duration,
+            cfg.sample_rate,
+            cfg.leap_seconds,
+            cfg.elevation_mask_deg,
+            cfg.beidou_max_satellites,
+            cfg.cn0_dbhz,
+        );
+        if bds.is_empty() {
+            bail!(
+                "no healthy BeiDou MEO/IGSO satellites with a B2b code (PRN 6..58) above {:.1} deg elevation at the start time",
+                cfg.elevation_mask_deg
+            );
+        }
+        channels.extend(bds);
+    }
     if cfg.glonass {
         progress("adding GLONASS G1 channels", 0.07);
         let glo = build_glonass_channels(
@@ -545,7 +592,9 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     )?;
 
     let utc_start = gnss_core::time::format_utc(&cfg.start, cfg.leap_seconds);
-    let (constellation, signal_label) = if cfg.beidou_b2a {
+    let (constellation, signal_label) = if cfg.beidou_b2b {
+        ("BeiDou", "B2b")
+    } else if cfg.beidou_b2a {
         ("BeiDou", "B2a")
     } else if cfg.beidou_b1c {
         ("BeiDou", "B1C")
@@ -645,6 +694,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "beidou_b3i": cfg.beidou_b3i,
             "beidou_b2a": cfg.beidou_b2a,
             "beidou_b1c": cfg.beidou_b1c,
+            "beidou_b2b": cfg.beidou_b2b,
             "beidou_max_satellites": cfg.beidou_max_satellites,
             "no_gps": cfg.no_gps,
             "gal_simple_clock": cfg.gal_simple_clock,
@@ -708,7 +758,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "ionosphere": "none (0 m)",
             "troposphere": "none (0 m)",
             "multipath": "none",
-            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); GPS CNAV-2 subframes 2-3 (L1C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I); BeiDou B-CNAV1 subframes 2-3 with BCH/LDPC/CRC (B1C); BeiDou B-CNAV2 MT10/11/30-34/40 (B2a); GLONASS GNAV strings 1-5 (G1, almanac 6-15 zero-filled)"
+            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); GPS CNAV-2 subframes 2-3 (L1C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I); BeiDou B-CNAV1 subframes 2-3 with BCH/LDPC/CRC (B1C); BeiDou B-CNAV2 MT10/11/30-34/40 (B2a); BeiDou B-CNAV3 MT10/30/40 (B2b); GLONASS GNAV strings 1-5 (G1, almanac 6-15 zero-filled)"
         }
     });
     let manifest_path = cfg.out_dir.join("manifest.json");
@@ -1085,6 +1135,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             beidou_b3i: false,
             beidou_b2a: false,
             beidou_b1c: false,
+            beidou_b2b: false,
             beidou_max_satellites: 0,
             seed: 1,
             agc_target_rms: 3000.0,
@@ -1398,7 +1449,6 @@ C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
     #[test]
     fn beidou_b1c_iq_has_a_data_correlation_peak() {
         use crate::plan::build_beidou_b1c_channels;
-        // Reuse the BeiDou RINEX sample bundled below via parse_str.
         let nav_bds = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
         let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
@@ -1502,6 +1552,21 @@ C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
             "BOC(1,1) on Q had {q_changes} sign changes"
         );
         std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn beidou_b2b_iq_has_a_data_correlation_peak() {
+        use crate::plan::build_beidou_b2b_channels;
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 20_460_000.0;
+        let duration = 0.002;
+        let channels =
+            build_beidou_b2b_channels(&nav, start, &path, duration, fs, 18, -90.0, 1, 45.0);
+        assert_eq!(channels.len(), 1);
+        let total = (duration * fs).round() as u64;
+        correlation_peak(&channels, total, fs, 20_460, "gnss_synth_b2b_iq_test.bin");
     }
 
     #[test]

@@ -232,7 +232,7 @@ export default function Settings() {
                     { value: 4_092_000, label: '4.092（B1I）' },
                     { value: 5_000_000, label: '5' },
                     { value: 10_000_000, label: '10（GLONASS G1）' },
-                    { value: 20_460_000, label: '20.46（L5 / B1C / B2a / B3I / E5a/E5b）' },
+                    { value: 20_460_000, label: '20.46（L5 / B1C / B2a / B2b / B3I / E5a/E5b）' },
                   ]}
                 />
               </Form.Item>
