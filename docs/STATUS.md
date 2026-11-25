@@ -43,7 +43,7 @@
 - Dashboard：设备/FPGA/UHD/USB/磁盘/GPSDO/安全状态。
 - 场景/地图（高级）：Leaflet、国内/国外免 key 底图切换、航点、OSRM 路线、保存路线。
 - 运动剖面：10 个预设（步行/骑行/电助力/摩托/城市/高速/卡车公交/火车/无人机/船）、阶段模板（城市走走停停/高速/步行/骑行/摩托/停车转弯）、分阶段参数表、10 Hz 轨迹预览、速度曲线、保存轨迹 CSV。
-- GNSS 配置：支持矩阵（GPS/Galileo/BeiDou/GLONASS/SBAS/QZSS/NavIC），按单系统选择；已实现 GPS L1 C/A/L5、Galileo E1/E5b、BeiDou B1I/B3I；星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建任务。
+- GNSS 配置：支持矩阵（GPS/Galileo/BeiDou/GLONASS/SBAS/QZSS/NavIC），按单系统选择；已实现 GPS L1 C/A/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B3I；星历/时间/采样率/频点/CN0/仰角/静态点/轨迹选择，创建任务。
 - 地图：默认高德（GCJ-02），国外可切 OSM/Esri/Carto；Leaflet subdomains 白屏已修复。
 - 星历：上传/列表/删除 RINEX。
 - 任务/发射：生成任务列表、启动/停止、日志、产物下载。
@@ -55,6 +55,7 @@
 - 自研 Galileo E1 核心：RINEX 3 Galileo 解析、Kepler 广播轨道/钟差、E1-B/E1-C 主码、CS251 二级码、BOC(1,1)/CBOC、I/NAV 字 1-6、CRC-24Q、卷积编码与 30×8 交织。
 - 自研 BeiDou B1I 核心：RINEX 3 C 记录解析、BDT 时间（GPS−14 s，周 +1356）、B1I 主码（2046 码片）、D1 电文（MEO/IGSO，50 bps、20 ms/bit、300 bit 子帧、5 子帧/30 s）、NH20 二级码、BCH(15,11)+BCH(30,15) 校验与交织；GEO/D2 暂不生成。最小采样率 4.092 Msps，载波 1561.098 MHz。
 - 自研 GPS L5 核心：I5/Q5 10230 码（10.23 Mchip/s、1 ms、XA/XB 13 级 Gold）、NH10/NH20（1 kchip/s）、CNAV 300 bit/6 s（前导 0x8B、PRN、type、TOW、CRC-24Q、连续卷积 1/2、100 sps）、MT10/11 星历 + MT30 钟差/群时延/电离层 + MT33 UTC；1176.45 MHz、20.46 Msps、BPSK(10)，数据 I5 + 导频 Q5 正交。
+- 自研 GPS L2C 核心：27 级 LFSR（poly `0o445112474`）CM 10230 码/20 ms + CL 767250 码/1.5 s，按码片时分复用为 1,534,500 时隙（1.5 s、1.023 Mchip/s，偶数时隙 CM、奇数 CL），导航符号只加在 CM 时隙；复用同一 CNAV 300 bit，L2C 为 12 s/50 sps（TOW 计数仍为 6 s LSB，每条电文 +2）；1227.60 MHz、最小 2.046 Msps、BPSK(1)。
 - 自研 Galileo E5a 核心：E5a-I/E5a-Q 10230 码（14 级 Gold，G1 poly 0x28d8 / G2 poly 0x20a1）、E5a-I CS20 数据二级码、E5a-Q CS100 导频二级码、F/NAV 500 bit/10 s（12 bit 同步、214 bit 数据、CRC-24Q、6 bit 尾、卷积 1/2、8×61 交织、50 sps）、页 1-4 星历/钟差/电离层/GST-UTC、页 5/6 历书；1176.45 MHz、20.46 Msps、BPSK(10)，数据 E5a-I + 导频 E5a-Q 正交。
 - 自研 C++/UHD 发射器：IQ16 流式、定时首包、underrun 统计、dry-run、serial/`GNSS_ALLOW_TX` 门禁。
 - 运动引擎（Python）：WGS84/ECEF/ENU、折线弧长、梯形/三角形速度、显式阶段、10 Hz 采样、校验、7 个测试通过。
@@ -84,6 +85,7 @@
 - **2026-11-25 BeiDou B3I（已验证）**：新增 B3I 10230 码、1268.52 MHz、20.46 Msps 通道，复用 D1 子帧与 NH20；GNSS-SDR 可捕获 7 颗并解出 almanac/iono/ephemeris。此前约 11% PVT 坏解的根因是 **GNSS-SDR B3I 跟踪块默认 `extend_correlation_symbols=1`（1 ms）**，而 D1 为 50 bps/20 ms；设为 **20** 并开启 PVT 平均后 **0/6956 坏解**，`validate_iq.sh` 240 s 文件 **PASS**：末次 39.3357/-98.9008/1784 m（2D 2.0 m，3D 11.4 m）。
 - **2026-11-25 Galileo E5b**：新增 E5b-I/E5b-Q（10230 码、CS100 二级码、1207.14 MHz、20.46 Msps、BPSK(10)），复用 I/NAV/CRC/交织/历书；`validate_iq.sh GAL_E5B` **PASS**：6 颗捕获/跟踪、586 个 PVT 解、末次 39.3357/-98.9006/1763 m，3D 误差 **36.5 m**。手机不支持 E5b，验证使用 GNSS-SDR/专业接收机。
 - **2026-11-25 GPS L5**：新增 I5/Q5 10230 码（13 级 XA/XB Gold，XA 在 8190 码片短周期复位）、NH10/NH20、CNAV MT10/11/30/33（300 bit、CRC-24Q、连续卷积 1/2、100 sps）、1176.45 MHz、20.46 Msps；数据 I5 + 导频 Q5 正交，truth 只写 L5I。CLI `--gps-l5`、后端/Web 已接入单系统 L5。`validate_iq.sh GPS_L5` **PASS**：5 颗捕获/跟踪、解码 CNAV 星历/UTC/iono、1495 个 PVT 解，末次 39.3360/-98.9011/1725.6 m，3D 误差 **80.3 m**（90 s 静态，Nairobi）。GNSS-SDR 需 `Tracking_L5.extend_correlation_symbols=10`（整 10 ms 符号相关），否则 L5 的 TOW/伪距插值会出现约 60 ms 偏差、PVT 无法收敛。
+- **2026-11-25 GPS L2C**：新增 CM/CL 27 级码（CM 10230/20 ms、CL 767250/1.5 s、偶奇时隙复用为 1,534,500 时隙/1.5 s）、CNAV 12 s/50 sps（与 L5 同一 300 bit 电文，TOW 6 s LSB 每条 +2）、1227.60 MHz、2.046 Msps、BPSK(1)；导航符号仅加在 CM 时隙（`data_chip_parity=Some(0)`）。码表用 IS-GPS-200M 表 3-IIa/3-IIb 与 GNSS-SDR 0.0.22 `GPS_L2C.h`、GNSS-matlab/Gleason 三方交叉核对，CM 前 24 chip 与 GNSS-SDR 独立生成器逐位一致。`validate_iq.sh GPS_L2C` **PASS**：6 颗捕获/跟踪、C/N0 中位数 42.6 dB-Hz、解出 CNAV 星历、3904 个 PVT 解，末次 -1.28643/36.81720/1768.3 m，3D 误差 **26.9 m**（120 s 静态，Nairobi）。GNSS-SDR 的 L2C 跟踪只相关 CM（CL 时隙按零处理，约 3 dB 损失），且采集多普勒步长需从 100 Hz 改为 **10 Hz**，否则 1.5 Hz PLL 拉不进约 40 Hz 的残余频差、CNAV 无法解码。
 - **2026-11-25 Galileo E5a**：新增 E5a-I/E5a-Q 10230 码（14 级 Gold，G1 poly 0x28d8 / G2 poly 0x20a1）、E5a-I CS20 数据二级码、E5a-Q CS100 导频二级码、F/NAV 500 bit/10 s（214 bit 数据 + CRC-24Q + 6 bit 尾、卷积 1/2、8×61 交织、50 sps，页 1-4 星历/钟差/iono/GST-UTC，页 5/6 历书）、1176.45 MHz、20.46 Msps、BPSK(10)；数据 E5a-I + 导频 E5a-Q 正交，truth 只写 E5a-I。CLI `--galileo-e5a`、后端/Web 已接入单系统 E5a。`validate_iq.sh GAL_E5A` **PASS**：8 颗捕获/跟踪、CS100 锁定、30 个 F/NAV 页 CRC 正确（0 错）、900 个 PVT 解，末次 39.3358/-98.9007/1796.0 m，3D 误差 **12.8 m**（90 s 静态，Nairobi；E5a 跟踪 C/N0 约 33 dB-Hz）。
 - **关键修复**：BOC/CBOC 子载波必须锁定到码片网格（用连续码相位计算），不能按 ms 边界重置，否则跟踪立即失锁。
 - **2026-11-24 远端 Nairobi 手机 3D Fix 成功**：新增 GPS **almanac 子帧 4/5**（按 PRN 偏移页序列，1–3 帧收齐）；手机飞行模式 + 清 aiding data 后全空搜索，配合 gain 85/衰减 0/最新星历，Nairobi 静态 **10–11 颗、3D Fix、3–4 m**，位置 -1.2864, 36.8172。手机物理位置在中国，已证明远端欺骗可行。
