@@ -15,8 +15,8 @@ pub mod orbit;
 pub mod rinex;
 pub mod time;
 
-pub use beidou::{BeidouEph, D1Message};
-pub use beidou_codes::{b1i_code, B1I_CHIPS, B1I_CHIP_RATE};
+pub use beidou::{BeidouEph, D1Message, B3I_CARRIER};
+pub use beidou_codes::{b1i_code, b3i_code, B1I_CHIPS, B1I_CHIP_RATE, B3I_CHIPS, B3I_CHIP_RATE};
 pub use ca::{ca_code, ca_code_bits, CA_CHIPS, CA_CHIP_RATE};
 pub use coords::{az_el, ecef_to_lla, lla_to_ecef, C, WGS84_A, WGS84_F};
 pub use galileo::{GalileoEph, GalileoIono, GalileoUtc, InavMessage};

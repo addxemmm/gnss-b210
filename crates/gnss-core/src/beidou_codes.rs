@@ -18,6 +18,13 @@ pub const B1I_CHIP_RATE: f64 = 2_046_000.0;
 /// B1I code period (s).
 pub const B1I_CODE_PERIOD: f64 = 1.0e-3;
 
+/// Chips in one B3I code period (1 ms).
+pub const B3I_CHIPS: usize = 10230;
+/// B3I primary-code chip rate (chip/s).
+pub const B3I_CHIP_RATE: f64 = 10_230_000.0;
+/// B3I code period (s).
+pub const B3I_CODE_PERIOD: f64 = 1.0e-3;
+
 /// G1 initial states for PRN 1..=63 (BDS-SIS-ICD-B1I Table 5-2).
 const G1_INIT: [u16; 63] = [
     0x187, 0x639, 0x1e6, 0x609, 0x605, 0x1f8, 0x606, 0x1f9, 0x704, 0x7be, 0x061, 0x78e, 0x782,
@@ -27,6 +34,16 @@ const G1_INIT: [u16; 63] = [
     0x352, 0x5d0, 0x5b1, 0x5af, 0x50b, 0x515, 0x53b, 0x537, 0x534, 0x2cb, 0x525,
 ];
 
+/// G1 initial states for the B3I 13-stage Gold code (BDS-SIS-ICD-B3I).
+const B3I_INIT: [u16; 63] = [
+    0x1ff5, 0x1a8f, 0x0a3d, 0x1bff, 0x1f13, 0x04c9, 0x097f, 0x17f7, 0x0805, 0x1b04, 0x01d7, 0x0f34,
+    0x1526, 0x0c8e, 0x1231, 0x07c7, 0x1464, 0x06e0, 0x1d51, 0x0f68, 0x1684, 0x0a34, 0x1e68, 0x08cc,
+    0x025c, 0x1292, 0x196d, 0x08f5, 0x15e8, 0x1ffe, 0x1e36, 0x1235, 0x1aa9, 0x14b3, 0x174b, 0x05df,
+    0x1cd4, 0x0117, 0x013b, 0x0e6b, 0x0581, 0x137a, 0x07b6, 0x11cb, 0x089c, 0x146a, 0x0cf9, 0x025f,
+    0x1250, 0x06a1, 0x064f, 0x1e32, 0x0300, 0x0401, 0x0cac, 0x0c4d, 0x03ce, 0x0a74, 0x0df3, 0x1449,
+    0x008e, 0x084c, 0x0e44,
+];
+
 /// Feedback polynomial of the G1 register.
 const G1_POLY: u16 = 0x59f;
 /// Fixed initial state of the G2 register.
@@ -34,25 +51,42 @@ const G2_INIT: u16 = 0x2aa;
 /// Feedback polynomial of the G2 register.
 const G2_POLY: u16 = 0x7c1;
 
-/// 11-stage Fibonacci LFSR, output taken from the most significant stage.
+/// B3I G1 feedback polynomial.
+const B3I_G1_POLY: u16 = 0x1b71;
+/// B3I G2 fixed initial state.
+const B3I_G2_INIT: u16 = 0x1fff;
+/// B3I G2 feedback polynomial.
+const B3I_G2_POLY: u16 = 0x100d;
+/// B3I G2 reset position inside the 10230-chip period.
+const B3I_G2_RESET: usize = 8190;
+
+/// Fibonacci LFSR with a configurable register depth.
 struct Lfsr {
     state: u16,
     poly: u16,
+    depth: u32,
 }
 
 impl Lfsr {
-    fn new(state: u16, poly: u16) -> Self {
+    fn new(state: u16, poly: u16, depth: u32) -> Self {
+        let mask = (1u16 << depth) - 1;
         Self {
-            state: state & 0x7ff,
+            state: state & mask,
             poly,
+            depth,
         }
+    }
+
+    fn reset(&mut self, state: u16) {
+        self.state = state & ((1u16 << self.depth) - 1);
     }
 
     /// Emit the current output bit and advance one chip.
     fn next_bit(&mut self) -> u8 {
-        let out = ((self.state >> 10) & 1) as u8;
+        let mask = (1u16 << self.depth) - 1;
+        let out = ((self.state >> (self.depth - 1)) & 1) as u8;
         let feedback = (self.state & self.poly).count_ones() & 1;
-        self.state = ((self.state << 1) | feedback as u16) & 0x7ff;
+        self.state = ((self.state << 1) | feedback as u16) & mask;
         out
     }
 }
@@ -62,8 +96,8 @@ pub fn b1i_code(prn: u8) -> Option<Vec<i8>> {
     if !(1..=63).contains(&prn) {
         return None;
     }
-    let mut g1 = Lfsr::new(G1_INIT[prn as usize - 1], G1_POLY);
-    let mut g2 = Lfsr::new(G2_INIT, G2_POLY);
+    let mut g1 = Lfsr::new(G1_INIT[prn as usize - 1], G1_POLY, 11);
+    let mut g2 = Lfsr::new(G2_INIT, G2_POLY, 11);
     let mut code = Vec::with_capacity(B1I_CHIPS);
     for _ in 0..B1I_CHIPS {
         // Logical 1 is transmitted as -1, logical 0 as +1.
@@ -76,6 +110,36 @@ pub fn b1i_code(prn: u8) -> Option<Vec<i8>> {
 /// Generate the B1I code as 0/1 logic chips (useful for tests/decoders).
 pub fn b1i_code_bits(prn: u8) -> Option<Vec<u8>> {
     b1i_code(prn).map(|code| {
+        code.into_iter()
+            .map(|c| if c > 0 { 0 } else { 1 })
+            .collect()
+    })
+}
+
+/// Generate the B3I code for `prn` (1..=63) as `+1`/`-1` chips.
+///
+/// B3I uses a 10230-chip Gold code (13-stage registers) at 10.23 Mchip/s.
+/// G2 is re-initialised at chip 8190, matching the BDS-SIS-ICD-B3I sequence.
+pub fn b3i_code(prn: u8) -> Option<Vec<i8>> {
+    if !(1..=63).contains(&prn) {
+        return None;
+    }
+    let mut g1 = Lfsr::new(B3I_INIT[prn as usize - 1], B3I_G1_POLY, 13);
+    let mut g2 = Lfsr::new(B3I_G2_INIT, B3I_G2_POLY, 13);
+    let mut code = Vec::with_capacity(B3I_CHIPS);
+    for i in 0..B3I_CHIPS {
+        if i == B3I_G2_RESET {
+            g2.reset(B3I_G2_INIT);
+        }
+        let chip = g1.next_bit() ^ g2.next_bit();
+        code.push(if chip == 1 { -1 } else { 1 });
+    }
+    Some(code)
+}
+
+/// Generate the B3I code as 0/1 logic chips.
+pub fn b3i_code_bits(prn: u8) -> Option<Vec<u8>> {
+    b3i_code(prn).map(|code| {
         code.into_iter()
             .map(|c| if c > 0 { 0 } else { 1 })
             .collect()
@@ -143,5 +207,30 @@ mod tests {
         }
         assert_eq!(peak_lag, 0);
         assert_eq!(peak, B1I_CHIPS as i32);
+    }
+
+    #[test]
+    fn b3i_codes_have_the_right_length_and_balance() {
+        for prn in 1..=63u8 {
+            let code = b3i_code(prn).unwrap();
+            assert_eq!(code.len(), B3I_CHIPS, "PRN {prn}");
+            let ones = code.iter().filter(|c| **c < 0).count();
+            assert!(
+                (5000..=5250).contains(&ones),
+                "PRN {prn} has {ones} ones of {B3I_CHIPS}"
+            );
+        }
+        assert!(b3i_code(0).is_none());
+        assert!(b3i_code(64).is_none());
+    }
+
+    #[test]
+    fn b3i_codes_are_distinct() {
+        let mut seen = std::collections::HashSet::new();
+        for prn in 1..=63u8 {
+            let code = b3i_code_bits(prn).unwrap();
+            assert!(seen.insert(code), "PRN {prn} duplicates an earlier code");
+        }
+        assert_eq!(seen.len(), 63);
     }
 }

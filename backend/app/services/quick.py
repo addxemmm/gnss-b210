@@ -37,13 +37,20 @@ SIGNAL_RF: dict[str, tuple[float, float]] = {
     "GPS L1 C/A": (1_575_420_000.0, 2_500_000.0),
     "Galileo E1": (1_575_420_000.0, 2_500_000.0),
     "BeiDou B1I": (1_561_098_000.0, 4_092_000.0),
+    "BeiDou B3I": (1_268_520_000.0, 20_460_000.0),
 }
 
 
-def _signal_defaults(signal: str) -> tuple[bool, bool, float, float]:
-    """Map a console signal name to (galileo, beidou, carrier_hz, min_fs)."""
+def _signal_defaults(signal: str) -> tuple[bool, bool, bool, float, float]:
+    """Map a console signal name to (galileo, beidou, b3i, carrier_hz, min_fs)."""
     carrier, min_fs = SIGNAL_RF.get(signal, SIGNAL_RF["GPS L1 C/A"])
-    return "Galileo" in signal, "BeiDou" in signal, carrier, min_fs
+    return (
+        "Galileo" in signal,
+        "BeiDou" in signal,
+        "B3I" in signal,
+        carrier,
+        min_fs,
+    )
 
 
 def _now() -> str:
@@ -90,15 +97,21 @@ def _live_chunk_seconds(fs: float) -> float:
 def _mcr_for_rate(fs: float) -> int:
     """Choose a B210 master clock rate that reproduces ``fs`` exactly.
 
-    The B210 decimates by an integer factor.  40 MHz works for 2.5/5 Msps
-    (factors 16/8) but yields 4.0 Msps for a requested 4.092 Msps, which
-    fails gnss-tx's rate check and breaks B1I.  40.92 MHz / 10 = 4.092.
+    The B210 decimates by an integer factor.  Pick the smallest integer
+    multiple of ``fs`` in the supported 40..61.44 MHz range; this handles
+    2.5/5 Msps (40 MHz), 4.092 Msps (40.92 MHz / 10) and 20.46 Msps
+    (40.92 MHz / 2) without falling back to a non-integer rate.
     """
-    base = 40_000_000
-    ratio = base / fs
-    if abs(ratio - round(ratio)) > 1e-6:
-        base = int(round(fs * 10.0))
-    return min(61_440_000, max(40_000_000, base))
+    import math
+
+    first = max(1, math.ceil(40_000_000.0 / fs))
+    for factor in range(first, first + 64):
+        base = fs * factor
+        if base > 61_440_000.0:
+            break
+        if abs(base - round(base)) < 1e-6:
+            return int(round(base))
+    return 40_000_000
 
 
 def _tx_bin() -> Path:
@@ -296,7 +309,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         )
     duration = float(req.get("duration_s") or doc["duration_s"])
     signal = (req.get("signal") or doc["signal"]).strip()
-    galileo, beidou, carrier, min_fs = _signal_defaults(signal)
+    galileo, beidou, b3i, carrier, min_fs = _signal_defaults(signal)
     fs = max(float(req.get("fs") or doc["fs"]), min_fs)
     chunk_s = _live_chunk_seconds(fs)
     gain = float(req.get("gain") if req.get("gain") is not None else doc["gain"])
@@ -346,6 +359,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "route_hold_s": route_hold_s,
         "galileo": galileo,
         "beidou": beidou,
+        "beidou_b3i": b3i,
         "no_gps": signal.startswith(("Galileo", "BeiDou")),
         "atten_db": atten,
         "quick": True,
@@ -611,6 +625,8 @@ def _generate_live_chunk(
         cmd += ["--galileo", "--gal-max-sat", str(int(params.get("gal_max_sat", 8)))]
     if params.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
+    if params.get("beidou_b3i"):
+        cmd += ["--beidou-b3i"]
     if params.get("no_gps"):
         cmd += ["--no-gps"]
     if params.get("retime"):

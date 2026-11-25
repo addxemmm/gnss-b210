@@ -1300,7 +1300,7 @@ export default function Console() {
             </Text>
           )}
           <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
-            已实现：GPS L1 C/A、Galileo E1、BeiDou B1I（单系统）；GLONASS / QZSS / NavIC 规划中。
+            已实现：GPS L1 C/A、Galileo E1、BeiDou B1I/B3I（单系统）；GLONASS / QZSS / NavIC 规划中。
           </Text>
         </Card>
 
@@ -1973,6 +1973,7 @@ export default function Console() {
                     { value: 4_092_000, label: '4.092 Msps（BeiDou B1I）' },
                     { value: 5_000_000, label: '5 Msps' },
                     { value: 10_000_000, label: '10 Msps' },
+                    { value: 20_460_000, label: '20.46 Msps（BeiDou B3I）' },
                   ]}
                 />
               </Form.Item>

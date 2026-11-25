@@ -16,6 +16,8 @@ use crate::time::GpsTime;
 
 /// B1I carrier frequency (Hz).
 pub const B1I_CARRIER: f64 = 1_561_098_000.0;
+/// BeiDou B3I carrier (Hz).
+pub const B3I_CARRIER: f64 = 1_268_520_000.0;
 /// B1I primary-code chip rate (chip/s).
 pub const B1I_CHIP_RATE: f64 = 2_046_000.0;
 /// B1I primary-code length (chips).

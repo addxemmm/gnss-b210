@@ -7,9 +7,9 @@
 
 use anyhow::{bail, Result};
 use gnss_core::beidou::{
-    is_geo_sv, BeidouEph, D1Almanac, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE,
+    is_geo_sv, BeidouEph, D1Almanac, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE, B3I_CARRIER,
 };
-use gnss_core::beidou_codes::b1i_code;
+use gnss_core::beidou_codes::{b1i_code, b3i_code, B3I_CHIPS, B3I_CHIP_RATE};
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
 use gnss_core::galileo::{
     GalileoAlmanac, GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE,
@@ -51,6 +51,8 @@ pub enum NavSource {
     GalileoPilot,
     /// BeiDou B1I D1: navigation bits XORed with the 20-bit NH code.
     BeidouData(D1Message),
+    /// BeiDou B3I D1: same D1 bits without the B1I NH overlay.
+    BeidouB3I(D1Message),
 }
 
 /// CBOC sub-carrier selection.
@@ -432,7 +434,7 @@ pub fn build_galileo_channels(
     channels
 }
 
-/// Build BeiDou B1I channels (D1 navigation message, one component per SV).
+/// Build BeiDou B1I or B3I channels (D1 navigation message, one component per SV).
 #[allow(clippy::too_many_arguments)]
 pub fn build_beidou_channels(
     nav: &RinexNav,
@@ -443,6 +445,7 @@ pub fn build_beidou_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    b3i: bool,
 ) -> Vec<Channel> {
     let setups = select_beidou(
         nav,
@@ -466,8 +469,31 @@ pub fn build_beidou_channels(
     let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
     let mut channels = Vec::with_capacity(setups.len());
     for (setup, eph) in setups {
-        let Some(code) = b1i_code(eph.svid) else {
-            continue;
+        let d1 = D1Message::new(&eph).with_almanac(almanac.clone(), almanac_week);
+        let (code, code_len, chip_rate, carrier, signal, nav) = if b3i {
+            let Some(code) = b3i_code(eph.svid) else {
+                continue;
+            };
+            (
+                code,
+                B3I_CHIPS,
+                B3I_CHIP_RATE,
+                B3I_CARRIER,
+                "B3I",
+                NavSource::BeidouB3I(d1),
+            )
+        } else {
+            let Some(code) = b1i_code(eph.svid) else {
+                continue;
+            };
+            (
+                code,
+                B1I_CHIPS,
+                B1I_CHIP_RATE,
+                B1I_CARRIER,
+                "B1I",
+                NavSource::BeidouData(d1),
+            )
         };
         let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
         let amplitude = (2.0 * cn0_linear / sample_rate).sqrt();
@@ -478,15 +504,13 @@ pub fn build_beidou_channels(
         let mut channel = Channel {
             setup,
             system: GnssSystem::Beidou,
-            signal: "B1I",
+            signal,
             gal_eph: None,
-            nav: NavSource::BeidouData(
-                D1Message::new(&eph).with_almanac(almanac.clone(), almanac_week),
-            ),
+            nav,
             code,
-            code_len: B1I_CHIPS,
-            chip_rate: B1I_CHIP_RATE,
-            carrier_hz: B1I_CARRIER,
+            code_len,
+            chip_rate,
+            carrier_hz: carrier,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -572,6 +596,15 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                     // Sample the middle of the millisecond so the nav bit and
                     // the NH chip are unambiguously in the same 20 ms symbol.
                     nav.symbol_sign(tx0 + 0.5e-3)
+                }
+                NavSource::BeidouB3I(nav) => {
+                    // B3I carries the same D1 bits without the B1I NH overlay.
+                    let bit = nav.bit_at(tx0 + 0.5e-3);
+                    if bit == 0 {
+                        1.0
+                    } else {
+                        -1.0
+                    }
                 }
             };
             channel.steps.push(MsStep {

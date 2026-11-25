@@ -45,6 +45,8 @@ pub struct SimConfig {
     pub galileo_max_satellites: usize,
     /// Also transmit BeiDou B1I (D1, MEO/IGSO).
     pub beidou: bool,
+    /// Use B3I instead of B1I for the BeiDou channel.
+    pub beidou_b3i: bool,
     pub beidou_max_satellites: usize,
     pub seed: u64,
     pub agc_target_rms: f64,
@@ -165,7 +167,8 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         channels.extend(gal);
     }
     if cfg.beidou {
-        progress("adding BeiDou B1I channels", 0.07);
+        let label = if cfg.beidou_b3i { "B3I" } else { "B1I" };
+        progress(&format!("adding BeiDou {label} channels"), 0.07);
         let bds = build_beidou_channels(
             &cfg.nav,
             cfg.start,
@@ -175,6 +178,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.beidou_max_satellites,
             cfg.cn0_dbhz,
+            cfg.beidou_b3i,
         );
         if bds.is_empty() {
             bail!(
@@ -283,6 +287,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "galileo": cfg.galileo,
             "galileo_max_satellites": cfg.galileo_max_satellites,
             "beidou": cfg.beidou,
+            "beidou_b3i": cfg.beidou_b3i,
             "beidou_max_satellites": cfg.beidou_max_satellites,
             "no_gps": cfg.no_gps,
             "gal_simple_clock": cfg.gal_simple_clock,
@@ -344,7 +349,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "ionosphere": "none (0 m)",
             "troposphere": "none (0 m)",
             "multipath": "none",
-            "data_message": "GPS LNAV subframes 1-3; Galileo I/NAV words 1-6; BeiDou D1 subframes 1-3"
+            "data_message": "GPS LNAV subframes 1-3; Galileo I/NAV words 1-6; BeiDou D1 subframes 1-3 (B1I/B3I)"
         }
     });
     let manifest_path = cfg.out_dir.join("manifest.json");
@@ -659,6 +664,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             gal_simple_clock: false,
             galileo_max_satellites: 0,
             beidou: false,
+            beidou_b3i: false,
             beidou_max_satellites: 0,
             seed: 1,
             agc_target_rms: 3000.0,

@@ -93,6 +93,10 @@ struct Args {
     #[arg(long)]
     beidou: bool,
 
+    /// Use BeiDou B3I (1268.52 MHz) instead of B1I; requires --beidou
+    #[arg(long)]
+    beidou_b3i: bool,
+
     /// Maximum number of BeiDou satellites when --beidou is set
     #[arg(long, default_value_t = 12)]
     bds_max_sat: usize,
@@ -139,7 +143,12 @@ fn main() -> Result<()> {
     if args.galileo && args.beidou {
         bail!("--galileo and --beidou cannot be combined; simulate one system at a time");
     }
-    let primary_freq = if args.beidou {
+    if args.beidou_b3i && !args.beidou {
+        bail!("--beidou-b3i requires --beidou");
+    }
+    let primary_freq = if args.beidou_b3i {
+        gnss_core::beidou::B3I_CARRIER
+    } else if args.beidou {
         gnss_core::beidou::B1I_CARRIER
     } else if args.galileo {
         gnss_core::galileo::E1_CARRIER
@@ -148,7 +157,8 @@ fn main() -> Result<()> {
     };
     let rf_freq = args.freq.unwrap_or(primary_freq);
     if args.beidou && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!("--freq {rf_freq} Hz does not match the BeiDou B1I carrier {primary_freq} Hz");
+        let label = if args.beidou_b3i { "B3I" } else { "B1I" };
+        bail!("--freq {rf_freq} Hz does not match the BeiDou {label} carrier {primary_freq} Hz");
     }
 
     let nav = RinexNav::parse_file(&args.rinex)
@@ -235,6 +245,7 @@ fn main() -> Result<()> {
         gal_simple_clock: args.gal_simple_clock,
         galileo_max_satellites: args.gal_max_sat,
         beidou: args.beidou,
+        beidou_b3i: args.beidou_b3i,
         beidou_max_satellites: args.bds_max_sat,
         seed: args.seed,
         agc_target_rms: args.agc_rms,
@@ -256,7 +267,9 @@ fn main() -> Result<()> {
     })?;
 
     let total_samples = (args.duration * args.fs).round() as u64;
-    let primary = if args.beidou {
+    let primary = if args.beidou_b3i {
+        "BeiDou B3I"
+    } else if args.beidou {
         "BeiDou B1I"
     } else if args.galileo {
         "Galileo E1"
