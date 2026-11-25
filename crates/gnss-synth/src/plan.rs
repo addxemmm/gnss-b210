@@ -586,7 +586,9 @@ pub fn build_beidou_channels(
         cn0_dbhz,
     );
     // Almanac pages for all SV IDs, not only the selected transmitters: a
-    // cold receiver uses them to decide which B1I PRNs to search.
+    // cold receiver uses them to decide which B1I PRNs to search.  The D1
+    // 72-page cycle carries SV 1..24 in subframe 4 and SV 25..63 through the
+    // subframe-5 pages, so one entry per SV ID up to 63 is needed.
     let almanac: Vec<D1Almanac> = (1..=63u8)
         .filter_map(|svid| nav.best_beidou(svid, &start).map(D1Almanac::from_eph))
         .collect();
