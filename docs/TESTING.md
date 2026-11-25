@@ -36,9 +36,12 @@ Signals and their GNSS-SDR templates:
 | `GPS_L1C` | `presets/gnss-sdr_GPS_L1C.conf` | **self-check only** — no GNSS-SDR L1C chain |
 | `GPS_L2C` | `presets/gnss-sdr_GPS_L2C.conf` | GPS L2C CM/CL, CNAV 12 s |
 | `GPS_L5` | `presets/gnss-sdr_GPS_L5.conf` | GPS L5 I5/Q5, CNAV |
+| `GLONASS_L1` | `presets/gnss-sdr_GLONASS_L1.conf` | GLONASS G1 C/A, FDMA 1602 MHz, 10 Msps |
 | `GAL_E1` | `gnss-sdr_Galileo_E1_ishort.conf` | Galileo E1-B/E1-C, I/NAV |
+| `GAL_E5A` | `presets/gnss-sdr_GAL_E5A.conf` | Galileo E5a-I/Q, F/NAV + CS20/CS100 |
 | `GAL_E5B` | `presets/gnss-sdr_GAL_E5B.conf` | Galileo E5b-I/Q, I/NAV + CS100 |
 | `BDS_B1I` | `gnss-sdr_BDS_B1I_byte.conf` | adapted from `byte` to `ishort` |
+| `BDS_B2A` | — | **self-check only** — no GNSS-SDR B2a chain |
 | `BDS_B3I` | `gnss-sdr_BDS_B3I_short.conf` | B3I (D1/NH20) |
 
 Options:
@@ -48,21 +51,22 @@ Options:
 --tolerance-m <m>              Allowed 3-D error of the final/latest fix (default 100)
 --out/--log-dir <dir>          Output directory (default /tmp/gnss-validate/<sig>_<utc>)
 --truth <csv>                  Truth CSV (default: <iq-dir>/truth.csv if present)
---prns <list>                  GPS L5/BDS/E5b PRN list, e.g. 7,8,9,14,30,4
---channels <n>                 GPS/GAL channel count (default 8; L5/BDS/E5b = #PRNs)
+--prns <list>                  GPS L2C/L5, GLONASS, BDS, E5a/E5b PRN list, e.g. 7,8,9,14,30,4
+--channels <n>                 GPS/GAL channel count (default 8; L2C/L5/GLONASS/BDS/E5a/E5b = #PRNs)
 --timeout <s>                  Wall-clock limit for gnss-sdr (default 900, 0 = none)
 ```
 
-For `BDS_B1I`, `BDS_B3I`, `GAL_E5B` and `GPS_L5`, a PRN list is **required** (via `--prns`
-or a truth CSV). GNSS-SDR otherwise scans all PRNs sequentially on each channel,
-which is extremely slow. The truth CSV is read by `system`/`signal` columns, so
-B1I/B3I, E5b and L5 files work with the same format produced by `gnss-sim`.
+For `GPS_L2C`, `GPS_L5`, `GLONASS_L1`, `BDS_B1I`, `BDS_B3I`, `GAL_E5A` and `GAL_E5B`,
+a PRN list is **required** (via `--prns` or a truth CSV). GNSS-SDR otherwise scans
+all PRNs sequentially on each channel, which is extremely slow. The truth CSV is
+read by `system`/`signal` columns, so all generated files work with the same
+format produced by `gnss-sim`.
 
-`GPS_L1C` is intentionally not run: GNSS-SDR 0.0.19/0.0.22 have no L1C
-acquisition/tracking/telemetry blocks. The script prints a `SELF-CHECK ONLY`
-notice and exits 2; it never fabricates a PASS. Verify the generated L1C signal
-with `cargo test -p gnss-core cnav2` (BCH/LDPC/CRC/interleaver and
-ephemeris/UTC round-trip) and the `gnss-synth` L1C correlation tests.
+`GPS_L1C` and `BDS_B2A` are intentionally not run: GNSS-SDR 0.0.19/0.0.22 have no
+L1C or B2a acquisition/tracking/telemetry blocks. The script prints a
+`SELF-CHECK ONLY` notice and exits non-zero; it never fabricates a PASS. Verify
+the generated L1C signal with `cargo test -p gnss-core cnav2` and the B2a signal
+with `cargo test -p gnss-core bcnav2` (plus the `gnss-synth` correlation tests).
 
 ## What gets adapted
 
