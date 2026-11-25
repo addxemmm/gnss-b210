@@ -49,10 +49,8 @@ pub enum NavSource {
     GalileoData(InavMessage),
     /// Galileo E1-C pilot: no data, only the CS251 secondary code.
     GalileoPilot,
-    /// BeiDou B1I D1: navigation bits XORed with the 20-bit NH code.
+    /// BeiDou B1I/B3I D1: navigation bits XORed with the 20-bit NH code.
     BeidouData(D1Message),
-    /// BeiDou B3I D1: same D1 bits without the B1I NH overlay.
-    BeidouB3I(D1Message),
 }
 
 /// CBOC sub-carrier selection.
@@ -480,7 +478,7 @@ pub fn build_beidou_channels(
                 B3I_CHIP_RATE,
                 B3I_CARRIER,
                 "B3I",
-                NavSource::BeidouB3I(d1),
+                NavSource::BeidouData(d1),
             )
         } else {
             let Some(code) = b1i_code(eph.svid) else {
@@ -596,15 +594,6 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                     // Sample the middle of the millisecond so the nav bit and
                     // the NH chip are unambiguously in the same 20 ms symbol.
                     nav.symbol_sign(tx0 + 0.5e-3)
-                }
-                NavSource::BeidouB3I(nav) => {
-                    // B3I carries the same D1 bits without the B1I NH overlay.
-                    let bit = nav.bit_at(tx0 + 0.5e-3);
-                    if bit == 0 {
-                        1.0
-                    } else {
-                        -1.0
-                    }
                 }
             };
             channel.steps.push(MsStep {
