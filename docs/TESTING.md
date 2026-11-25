@@ -54,7 +54,7 @@ Options:
 For `BDS_B1I`, `BDS_B3I`, `GAL_E5B` and `GPS_L5`, a PRN list is **required** (via `--prns`
 or a truth CSV). GNSS-SDR otherwise scans all PRNs sequentially on each channel,
 which is extremely slow. The truth CSV is read by `system`/`signal` columns, so
-B1I/B3I and E5b files work with the same format produced by `gnss-sim`.
+B1I/B3I, E5b and L5 files work with the same format produced by `gnss-sim`.
 
 ## What gets adapted
 
