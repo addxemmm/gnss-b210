@@ -15,6 +15,7 @@ use gnss_core::beidou::{
 use gnss_core::beidou_codes::{b1i_code, b3i_code, B3I_CHIPS, B3I_CHIP_RATE};
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
 use gnss_core::cnav::{CnavMessage, CNAV_L2C_TIMING};
+use gnss_core::cnav2::Cnav2Message;
 use gnss_core::fnav::FnavMessage;
 use gnss_core::galileo::{
     GalileoAlmanac, GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE, E5A_CARRIER,
@@ -27,6 +28,7 @@ use gnss_core::gps_l2c_codes::{
     l2c_composite_code, L2C_CARRIER, L2C_CHIP_RATE, L2C_CM_SLOT_PARITY, L2C_COMPOSITE_SLOTS,
 };
 use gnss_core::gps_l5_codes::{l5_code, L5Q_NH20, L5_CARRIER, L5_CHIPS, L5_CHIP_RATE};
+use gnss_core::l1c_codes::{l1c_code, l1c_pilot_secondary, L1C_CARRIER, L1C_CHIPS, L1C_CHIP_RATE};
 use gnss_core::lnav::{Almanac, NavMessage};
 use gnss_core::orbit::{doppler_from_delay_rate_at, solve_geometry, Geometry};
 use gnss_core::rinex::{Ephemeris, RinexNav, UtcParams};
@@ -72,6 +74,8 @@ pub enum NavSource {
     GpsL5Data(CnavMessage),
     /// GPS L2C CM data: CNAV symbols at 50 sps, applied to CM chip slots only.
     GpsL2cData(CnavMessage),
+    /// GPS L1C data: CNAV-2 symbols at 100 sps (one per 10 ms code period).
+    GpsL1cData(Cnav2Message),
     /// BeiDou B1I/B3I D1: navigation bits XORed with the 20-bit NH code.
     BeidouData(D1Message),
     /// BeiDou B2a data: B-CNAV2 symbols at 200 sps with the fixed 5-chip
@@ -90,6 +94,9 @@ pub enum Subcarrier {
     CbocB,
     /// Galileo E1-C: alpha*sc(1.023 MHz) - beta*sc(6.138 MHz).
     CbocC,
+    /// GPS L1C pilot: TMBOC(6,1,4/33).  BOC(6,1) is used on chips 0, 4, 6 and
+    /// 29 of every 33-chip block; the remaining chips use BOC(1,1).
+    Tmboc,
 }
 
 /// One selected satellite before planning.
@@ -934,6 +941,137 @@ pub fn build_gps_l2c_channels(
     Ok(channels)
 }
 
+/// Build GPS L1C channels: L1C-D (data) and L1C-P (pilot), in quadrature.
+///
+/// Both components use 10,230-chip Weil codes at 1.023 Mchip/s (10 ms period)
+/// on 1575.42 MHz.  L1C-D carries the CNAV-2 message at 100 sps and is
+/// BOC(1,1); L1C-P carries the 1,800-chip secondary code (100 sps) and uses
+/// TMBOC(6,1,4/33) when the sample rate can represent the BOC(6,1) lobe,
+/// otherwise it falls back to BOC(1,1) just like Galileo E1 does.  The 1:3
+/// data:pilot power split follows IS-GPS-800.
+#[allow(clippy::too_many_arguments)]
+pub fn build_gps_l1c_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Result<Vec<Channel>> {
+    let setups = select_channels(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    )?;
+    let utc = UtcParams::from_header(
+        nav.utc_a0,
+        nav.utc_a1,
+        nav.utc_tot,
+        nav.utc_wn_t,
+        leap_seconds,
+    );
+    let iono = nav.iono;
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+    let mut channels = Vec::with_capacity(setups.len() * 2);
+
+    for mut setup in setups {
+        let Some(data_code) = l1c_code(setup.prn, false) else {
+            continue;
+        };
+        let Some(pilot_code) = l1c_code(setup.prn, true) else {
+            continue;
+        };
+        let Some(secondary) = l1c_pilot_secondary(setup.prn) else {
+            continue;
+        };
+
+        // CNAV-2 top/toe use a 300 s LSB; keep the generated orbit and the
+        // broadcast parameters on the same grid for arbitrary --retime starts.
+        let mut toe_tow = (setup.eph.toe.tow / 300.0).round() * 300.0;
+        let mut toe_week = setup.eph.week;
+        if toe_tow >= 604_800.0 {
+            toe_tow -= 604_800.0;
+            toe_week += 1;
+        }
+        if (toe_tow - setup.eph.toe.tow.rem_euclid(604_800.0)).abs() > 1e-6
+            || toe_week != setup.eph.week
+        {
+            setup.eph = setup.eph.retimed_to(GpsTime {
+                week: toe_week,
+                tow: toe_tow,
+            });
+        }
+        setup.doppler = gnss_core::orbit::doppler_from_delay_rate_at(
+            L1C_CARRIER,
+            setup.range_rate / gnss_core::coords::C,
+        );
+
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        // Data:pilot power is 1:3.  The synthesizer's convention is
+        // A^2 = 2 * fraction * CN0 / fs per quadrature component.
+        let data_amplitude = (0.5 * cn0_linear / sample_rate).sqrt();
+        let pilot_amplitude = (1.5 * cn0_linear / sample_rate).sqrt();
+        let (data_sub, pilot_sub) = if sample_rate >= 12_300_000.0 {
+            (Subcarrier::Boc11, Subcarrier::Tmboc)
+        } else {
+            (Subcarrier::Boc11, Subcarrier::Boc11)
+        };
+
+        let cnav2 = Cnav2Message::new(setup.eph.clone(), utc, iono);
+        let mut data = Channel {
+            setup: setup.clone(),
+            system: GnssSystem::Gps,
+            signal: "L1C-D",
+            gal_eph: None,
+            nav: NavSource::GpsL1cData(cnav2),
+            code: data_code,
+            code_len: L1C_CHIPS,
+            chip_rate: L1C_CHIP_RATE,
+            carrier_hz: L1C_CARRIER,
+            carrier_phase_offset: 0.0,
+            is_pilot: false,
+            data_chip_parity: None,
+            subcarrier: data_sub,
+            amplitude: data_amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut data, start, path, n_ms);
+        channels.push(data);
+
+        let mut pilot = Channel {
+            setup,
+            system: GnssSystem::Gps,
+            signal: "L1C-P",
+            gal_eph: None,
+            nav: NavSource::GalileoPilotSecondary {
+                code: secondary.to_vec(),
+                chip_ms: 10.0,
+            },
+            code: pilot_code,
+            code_len: L1C_CHIPS,
+            chip_rate: L1C_CHIP_RATE,
+            carrier_hz: L1C_CARRIER,
+            carrier_phase_offset: std::f64::consts::FRAC_PI_2,
+            is_pilot: true,
+            data_chip_parity: None,
+            subcarrier: pilot_sub,
+            amplitude: pilot_amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut pilot, start, path, n_ms);
+        channels.push(pilot);
+    }
+    Ok(channels)
+}
+
 /// Build BeiDou B1I or B3I channels (D1 navigation message, one component per SV).
 #[allow(clippy::too_many_arguments)]
 pub fn build_beidou_channels(
@@ -1236,6 +1374,10 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                 NavSource::GpsL2cData(nav) => {
                     // 50 sps CNAV symbol (20 ms); the sign is gated onto the
                     // even CM chip slots by `data_chip_parity`.
+                    nav.symbol_sign(tx0 + 0.5e-3)
+                }
+                NavSource::GpsL1cData(nav) => {
+                    // 100 sps CNAV-2 symbol (10 ms, one per code period).
                     nav.symbol_sign(tx0 + 0.5e-3)
                 }
                 NavSource::BeidouData(nav) => {
@@ -1608,6 +1750,107 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         build_gps_l2c_channels(&nav, start, &path, 0.005, 2_046_000.0, 18, -90.0, 1, 45.0).unwrap()
+    }
+
+    fn l1c_channels(sample_rate: f64) -> Vec<Channel> {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX).unwrap();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        build_gps_l1c_channels(&nav, start, &path, 0.02, sample_rate, 18, -90.0, 1, 45.0).unwrap()
+    }
+
+    #[test]
+    fn gps_l1c_builds_two_components_per_satellite() {
+        let channels = l1c_channels(20_460_000.0);
+        assert_eq!(channels.len(), 2);
+        let data = &channels[0];
+        let pilot = &channels[1];
+        assert_eq!(data.system, GnssSystem::Gps);
+        assert_eq!(data.signal, "L1C-D");
+        assert_eq!(pilot.signal, "L1C-P");
+        assert!(!data.is_pilot);
+        assert!(pilot.is_pilot);
+        assert_eq!(data.carrier_hz, L1C_CARRIER);
+        assert_eq!(pilot.carrier_hz, L1C_CARRIER);
+        assert_eq!(data.code_len, L1C_CHIPS);
+        assert_eq!(pilot.code_len, L1C_CHIPS);
+        assert_eq!(data.chip_rate, L1C_CHIP_RATE);
+        assert_eq!(pilot.chip_rate, L1C_CHIP_RATE);
+        assert_ne!(data.code, pilot.code);
+        assert_eq!(data.carrier_phase_offset, 0.0);
+        assert!((pilot.carrier_phase_offset - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        assert_eq!(data.subcarrier, Subcarrier::Boc11);
+        assert_eq!(pilot.subcarrier, Subcarrier::Tmboc);
+        // The 1:3 power split gives the pilot sqrt(3) times the data amplitude.
+        assert!((pilot.amplitude / data.amplitude - 3f64.sqrt()).abs() < 1e-12);
+        // One millisecond advances a little over 1023 chips, and the 10 ms code
+        // period wraps.
+        assert!((data.steps[0].code_span - 1023.0).abs() < 2.0);
+        let advance = (data.steps[1].code0 - data.steps[0].code0).rem_euclid(L1C_CHIPS as f64);
+        assert!(
+            (advance - 1023.0).abs() < 2.0,
+            "code phase did not advance by one ms: {advance}"
+        );
+        let wrap = (data.steps[10].code0 - data.steps[0].code0).rem_euclid(L1C_CHIPS as f64);
+        assert!(
+            wrap < 2.0 || wrap > L1C_CHIPS as f64 - 2.0,
+            "code period did not wrap after 10 ms: {wrap}"
+        );
+        assert_eq!(data.steps.len(), 20);
+    }
+
+    #[test]
+    fn gps_l1c_uses_boc11_at_low_sample_rates() {
+        let channels = l1c_channels(5_000_000.0);
+        assert_eq!(channels[0].subcarrier, Subcarrier::Boc11);
+        assert_eq!(channels[1].subcarrier, Subcarrier::Boc11);
+    }
+
+    #[test]
+    fn gps_l1c_truth_rows_contain_only_the_data_component() {
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels = l1c_channels(5_000_000.0);
+        let rows = truth_rows(&channels, start, 0.2, &path, 0.1, 18);
+        assert_eq!(rows.len(), 3);
+        for row in &rows {
+            assert_eq!(row.system, "GPS");
+            assert_eq!(row.signal, "L1C-D");
+            assert!(row.doppler_hz.abs() < 10_000.0);
+        }
+    }
+
+    #[test]
+    fn gps_l1c_pilot_secondary_code_changes_every_ten_ms() {
+        let channels = l1c_channels(5_000_000.0);
+        let pilot = &channels[1];
+        match &pilot.nav {
+            NavSource::GalileoPilotSecondary { code, chip_ms } => {
+                assert_eq!(code.len(), 1800);
+                assert_eq!(*chip_ms, 10.0);
+            }
+            other => panic!("expected pilot secondary source, got {other:?}"),
+        }
+        // The secondary code is held for ten 1 ms steps.  Over 20 ms there are
+        // at most three chip transitions, and they are exactly 10 ms apart
+        // (the absolute phase is shifted by the propagation delay).
+        let changes: Vec<usize> = pilot
+            .steps
+            .windows(2)
+            .enumerate()
+            .filter(|(_, pair)| pair[0].bit_sign != pair[1].bit_sign)
+            .map(|(i, _)| i)
+            .collect();
+        assert!(changes.len() <= 3, "changes at {changes:?}");
+        for pair in changes.windows(2) {
+            assert_eq!(pair[1] - pair[0], 10, "changes at {changes:?}");
+        }
+    }
+
+    #[test]
+    fn gps_l1c_data_uses_cnav2() {
+        let channels = l1c_channels(5_000_000.0);
+        assert!(matches!(channels[0].nav, NavSource::GpsL1cData(_)));
     }
 
     #[test]

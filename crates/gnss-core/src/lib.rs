@@ -11,12 +11,16 @@ pub mod beidou;
 pub mod beidou_codes;
 pub mod ca;
 pub mod cnav;
+pub mod cnav2;
+mod cnav2_tables;
 pub mod coords;
 pub mod fnav;
 pub mod galileo;
 pub mod galileo_codes;
 pub mod gps_l2c_codes;
 pub mod gps_l5_codes;
+pub mod l1c_codes;
+mod l1c_tables;
 pub mod lnav;
 pub mod orbit;
 pub mod rinex;
@@ -32,6 +36,10 @@ pub use beidou::{BeidouEph, D1Message, B3I_CARRIER};
 pub use beidou_codes::{b1i_code, b3i_code, B1I_CHIPS, B1I_CHIP_RATE, B3I_CHIPS, B3I_CHIP_RATE};
 pub use ca::{ca_code, ca_code_bits, CA_CHIPS, CA_CHIP_RATE};
 pub use cnav::{CnavMessage, CNAV_MESSAGE_SECONDS, CNAV_SYMBOLS};
+pub use cnav2::{
+    build_frame as build_cnav2_frame, decode_frame as decode_cnav2_frame, Cnav2Message,
+    CNAV2_FRAME_SECONDS, CNAV2_FRAME_SYMBOLS, CNAV2_SYMBOL_RATE,
+};
 pub use coords::{az_el, ecef_to_lla, lla_to_ecef, C, WGS84_A, WGS84_F};
 pub use fnav::{FnavMessage, FNAV_PAGE_BITS, FNAV_PAGE_SECONDS, FNAV_SYMBOL_RATE};
 pub use galileo::{GalileoEph, GalileoIono, GalileoUtc, InavMessage, E5A_CARRIER, E5B_CARRIER};
@@ -45,6 +53,10 @@ pub use gps_l2c_codes::{
 };
 pub use gps_l5_codes::{
     l5_code, L5I_NH10, L5Q_NH20, L5_CARRIER, L5_CHIPS, L5_CHIP_RATE, L5_CODE_PERIOD,
+};
+pub use l1c_codes::{
+    l1c_code, l1c_code_bits, l1c_pilot_secondary, L1C_CARRIER, L1C_CHIPS, L1C_CHIP_RATE,
+    L1C_CODE_PERIOD, L1C_SECONDARY_CHIPS, L1C_SECONDARY_CHIP_SECONDS,
 };
 pub use lnav::{build_subframe, decode_subframe, NavMessage};
 pub use orbit::{

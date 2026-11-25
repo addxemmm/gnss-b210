@@ -8,8 +8,6 @@ in ``test_signal_profiles.py``.
 
 from __future__ import annotations
 
-import math
-
 import pytest
 
 from app.services import defaults, quick
@@ -82,8 +80,10 @@ def test_signal_rf_matches_the_profile_rate(signal: str) -> None:
     profile = defaults.SIGNAL_PROFILES[signal]
     assert carrier > 0
     assert min_fs > 0
-    assert math.isclose(float(profile["fs"]), float(min_fs), rel_tol=1e-9), (
-        f"{signal}: profile fs {profile['fs']} != SIGNAL_RF min_fs {min_fs}"
+    # The profile may pick a rate above the Nyquist minimum (e.g. L1C uses
+    # 2.5 Msps while its minimum is 2.046 Msps), but it must never be below it.
+    assert float(profile["fs"]) >= float(min_fs) - 1e-9, (
+        f"{signal}: profile fs {profile['fs']} is below the minimum {min_fs}"
     )
 
 
@@ -111,13 +111,13 @@ def test_signal_maps_to_consistent_constellation_flags(signal: str) -> None:
         assert active <= {"beidou", "b2a", "b3i", "b1c"}, f"{signal}: {active}"
         assert len(active) in (1, 2), f"{signal}: unexpected flags {active}"
     elif signal.startswith("GPS"):
-        assert active <= {"gps_l5", "gps_l2c", "gps_l1c"}, f"{signal}: {active}"
+        assert active <= {"gps_l5", "gps_l2c", "l1c", "gps_l1c"}, f"{signal}: {active}"
         assert len(active) <= 1, f"{signal}: expected at most one GPS flag, got {active}"
 
     expected = {
         "GPS L5": "gps_l5",
         "GPS L2C": "gps_l2c",
-        "GPS L1C": "gps_l1c",
+        "GPS L1C": "l1c",
         "Galileo E1": "galileo",
         "Galileo E5a": "e5a",
         "Galileo E5b": "e5b",

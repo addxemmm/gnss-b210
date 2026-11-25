@@ -130,6 +130,17 @@ fn render_block(
                         v *= E1_ALPHA * boc_sign(code_phase, 1.0)
                             - E1_BETA * boc_sign(code_phase, 6.0)
                     }
+                    Subcarrier::Tmboc => {
+                        // TMBOC(6,1,4/33): BOC(6,1) on chips 0, 4, 6 and 29 of
+                        // every 33-chip block, BOC(1,1) elsewhere.  The pattern
+                        // is locked to the (continuous) code chip index.
+                        let ratio = if matches!(idx % 33, 0 | 4 | 6 | 29) {
+                            6.0
+                        } else {
+                            1.0
+                        };
+                        v *= boc_sign(code_phase, ratio);
+                    }
                 }
                 ib[s] += v * zr;
                 qb[s] += v * zi;

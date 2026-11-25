@@ -12,6 +12,7 @@
 #
 # Signals:
 #   GPS_L1CA   GPS L1 C/A          -> gnss-sdr_GPS_L1_ishort.conf
+#   GPS_L1C    GPS L1C (CNAV-2)    -> self-check only (no GNSS-SDR L1C)
 #   GPS_L2C    GPS L2C (CNAV)      -> presets/gnss-sdr_GPS_L2C.conf
 #   GPS_L5     GPS L5 (CNAV)       -> presets/gnss-sdr_GPS_L5.conf
 #   GAL_E1     Galileo E1 (I/NAV)  -> gnss-sdr_Galileo_E1_ishort.conf
@@ -38,8 +39,11 @@ usage() {
 Usage: $PROG <iq-file> --signal <sig> --fs <hz> [options]
        $PROG <iq-file> <sig> <hz> [outdir] [options]
 
-Signals: GPS_L1CA | GPS_L2C | GPS_L5 | GAL_E1 | GAL_E5A | GAL_E5B | BDS_B1I | BDS_B3I
+Signals: GPS_L1CA | GPS_L1C | GPS_L2C | GPS_L5 | GAL_E1 | GAL_E5A | GAL_E5B | BDS_B1I | BDS_B3I
          BDS_B2A (self-check only; no GNSS-SDR B2a decoder)
+
+Note: GPS_L1C and BDS_B2A have no GNSS-SDR receiver yet; they are reported as
+      "self-check only" and never as PASS/FAIL.
 
 Options:
   --signal <sig>        Signal type (see above). Also accepted positionally.
@@ -106,12 +110,13 @@ if [ -z "${OUT:-}" ] && [ "${#POSITIONAL[@]}" -ge 4 ]; then OUT="${POSITIONAL[3]
 [ -n "$IQ" ] || { usage >&2; die "missing IQ file"; }
 [ -f "$IQ" ] || die "IQ file not found: $IQ"
 [ -r "$IQ" ] || die "IQ file not readable: $IQ"
-[ -n "${SIGNAL:-}" ] || die "missing --signal (GPS_L1CA|GPS_L2C|GPS_L5|GAL_E1|GAL_E5A|GAL_E5B|BDS_B1I|BDS_B3I)"
+[ -n "${SIGNAL:-}" ] || die "missing --signal (GPS_L1CA|GPS_L1C|GPS_L2C|GPS_L5|GAL_E1|GAL_E5A|GAL_E5B|BDS_B1I|BDS_B3I)"
 
 normalize_signal() {
   local s
   s="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]' | tr -d ' _/-')"
   case "$s" in
+    GPSL1C|GPSL1CD|L1C) echo GPS_L1C ;;
     GPSL1CA|GPSL1|GPS|L1CA|L1) echo GPS_L1CA ;;
     GPSL2C|GPSL2|L2C|2S) echo GPS_L2C ;;
     GPSL5|GPSL5I|L5|L5I) echo GPS_L5 ;;
@@ -139,6 +144,29 @@ Verify the generator with:
   cargo test -p gnss-synth b2a
 EOF
   exit 3
+fi
+
+# GPS L1C: GNSS-SDR 0.0.19/0.0.22 has no L1C acquisition/tracking/telemetry
+# blocks.  There is nothing to run here, so report the honest status instead of
+# producing a fake PASS.  The signal itself is verified by the Rust CNAV-2
+# self-check decoder (cargo test -p gnss-core cnav2).
+if [ "$SIGNAL" = "GPS_L1C" ]; then
+  cat >&2 <<EOF
+$PROG: GPS L1C validation is self-check only
+
+  No GNSS-SDR L1C receiver chain is available (0.0.19/0.0.22 have no L1C
+  acquisition, tracking or CNAV-2 telemetry decoder).  This harness will not
+  report PASS or FAIL for GPS_L1C.
+
+  Generated signal:  gnss-sim --gps-l1c ...
+  Self-check:        cargo test -p gnss-core cnav2
+                     (BCH(51,8), LDPC(1200,600)/(548,274), CRC-24Q,
+                      interleaver and ephemeris/UTC round-trip)
+
+  The placeholder preset is presets/gnss-sdr_GPS_L1C.conf.
+EOF
+  echo "RESULT:        SELF-CHECK ONLY (no GNSS-SDR L1C receiver)" >&2
+  exit 2
 fi
 
 case "$SIGNAL" in

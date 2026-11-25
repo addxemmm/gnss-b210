@@ -53,8 +53,8 @@
 
 **目标**：GPS L1CA/L1C + Galileo E1 + BDS B1C，20.48 Msps。
 
-- 真 CBOC/TMBOC/QMBOC（或按 Fs 退化并标注）；
-- I/NAV、CNAV-2、B-CNAV1；
+- 真 CBOC/TMBOC/QMBOC（或按 Fs 退化并标注）；L1C TMBOC(6,1,4/33) ✅（2026-11-25，≥12.3 Msps；仅自检）
+- I/NAV、CNAV-2、B-CNAV1；CNAV-2 ✅（仅自检），B-CNAV1 待做
 - 多系统功率/AGC；
 - B210 20.48 Msps 发射。
 

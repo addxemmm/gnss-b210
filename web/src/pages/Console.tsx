@@ -1300,7 +1300,7 @@ export default function Console() {
             </Text>
           )}
           <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
-            已实现：GPS L1 C/A/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B2a/B3I（单系统）；GLONASS / QZSS / NavIC 规划中。
+            已实现：GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B2a/B3I（单系统；L1C/B2a 仅自检，无 GNSS-SDR 接收链）；GLONASS / QZSS / NavIC 规划中。
           </Text>
         </Card>
 
@@ -1969,7 +1969,7 @@ export default function Console() {
               <Form.Item name="fs" label="采样率 Msps">
                 <Select
                   options={[
-                    { value: 2_046_000, label: '2.046 Msps（GPS L2C）' },
+                    { value: 2_046_000, label: '2.046 Msps（GPS L1C/L2C）' },
                     { value: 2_500_000, label: '2.5 Msps（GPS/Galileo）' },
                     { value: 4_092_000, label: '4.092 Msps（BeiDou B1I）' },
                     { value: 5_000_000, label: '5 Msps' },
