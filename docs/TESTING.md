@@ -187,8 +187,9 @@ ephemeris but produce too few usable epochs for an RTKLIB fix.
 - B3I PVT: the simulator signal is correct. The previous ~37 km tail was caused by
   GNSS-SDR's B3I tracking block defaulting to 1 ms coherent integration while
   D1 symbols are 20 ms. `validate_iq.sh` now injects
-  `Tracking_B3.extend_correlation_symbols=20`; with that setting the 240 s
-  recording produces 0/6956 bad fixes (last fix 39.3357/-98.9008/1793 m).
-  The `TOW update does not match` warnings are benign GNSS-SDR artifacts.
+  `Tracking_B3.extend_correlation_symbols=20` (and enables PVT averaging); the
+  240 s recording then **PASSes** with 7 satellites, 3784 fixes and a 3-D error
+  of 11.4 m. The `TOW update does not match` warnings are benign GNSS-SDR
+  artifacts.
 - Very large files are read at file-source speed; a 240 s / 20.46 Msps B3I
   recording takes tens of seconds, not four minutes.
