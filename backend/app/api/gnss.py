@@ -48,7 +48,7 @@ SIGNALS = [
      "note": "B-CNAV3"},
     {"system": "BeiDou", "signal": "B3I", "band": "B3", "freq_mhz": 1268.52,
      "modulation": "BPSK(10)", "min_fs_msps": 20.46, "status": "implemented",
-     "note": "复用 D1 电文；GNSS-SDR 验证"},
+     "note": "复用 D1；GNSS-SDR 捕获/电文通过，PVT 精度待调"},
     # GLONASS
     {"system": "GLONASS", "signal": "G1 FDMA", "band": "G1", "freq_mhz": 1602.0,
      "modulation": "BPSK(0.5)", "min_fs_msps": 8.0, "status": "planned",
