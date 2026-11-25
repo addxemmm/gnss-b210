@@ -179,7 +179,7 @@ impl BeidouEph {
     }
 
     /// Seconds of the BDT week for a GPS-scale instant.
-    fn bdt_sow(time: GpsTime) -> f64 {
+    pub fn bdt_sow(time: GpsTime) -> f64 {
         (time.absolute() - BDT_SECOND_OFFSET).rem_euclid(604_800.0)
     }
 

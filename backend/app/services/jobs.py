@@ -116,6 +116,8 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         cmd += ["--gps-l2c"]
     if p.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(p.get("bds_max_sat", 12)))]
+    if p.get("beidou_b2a"):
+        cmd += ["--beidou-b2a", "--bds-max-sat", str(int(p.get("bds_max_sat", 12)))]
     if p.get("beidou_b3i"):
         cmd += ["--beidou-b3i"]
     if p.get("no_gps"):

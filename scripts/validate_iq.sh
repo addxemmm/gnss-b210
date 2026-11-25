@@ -19,8 +19,10 @@
 #   GAL_E5B    Galileo E5b         -> presets/gnss-sdr_GAL_E5B.conf
 #   BDS_B1I    BeiDou B1I          -> gnss-sdr_BDS_B1I_byte.conf (adapted to ishort)
 #   BDS_B3I    BeiDou B3I          -> gnss-sdr_BDS_B3I_short.conf
+#   BDS_B2A    BeiDou B2a          -> self-check only (GNSS-SDR 0.0.19 has no B2a)
 #
-# Exit codes: 0 = PASS, 1 = validation failure, 2 = usage/environment error.
+# Exit codes: 0 = PASS, 1 = validation failure, 2 = usage/environment error,
+#             3 = signal not supported by GNSS-SDR (no receiver run).
 set -euo pipefail
 
 PROG="$(basename "$0")"
@@ -37,6 +39,7 @@ Usage: $PROG <iq-file> --signal <sig> --fs <hz> [options]
        $PROG <iq-file> <sig> <hz> [outdir] [options]
 
 Signals: GPS_L1CA | GPS_L2C | GPS_L5 | GAL_E1 | GAL_E5A | GAL_E5B | BDS_B1I | BDS_B3I
+         BDS_B2A (self-check only; no GNSS-SDR B2a decoder)
 
 Options:
   --signal <sig>        Signal type (see above). Also accepted positionally.
@@ -116,12 +119,27 @@ normalize_signal() {
     GALE5A|GALILEOE5A|E5A) echo GAL_E5A ;;
     GALE5B|GALILEOE5B|E5B) echo GAL_E5B ;;
     BDSB1I|BEIDOUB1I|B1I) echo BDS_B1I ;;
+    BDSB2A|BEIDOUB2A|B2A) echo BDS_B2A ;;
     BDSB3I|BEIDOUB3I|B3I) echo BDS_B3I ;;
     *) return 1 ;;
   esac
 }
 
 SIGNAL="$(normalize_signal "$SIGNAL")" || die "unknown signal type: $SIGNAL"
+
+# GNSS-SDR 0.0.19 (and current main) ships no B2a telemetry decoder.  Do not
+# fake a PASS: report the limitation and let the Rust round-trip self-check
+# (crates/gnss-core/src/bcnav2_decode.rs) stand in until a B2a receiver exists.
+if [ "$SIGNAL" = "BDS_B2A" ]; then
+  cat >&2 <<'EOF'
+BDS_B2A: self-check only — GNSS-SDR has no B2a acquisition/tracking/telemetry block.
+No receiver run was performed and no PASS/FAIL is claimed.
+Verify the generator with:
+  cargo test -p gnss-core bcnav2
+  cargo test -p gnss-synth b2a
+EOF
+  exit 3
+fi
 
 case "$SIGNAL" in
   GPS_L1CA)

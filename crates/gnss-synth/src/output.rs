@@ -65,6 +65,8 @@ pub struct SigMfParams<'a> {
     pub duration_s: f64,
     pub datatype: &'a str,
     pub data_file: &'a str,
+    pub constellation: &'a str,
+    pub signal: &'a str,
 }
 
 /// Build the SigMF metadata object for the generated capture.
@@ -79,6 +81,8 @@ pub fn sigmf_value(p: &SigMfParams<'_>) -> Value {
         duration_s,
         datatype,
         data_file,
+        constellation,
+        signal,
     } = *p;
     json!({
         "global": {
@@ -87,13 +91,13 @@ pub fn sigmf_value(p: &SigMfParams<'_>) -> Value {
             "core:version": "1.0.0",
             "core:frequency": rf_freq,
             "core:description": format!(
-                "GPS L1 C/A baseband simulation, {duration_s:.3} s, {:.3} Msps",
+                "{constellation} {signal} baseband simulation, {duration_s:.3} s, {:.3} Msps",
                 sample_rate / 1e6
             ),
             "core:hw": "gnss-sim (offline synthesis)",
             "core:author": "gnss-sim",
-            "gnss:constellation": "GPS",
-            "gnss:signal": "L1 C/A",
+            "gnss:constellation": constellation,
+            "gnss:signal": signal,
             "gnss:week": week,
             "gnss:tow_at_sample0": tow_at_sample0,
             "gnss:leap_seconds": leap_seconds,

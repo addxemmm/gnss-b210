@@ -1,4 +1,4 @@
-# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C（已完成）、BeiDou B2a（下一步）
+# 信号扩展记录：Galileo E5b/E5a、GPS L5/L2C（已完成）、BeiDou B2a（已实现，待接收机）
 
 > **状态（2026-11-25）**
 > - **Galileo E5b：已完成并验证**（commit `ea8ecc9`）。`validate_iq.sh GAL_E5B` PASS：
@@ -13,7 +13,11 @@
 > - **GPS L2C：已完成并验证**（`validate_iq.sh GPS_L2C` PASS：6 颗、C/N0 42.6 dB-Hz、
 >   3904 个 PVT、3D 26.9 m @120 s）。CM/CL 码表已用 IS-GPS-200M + GNSS-SDR + GNSS-matlab
 >   三方核对；GNSS-SDR 只相关 CM（CL 时隙零化，约 3 dB 损失），采集多普勒步长需 10 Hz。
-> - 后续顺序：**B2a**；BeiDou D1 扩展历书 31–63 已完成。
+> - **BeiDou B2a：已实现（自检），待真实接收机**（branch `feat/bds-b2a`）。G1/G2 码表与
+>   二级码已对 ICD 表 5-2/5-3/5-4 的首/末 24 chip 逐项核对；B-CNAV2 的 GF(64) LDPC(96,48)
+>   与 CRC-24Q 已用 `bcnav2_decode` 往返验证 MT10/11/30–34/40。GNSS-SDR 0.0.19 无 B2a，
+>   `validate_iq.sh BDS_B2A` 只报告“self-check only”并以退出码 3 结束，不会伪造 PASS。
+> - 后续顺序：B2a 接收机（PocketSDR 或商用 B2a 设备）；GLONASS G1。
 >
 > 下文保留最初的选型分析作为设计记录；第 6.3 节和“待确认”里的 B3I 问题已结案。
 
@@ -454,7 +458,8 @@ PVT.output_rate_ms=500
 2. ~~GPS L5~~ —— **已完成并验证**（3D 80.3 m）。
 3. ~~Galileo E5a~~ —— **已完成并验证**（3D 12.8 m，F/NAV）。
 4. ~~**GPS L2C**~~ —— **已完成并验证**（3D 26.9 m，2.046 Msps）。复用 L5 的 CNAV；新增 CM/CL 复用与 27 位码。
-5. **BeiDou B2a** —— 无 GNSS-SDR B2a 支持，需 PocketSDR 验证；LDPC 风险最高，放最后。
+5. ~~**BeiDou B2a**~~ —— **已实现（自检），待真实接收机**。B-CNAV2 + GF(64) LDPC 已往返验证；
+   无 GNSS-SDR B2a，`validate_iq.sh BDS_B2A` 明确标记 self-check only。
 
 如果用户明确要求“下一个必须手机能看到”，把顺序改成 **L5 → E5b → L2C → B2a**。
 

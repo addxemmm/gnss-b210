@@ -61,14 +61,17 @@ const B3I_G2_POLY: u16 = 0x100d;
 const B3I_G2_RESET: usize = 8190;
 
 /// Fibonacci LFSR with a configurable register depth.
-struct Lfsr {
+///
+/// Shared by the B1I/B3I generators here and the B2a generator in
+/// [`crate::b2a_codes`]; the state is kept in the low `depth` bits.
+pub(crate) struct Lfsr {
     state: u16,
     poly: u16,
     depth: u32,
 }
 
 impl Lfsr {
-    fn new(state: u16, poly: u16, depth: u32) -> Self {
+    pub(crate) fn new(state: u16, poly: u16, depth: u32) -> Self {
         let mask = (1u16 << depth) - 1;
         Self {
             state: state & mask,
@@ -77,12 +80,12 @@ impl Lfsr {
         }
     }
 
-    fn reset(&mut self, state: u16) {
+    pub(crate) fn reset(&mut self, state: u16) {
         self.state = state & ((1u16 << self.depth) - 1);
     }
 
     /// Emit the current output bit and advance one chip.
-    fn next_bit(&mut self) -> u8 {
+    pub(crate) fn next_bit(&mut self) -> u8 {
         let mask = (1u16 << self.depth) - 1;
         let out = ((self.state >> (self.depth - 1)) & 1) as u8;
         let feedback = (self.state & self.poly).count_ones() & 1;
