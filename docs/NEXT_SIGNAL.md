@@ -1,4 +1,15 @@
-# 下一个信号选型：Galileo E5b（推荐）、GPS L5 / L2C、BeiDou B2a
+# 下一个信号选型：Galileo E5b（已完成）、GPS L5 / L2C、BeiDou B2a
+
+> **状态（2026-11-25）**
+> - **Galileo E5b：已完成并验证**（commit `ea8ecc9`）。`validate_iq.sh GAL_E5B` PASS：
+>   6 颗捕获/跟踪、586 个 PVT、3D 误差 36.5 m。
+> - **B3I 40 km 偏差已定位**：不是信号问题，是 GNSS-SDR B3I 跟踪块
+>   `extend_correlation_symbols` 默认 1 ms（D1 为 20 ms）。验证脚本已注入 20，
+>   B3I 240 s 文件 PASS（3D 11.4 m）。
+> - **GPS L5：进行中**（独立 worktree，CNAV + L5I/L5Q）。
+> - 后续顺序：**L5 → L2C → B2a**；BeiDou D1 扩展历书 31–63 并行进行。
+>
+> 下文保留最初的选型分析作为设计记录；第 6.3 节和“待确认”里的 B3I 问题已结案。
 
 > 结论先行：**先做 Galileo E5b（E5b-I + E5b-Q，BPSK(10)，1207.14 MHz）**。
 > 它的导航电文就是已经跑通的 I/NAV，`InavMessage` / CRC-24Q / 卷积码 / 交织 / 历书字
@@ -381,7 +392,12 @@ PVT.output_rate_ms=500
 - 60 s 静态 PVT 末次 3D 误差 < 50 m（相对 truth）；
 - 再跑 150 s 路线，速度/终点与 E1 同点位一致（同一静态点的 E5b 与 E1 定位结果应在米级）。
 
-### 6.3 与 B3I 40 km 偏差的对照实验
+### 6.3 与 B3I 40 km 偏差的对照实验（已结案）
+
+**结论（2026-11-25）**：E5b 正常、B3I 也正常，问题不在共享的 20.46 Msps 调制/码相位/采样路径，
+而在 GNSS-SDR B3I 跟踪块默认只做 1 ms 相干积分（D1 符号是 20 ms）。设
+`Tracking_B3.extend_correlation_symbols=20` 后 B3I 全部解正常。下面是当初用于定位的实验设计，
+保留作记录：
 
 同一 `--fs 20460000`、同一静态点、同一 GNSS-SDR 版本，分别生成 E5b 与 B3I：
 
@@ -426,12 +442,12 @@ PVT.output_rate_ms=500
 | GPS L2C | CNAV 打包器 + 27 位码 + CM/CL chip 复用 + 接线 | CRC/卷积、GPS 星历、2.046 Msps 低 IQ | 5–7 人日 | 27 位码表参考不一致；CM/CL 复用是新调制结构；手机不支持 |
 | BeiDou B2a | B-CNAV2 + GF(64) LDPC + 63×2 码 + overlay + 接线 | CRC-24Q、BDT/星历、20.46 Msps | 8–12 人日 | 无 GNSS-SDR B2a；LDPC/矩阵易错；与 B3I 偏差风险叠加 |
 
-**建议顺序**
+**建议顺序（2026-11-25 更新）**
 
-1. **Galileo E5b** —— 最小改动、最高复用，同时作为 B3I 40 km 的对照实验。
-2. **GPS L5** —— 手机 + GNSS-SDR 双验证；与 E5b 共用 20.46 Msps 链路，CNAV 只写一次。
-3. **GPS L2C** —— 直接复用 L5 的 CNAV；新增 CM/CL 复用与 27 位码；适合长时/低 IQ 场景。
-4. **BeiDou B2a** —— 等 B3I 偏差查清、且 GNSS-SDR 有 B2a（或用 PocketSDR 做验证）之后。
+1. ~~Galileo E5b~~ —— **已完成并验证**（3D 36.5 m）。
+2. **GPS L5** —— 进行中；手机 + GNSS-SDR 双验证，CNAV 只写一次，L2C 复用。
+3. **GPS L2C** —— 复用 L5 的 CNAV；新增 CM/CL 复用与 27 位码；适合长时/低 IQ 场景。
+4. **BeiDou B2a** —— 无 GNSS-SDR B2a 支持，需 PocketSDR 验证；LDPC 风险最高，放最后。
 
 如果用户明确要求“下一个必须手机能看到”，把顺序改成 **L5 → E5b → L2C → B2a**。
 
@@ -439,9 +455,10 @@ PVT.output_rate_ms=500
 
 ## 8. 待确认
 
-- E5b 码表与 CS100 的逐位来源：优先用 ICD 附表；SignalSim 表只作交叉检查。
-- GNSS-SDR 0.0.19 的 E5b signal token 与是否需要 `Channels_7X.signal=7X` 之外的字段
-  （用一份最小 conf 先跑 10 s 文件确认）。
-- 手机/接收机验收范围：如果只有手机，E5b 不能作为“最终验收”信号，需要 GNSS-SDR 报告
-  或外接 F9P。
-- B3I 40 km 的根因未定位前，不建议同时改 B3I 与新增 B2a（会混淆变量）。
+- ~~B3I 40 km 的根因未定位前，不建议同时改 B3I 与新增 B2a~~ —— **已结案**：根因是
+  GNSS-SDR `extend_correlation_symbols` 默认 1 ms，与信号生成无关。
+- E5b 码表与 CS100 已用 GNSS-SDR 实测（6 颗、CRC 正确、PVT 36.5 m）间接确认；
+  如需逐位复核，优先用 ICD 附表。
+- GNSS-SDR 0.0.19 的 E5b signal token 已确认是 `7X`（`Channels_7X` / `Channel.signal=7X`）。
+- 手机/接收机验收范围：E5b 只能靠 GNSS-SDR / F9P；L5 可手机验证。
+- GPS L5 的 CNAV 位布局与 NH10/NH20 是下一步的主要风险点。
