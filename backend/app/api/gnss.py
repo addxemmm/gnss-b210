@@ -28,8 +28,8 @@ SIGNALS = [
      "modulation": "BPSK(10)", "min_fs_msps": 20.46, "status": "planned",
      "note": "F/NAV"},
     {"system": "Galileo", "signal": "E5b", "band": "E5b", "freq_mhz": 1207.14,
-     "modulation": "BPSK(10)", "min_fs_msps": 20.46, "status": "planned",
-     "note": "I/NAV"},
+     "modulation": "BPSK(10)", "min_fs_msps": 20.46, "status": "implemented",
+     "note": "I/NAV 复用；GNSS-SDR 7X 验证"},
     {"system": "Galileo", "signal": "E6", "band": "E6", "freq_mhz": 1278.75,
      "modulation": "BPSK(5)", "min_fs_msps": 10.23, "status": "planned",
      "note": "C/NAV"},
@@ -80,5 +80,5 @@ def capabilities() -> dict:
         "systems": systems,
         "implemented": implemented,
         "signals": SIGNALS,
-        "note": "已实现 GPS L1 C/A、Galileo E1、BeiDou B1I/B3I（一次只发单系统）；其余为路线图状态。",
+        "note": "已实现 GPS L1 C/A、Galileo E1/E5b、BeiDou B1I/B3I（一次只发单系统）；其余为路线图状态。",
     }

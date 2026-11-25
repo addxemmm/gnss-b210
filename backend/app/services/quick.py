@@ -36,21 +36,23 @@ LIVE_TX_CAP_S = 8 * 3600.0
 SIGNAL_RF: dict[str, tuple[float, float]] = {
     "GPS L1 C/A": (1_575_420_000.0, 2_500_000.0),
     "Galileo E1": (1_575_420_000.0, 2_500_000.0),
+    "Galileo E5b": (1_207_140_000.0, 20_460_000.0),
     "BeiDou B1I": (1_561_098_000.0, 4_092_000.0),
     "BeiDou B3I": (1_268_520_000.0, 20_460_000.0),
 }
 
 
-def _signal_defaults(signal: str) -> tuple[bool, bool, bool, float, float]:
-    """Map a console signal name to (galileo, beidou, b3i, carrier_hz, min_fs)."""
+def _signal_defaults(signal: str) -> dict[str, object]:
+    """Map a console signal name to the constellation flags and RF defaults."""
     carrier, min_fs = SIGNAL_RF.get(signal, SIGNAL_RF["GPS L1 C/A"])
-    return (
-        "Galileo" in signal,
-        "BeiDou" in signal,
-        "B3I" in signal,
-        carrier,
-        min_fs,
-    )
+    return {
+        "galileo": "Galileo" in signal and "E5b" not in signal,
+        "beidou": "BeiDou" in signal,
+        "b3i": "B3I" in signal,
+        "e5b": "E5b" in signal,
+        "carrier": carrier,
+        "min_fs": min_fs,
+    }
 
 
 def _now() -> str:
@@ -309,7 +311,13 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         )
     duration = float(req.get("duration_s") or doc["duration_s"])
     signal = (req.get("signal") or doc["signal"]).strip()
-    galileo, beidou, b3i, carrier, min_fs = _signal_defaults(signal)
+    sig = _signal_defaults(signal)
+    galileo = bool(sig["galileo"])
+    beidou = bool(sig["beidou"])
+    b3i = bool(sig["b3i"])
+    e5b = bool(sig["e5b"])
+    carrier = float(sig["carrier"])
+    min_fs = float(sig["min_fs"])
     fs = max(float(req.get("fs") or doc["fs"]), min_fs)
     chunk_s = _live_chunk_seconds(fs)
     gain = float(req.get("gain") if req.get("gain") is not None else doc["gain"])
@@ -358,6 +366,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "bds_max_sat": bds_max_sat,
         "route_hold_s": route_hold_s,
         "galileo": galileo,
+        "galileo_e5b": e5b,
         "beidou": beidou,
         "beidou_b3i": b3i,
         "no_gps": signal.startswith(("Galileo", "BeiDou")),
@@ -623,6 +632,8 @@ def _generate_live_chunk(
     ]
     if params.get("galileo"):
         cmd += ["--galileo", "--gal-max-sat", str(int(params.get("gal_max_sat", 8)))]
+    if params.get("galileo_e5b"):
+        cmd += ["--galileo-e5b", "--gal-max-sat", str(int(params.get("gal_max_sat", 8)))]
     if params.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("beidou_b3i"):

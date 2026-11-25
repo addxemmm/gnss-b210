@@ -142,3 +142,172 @@ pub fn e1c_secondary() -> [i8; 25] {
     }
     out
 }
+
+/// Galileo E5b primary-code length (chips).
+pub const E5B_CHIPS: usize = 10230;
+/// Galileo E5b primary-code chip rate (chip/s).
+pub const E5B_CHIP_RATE: f64 = 10_230_000.0;
+
+/// E5b-I G1 initial states for SVID 1..=50.
+const E5B_I_INIT: [u16; 50] = [
+    0x0e90, 0x2c27, 0x00aa, 0x1e76, 0x1871, 0x0560, 0x035f, 0x2c13, 0x03d5, 0x219f, 0x04f4, 0x2fd9,
+    0x31a0, 0x387c, 0x0d34, 0x0fbe, 0x3499, 0x10eb, 0x01ed, 0x2c3f, 0x13a4, 0x135f, 0x3a4d, 0x212a,
+    0x39a5, 0x2bb4, 0x2303, 0x34ab, 0x04df, 0x31ff, 0x2e52, 0x24ff, 0x3c7d, 0x363d, 0x3669, 0x165c,
+    0x0f1b, 0x108e, 0x3b36, 0x055b, 0x0ae9, 0x3051, 0x1808, 0x357e, 0x30d6, 0x3f1b, 0x2c12, 0x3bf8,
+    0x0db8, 0x140f,
+];
+
+/// E5b-Q G1 initial states for SVID 1..=50.
+const E5B_Q_INIT: [u16; 50] = [
+    0x06d9, 0x0c63, 0x2ad2, 0x26f9, 0x010b, 0x3c9d, 0x1fe8, 0x09e5, 0x1605, 0x3e60, 0x306d, 0x209f,
+    0x0731, 0x33b2, 0x2e66, 0x0b67, 0x052e, 0x300b, 0x00d2, 0x11f1, 0x2df7, 0x3c04, 0x31cb, 0x0fb2,
+    0x2388, 0x205c, 0x12b2, 0x11c6, 0x3863, 0x1229, 0x2b30, 0x1fb5, 0x34ec, 0x2298, 0x2066, 0x12f2,
+    0x3ea6, 0x1ce4, 0x1a1c, 0x2b39, 0x2ba6, 0x246f, 0x08de, 0x1cee, 0x083d, 0x0596, 0x13c6, 0x3e09,
+    0x2e21, 0x3214,
+];
+
+const E5B_G1_POLY_I: u32 = 0x2992;
+const E5B_G1_POLY_Q: u32 = 0x2331;
+const E5B_G2_INIT: u32 = 0x3fff;
+const E5B_G2_POLY: u32 = 0x3408;
+
+/// CS100 E5b pilot secondary codes, 100 chips per SVID (SVID 1..=36).
+/// Each row is 4 little-endian u32 words; only the low 100 bits are used.
+const E5B_CS100: [[u32; 4]; 36] = [
+    [0x77289ff3, 0x2564863c, 0x93a7abf9, 0x00000002],
+    [0x593e8c3f, 0xc0631fd9, 0xd5b53ad1, 0x0000000c],
+    [0xd2eb5745, 0x276619f6, 0xc4fc9c28, 0x00000009],
+    [0x188d4f4e, 0x401d65f0, 0x99fb21d3, 0x0000000e],
+    [0xc975c7c8, 0xb89c4a3d, 0x19521790, 0x00000004],
+    [0x404203ee, 0x6344d89d, 0x16e962cb, 0x00000007],
+    [0xb49a3d7f, 0x8d5963eb, 0x94dd0bc0, 0x00000003],
+    [0xee0292d0, 0x6df663e7, 0xe54298a3, 0x0000000e],
+    [0x184c70bb, 0x84abc5ec, 0xeeaded96, 0x00000003],
+    [0x70957bc2, 0xe7c12365, 0xc44c3099, 0x0000000f],
+    [0xccd566c0, 0xf6de680f, 0x875b9e95, 0x00000001],
+    [0x5fdd3399, 0x7d34248d, 0x4abd878c, 0x0000000b],
+    [0xc49662c5, 0x8a2fbf73, 0x4b73f037, 0x00000004],
+    [0x4f8e4a58, 0xb159f654, 0xfed9e76e, 0x00000000],
+    [0xdd65204c, 0x58b92d89, 0x69ea1cb4, 0x00000000],
+    [0xbb5c1f4c, 0xd399adc2, 0xa71461df, 0x0000000d],
+    [0xb0df8e1c, 0xaaeedb91, 0x33c86d7c, 0x00000008],
+    [0xffbd3c56, 0x7e8b26b4, 0x263cee40, 0x0000000a],
+    [0x1190b3d4, 0x43feb859, 0xc7b74f98, 0x0000000d],
+    [0xfe62927c, 0x9d0142b2, 0x1f6b3429, 0x00000003],
+    [0xb6cc71a6, 0xf9019bf3, 0x0a52ab61, 0x00000008],
+    [0xcf2142b7, 0xef30e8a2, 0x1a13164e, 0x00000002],
+    [0x89733794, 0xf534c1b0, 0xbafbc7a8, 0x00000008],
+    [0xfef336a2, 0x0abcac97, 0xf10e5e17, 0x00000005],
+    [0x933eaedf, 0x403d3187, 0x9d21d8fd, 0x00000005],
+    [0x5944616a, 0xd24419b1, 0xfe3d6423, 0x00000003],
+    [0x4cb4500e, 0xd232857a, 0xcc155ede, 0x00000001],
+    [0x0cc50848, 0xe0adcb2d, 0xc5d32a1b, 0x0000000f],
+    [0x082771c2, 0x3dbef4bd, 0xda6aa1bb, 0x00000005],
+    [0x3326e9d2, 0x6f875aa2, 0x4c25bef8, 0x0000000d],
+    [0xbfa2f8fd, 0x3529ac5b, 0x013323cf, 0x00000006],
+    [0x022a425b, 0x3476f17f, 0x58371d88, 0x00000002],
+    [0xea013477, 0x999683e5, 0xb7fcc5f5, 0x00000008],
+    [0x1bebd134, 0xfb863a9c, 0x92c24695, 0x00000008],
+    [0x6dd2789c, 0x8197c23d, 0xb53bb30a, 0x00000005],
+    [0x954ef99c, 0x9342db57, 0xfef37c30, 0x00000000],
+];
+
+/// 14-stage Fibonacci LFSR for the E5b Gold codes.
+struct E5bLfsr {
+    state: u32,
+    poly: u32,
+}
+
+impl E5bLfsr {
+    fn new(state: u32, poly: u32) -> Self {
+        Self {
+            state: state & 0x3fff,
+            poly,
+        }
+    }
+
+    fn next_bit(&mut self) -> u8 {
+        let out = ((self.state >> 13) & 1) as u8;
+        let feedback = (self.state & self.poly).count_ones() & 1;
+        self.state = ((self.state << 1) | feedback) & 0x3fff;
+        out
+    }
+}
+
+/// Generate the E5b-I (data) or E5b-Q (pilot) primary code for `svid`.
+pub fn e5b_code(svid: u8, pilot: bool) -> Option<Vec<i8>> {
+    if !(1..=50).contains(&svid) {
+        return None;
+    }
+    let idx = svid as usize - 1;
+    let (init, poly) = if pilot {
+        (E5B_Q_INIT[idx], E5B_G1_POLY_Q)
+    } else {
+        (E5B_I_INIT[idx], E5B_G1_POLY_I)
+    };
+    let mut g1 = E5bLfsr::new(u32::from(init), poly);
+    let mut g2 = E5bLfsr::new(E5B_G2_INIT, E5B_G2_POLY);
+    let mut code = Vec::with_capacity(E5B_CHIPS);
+    for _ in 0..E5B_CHIPS {
+        let chip = g1.next_bit() ^ g2.next_bit();
+        code.push(if chip == 1 { -1 } else { 1 });
+    }
+    Some(code)
+}
+
+/// Decode the 100-chip CS100 E5b pilot secondary code for `svid`.
+pub fn e5b_pilot_secondary(svid: u8) -> Option<[i8; 100]> {
+    if !(1..=36).contains(&svid) {
+        return None;
+    }
+    let row = &E5B_CS100[svid as usize - 1];
+    let mut out = [0i8; 100];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let word = row[i / 32];
+        *slot = if (word >> (i % 32)) & 1 == 1 { -1 } else { 1 };
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod e5b_tests {
+    use super::*;
+
+    #[test]
+    fn e5b_codes_have_the_right_length_and_balance() {
+        for svid in 1..=36u8 {
+            for pilot in [false, true] {
+                let code = e5b_code(svid, pilot).unwrap();
+                assert_eq!(code.len(), E5B_CHIPS);
+                let ones = code.iter().filter(|c| **c < 0).count();
+                assert!(
+                    (4950..=5300).contains(&ones),
+                    "SVID {svid} pilot={pilot} has {ones} ones"
+                );
+            }
+        }
+        assert!(e5b_code(0, false).is_none());
+        assert!(e5b_code(51, false).is_none());
+    }
+
+    #[test]
+    fn e5b_i_and_q_codes_are_distinct() {
+        for svid in 1..=36u8 {
+            assert_ne!(
+                e5b_code(svid, false).unwrap(),
+                e5b_code(svid, true).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn cs100_secondary_codes_are_100_chips_and_distinct() {
+        let mut seen = std::collections::HashSet::new();
+        for svid in 1..=36u8 {
+            let code = e5b_pilot_secondary(svid).unwrap();
+            assert_eq!(code.len(), 100);
+            assert!(seen.insert(code.to_vec()), "SVID {svid} duplicate CS100");
+        }
+        assert!(e5b_pilot_secondary(37).is_none());
+    }
+}

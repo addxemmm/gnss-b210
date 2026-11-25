@@ -16,6 +16,10 @@ pub const E1_CHIP_RATE: f64 = 1_023_000.0;
 pub const E1_CODE_PERIOD: f64 = 1.0 / 250.0;
 /// Galileo E1 carrier (Hz).
 pub const E1_CARRIER: f64 = 1_575_420_000.0;
+/// Galileo E5b carrier (Hz).
+pub const E5B_CARRIER: f64 = 1_207_140_000.0;
+/// Galileo E5b primary-code length / rate (defined with the code tables).
+pub use crate::galileo_codes::{E5B_CHIPS, E5B_CHIP_RATE};
 /// BOC(1,1) sub-carrier rate (Hz).
 pub const E1_SUB_A: f64 = 1_023_000.0;
 /// BOC(6,1) sub-carrier rate (Hz).

@@ -1,24 +1,36 @@
-"""Signal-profile and master-clock regression tests for the new B3I path."""
+"""Signal-profile and master-clock regression tests for the new B3I/E5b paths."""
 
 from app.services.quick import SIGNAL_RF, _mcr_for_rate, _signal_defaults
 
 
 def test_b3i_signal_profile() -> None:
-    galileo, beidou, b3i, carrier, min_fs = _signal_defaults("BeiDou B3I")
-    assert galileo is False
-    assert beidou is True
-    assert b3i is True
-    assert carrier == 1_268_520_000.0
-    assert min_fs == 20_460_000.0
+    profile = _signal_defaults("BeiDou B3I")
+    assert profile["galileo"] is False
+    assert profile["beidou"] is True
+    assert profile["b3i"] is True
+    assert profile["e5b"] is False
+    assert profile["carrier"] == 1_268_520_000.0
+    assert profile["min_fs"] == 20_460_000.0
     assert SIGNAL_RF["BeiDou B3I"] == (1_268_520_000.0, 20_460_000.0)
 
 
+def test_e5b_signal_profile() -> None:
+    profile = _signal_defaults("Galileo E5b")
+    assert profile["galileo"] is False
+    assert profile["beidou"] is False
+    assert profile["b3i"] is False
+    assert profile["e5b"] is True
+    assert profile["carrier"] == 1_207_140_000.0
+    assert profile["min_fs"] == 20_460_000.0
+
+
 def test_b1i_profile_is_not_marked_b3i() -> None:
-    _, beidou, b3i, carrier, min_fs = _signal_defaults("BeiDou B1I")
-    assert beidou is True
-    assert b3i is False
-    assert carrier == 1_561_098_000.0
-    assert min_fs == 4_092_000.0
+    profile = _signal_defaults("BeiDou B1I")
+    assert profile["beidou"] is True
+    assert profile["b3i"] is False
+    assert profile["e5b"] is False
+    assert profile["carrier"] == 1_561_098_000.0
+    assert profile["min_fs"] == 4_092_000.0
 
 
 def test_mcr_uses_integer_multiples() -> None:

@@ -12,9 +12,10 @@ use gnss_core::beidou::{
 use gnss_core::beidou_codes::{b1i_code, b3i_code, B3I_CHIPS, B3I_CHIP_RATE};
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
 use gnss_core::galileo::{
-    GalileoAlmanac, GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE,
+    GalileoAlmanac, GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE, E5B_CARRIER,
+    E5B_CHIPS, E5B_CHIP_RATE,
 };
-use gnss_core::galileo_codes::{e1_code, e1c_secondary};
+use gnss_core::galileo_codes::{e1_code, e1c_secondary, e5b_code, e5b_pilot_secondary};
 use gnss_core::lnav::{Almanac, NavMessage};
 use gnss_core::orbit::{doppler_from_delay_rate_at, solve_geometry, Geometry};
 use gnss_core::rinex::{Ephemeris, RinexNav, UtcParams};
@@ -48,7 +49,10 @@ pub enum NavSource {
     /// Galileo E1-B: one I/NAV symbol per 4 ms code period.
     GalileoData(InavMessage),
     /// Galileo E1-C pilot: no data, only the CS251 secondary code.
-    GalileoPilot,
+    GalileoPilotSecondary {
+        code: Vec<i8>,
+        chip_ms: f64,
+    },
     /// BeiDou B1I/B3I D1: navigation bits XORed with the 20-bit NH code.
     BeidouData(D1Message),
 }
@@ -109,6 +113,10 @@ pub struct Channel {
     pub chip_rate: f64,
     /// RF carrier frequency of this component (Hz).
     pub carrier_hz: f64,
+    /// Carrier phase offset for quadrature components (rad).
+    pub carrier_phase_offset: f64,
+    /// True for pilot components (excluded from truth rows).
+    pub is_pilot: bool,
     pub subcarrier: Subcarrier,
     /// Relative amplitude (noise sigma is 1.0 in the float domain).
     pub amplitude: f64,
@@ -312,6 +320,8 @@ pub fn build_channels(
             code_len: CA_CHIPS,
             chip_rate: CA_CHIP_RATE,
             carrier_hz: gnss_core::rinex::F_L1,
+            carrier_phase_offset: 0.0,
+            is_pilot: false,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -405,6 +415,8 @@ pub fn build_galileo_channels(
             code_len: E1_CHIPS,
             chip_rate: E1_CHIP_RATE,
             carrier_hz: gnss_core::galileo::E1_CARRIER,
+            carrier_phase_offset: 0.0,
+            is_pilot: false,
             subcarrier: sub_b,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -417,12 +429,132 @@ pub fn build_galileo_channels(
             system: GnssSystem::Galileo,
             signal: "E1-C",
             gal_eph: Some(gal),
-            nav: NavSource::GalileoPilot,
+            nav: NavSource::GalileoPilotSecondary {
+                code: e1c_secondary().to_vec(),
+                chip_ms: 4.0,
+            },
             code: c_code.to_vec(),
             code_len: E1_CHIPS,
             chip_rate: E1_CHIP_RATE,
             carrier_hz: gnss_core::galileo::E1_CARRIER,
+            carrier_phase_offset: 0.0,
+            is_pilot: true,
             subcarrier: sub_c,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut pilot, start, path, n_ms);
+        channels.push(pilot);
+    }
+    channels
+}
+
+/// Build Galileo E5b-I (data) and E5b-Q (pilot) channels.
+///
+/// E5b reuses the E1 I/NAV message verbatim; only the 10.23 Mcps BPSK(10)
+/// codes, CS100 pilot secondary code and 1207.14 MHz carrier differ.
+#[allow(clippy::too_many_arguments)]
+pub fn build_galileo_e5b_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+    simple_clock: bool,
+) -> Vec<Channel> {
+    let setups = select_galileo(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    );
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+    let almanac = build_galileo_almanac(nav, start);
+    let mut channels = Vec::with_capacity(setups.len() * 2);
+    for (setup, mut gal) in setups {
+        if simple_clock {
+            gal.af0 = 0.0;
+            gal.af1 = 0.0;
+            gal.af2 = 0.0;
+            gal.bgd_e5a_e1 = 0.0;
+            gal.bgd_e5b_e1 = 0.0;
+        }
+        let Some(i_code) = e5b_code(gal.svid, false) else {
+            continue;
+        };
+        let Some(q_code) = e5b_code(gal.svid, true) else {
+            continue;
+        };
+        let Some(secondary) = e5b_pilot_secondary(gal.svid) else {
+            continue;
+        };
+        let mut setup = setup;
+        setup.doppler = gnss_core::orbit::doppler_from_delay_rate_at(
+            E5B_CARRIER,
+            setup.range_rate / gnss_core::coords::C,
+        );
+        let setup = ChannelSetup {
+            eph: gal.as_ephemeris(),
+            ..setup
+        };
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        let amplitude = (cn0_linear / sample_rate).sqrt();
+        let week = setup.eph.week;
+        let utc = GalileoUtc {
+            a0: 0.0,
+            a1: 0.0,
+            tot: 0,
+            wn0t: ((week - 1024).rem_euclid(256)) as u8,
+            wn_lsf: ((week - 1024).rem_euclid(256)) as u8,
+            dn: 7,
+            dt_ls: leap_seconds.clamp(0, 127) as i8,
+            dt_lsf: leap_seconds.clamp(0, 127) as i8,
+        };
+        let inav = InavMessage::new(gal.clone(), utc, nav.gal_iono, week, almanac.clone());
+
+        let mut data = Channel {
+            setup: setup.clone(),
+            system: GnssSystem::Galileo,
+            signal: "E5b-I",
+            gal_eph: Some(gal.clone()),
+            nav: NavSource::GalileoData(inav),
+            code: i_code,
+            code_len: E5B_CHIPS,
+            chip_rate: E5B_CHIP_RATE,
+            carrier_hz: E5B_CARRIER,
+            carrier_phase_offset: 0.0,
+            is_pilot: false,
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut data, start, path, n_ms);
+        channels.push(data);
+
+        let mut pilot = Channel {
+            setup,
+            system: GnssSystem::Galileo,
+            signal: "E5b-Q",
+            gal_eph: Some(gal),
+            nav: NavSource::GalileoPilotSecondary {
+                code: secondary.to_vec(),
+                chip_ms: 1.0,
+            },
+            code: q_code,
+            code_len: E5B_CHIPS,
+            chip_rate: E5B_CHIP_RATE,
+            carrier_hz: E5B_CARRIER,
+            carrier_phase_offset: std::f64::consts::FRAC_PI_2,
+            is_pilot: true,
+            subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
         };
@@ -509,6 +641,8 @@ pub fn build_beidou_channels(
             code_len,
             chip_rate,
             carrier_hz: carrier,
+            carrier_phase_offset: 0.0,
+            is_pilot: false,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -562,7 +696,8 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
             let code0 =
                 (epoch_chips - channel.chip_rate * delay0).rem_euclid(channel.code_len as f64);
             let code_span = channel.chip_rate * d_delay;
-            let phase0 = (-std::f64::consts::TAU * channel.carrier_hz * delay0)
+            let phase0 = (-std::f64::consts::TAU * channel.carrier_hz * delay0
+                + channel.carrier_phase_offset)
                 .rem_euclid(std::f64::consts::TAU);
             let dphase = -std::f64::consts::TAU * channel.carrier_hz * delay_delta;
             let bit_sign = match &mut channel.nav {
@@ -584,10 +719,9 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                         1.0
                     }
                 }
-                NavSource::GalileoPilot => {
-                    let chips = e1c_secondary();
-                    let idx = ((tx0 + 0.5e-3) / 0.004).floor() as i64;
-                    let v = chips[idx.rem_euclid(25) as usize];
+                NavSource::GalileoPilotSecondary { code, chip_ms } => {
+                    let idx = ((tx0 + 0.5e-3) / (*chip_ms * 1.0e-3)).floor() as i64;
+                    let v = code[idx.rem_euclid(code.len() as i64) as usize];
                     v as f64
                 }
                 NavSource::BeidouData(nav) => {
@@ -656,7 +790,7 @@ pub fn truth_rows(
         let utc = gnss_core::time::format_utc(&t, leap_seconds);
         for ch in channels {
             // The pilot component duplicates the data component's geometry.
-            if ch.signal == "E1-C" {
+            if ch.is_pilot {
                 continue;
             }
             let g: Geometry = solve_geometry(&ch.setup.eph, ecef, t.absolute(), (lat, lon));

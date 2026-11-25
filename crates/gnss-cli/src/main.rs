@@ -77,6 +77,10 @@ struct Args {
     #[arg(long)]
     galileo: bool,
 
+    /// Also transmit Galileo E5b (I/NAV, 1207.14 MHz, 20.46 Msps)
+    #[arg(long)]
+    galileo_e5b: bool,
+
     /// Suppress GPS L1 C/A (Galileo-only or BeiDou-only scenario)
     #[arg(long)]
     no_gps: bool,
@@ -143,10 +147,15 @@ fn main() -> Result<()> {
     if args.galileo && args.beidou {
         bail!("--galileo and --beidou cannot be combined; simulate one system at a time");
     }
+    if args.galileo_e5b && (args.galileo || args.beidou) {
+        bail!("--galileo-e5b cannot be combined with --galileo or --beidou");
+    }
     if args.beidou_b3i && !args.beidou {
         bail!("--beidou-b3i requires --beidou");
     }
-    let primary_freq = if args.beidou_b3i {
+    let primary_freq = if args.galileo_e5b {
+        gnss_core::galileo::E5B_CARRIER
+    } else if args.beidou_b3i {
         gnss_core::beidou::B3I_CARRIER
     } else if args.beidou {
         gnss_core::beidou::B1I_CARRIER
@@ -159,6 +168,9 @@ fn main() -> Result<()> {
     if args.beidou && (rf_freq - primary_freq).abs() > 1.0 {
         let label = if args.beidou_b3i { "B3I" } else { "B1I" };
         bail!("--freq {rf_freq} Hz does not match the BeiDou {label} carrier {primary_freq} Hz");
+    }
+    if args.galileo_e5b && (rf_freq - primary_freq).abs() > 1.0 {
+        bail!("--freq {rf_freq} Hz does not match the Galileo E5b carrier {primary_freq} Hz");
     }
 
     let nav = RinexNav::parse_file(&args.rinex)
@@ -176,7 +188,7 @@ fn main() -> Result<()> {
     let nav = if args.retime {
         let (lsb, offset) = if args.beidou {
             (8.0, -14.0)
-        } else if args.galileo {
+        } else if args.galileo || args.galileo_e5b {
             (60.0, 0.0)
         } else {
             (16.0, 0.0)
@@ -241,6 +253,7 @@ fn main() -> Result<()> {
         elevation_mask_deg: args.elev_mask,
         max_satellites: args.max_sat,
         galileo: args.galileo,
+        galileo_e5b: args.galileo_e5b,
         no_gps: args.no_gps,
         gal_simple_clock: args.gal_simple_clock,
         galileo_max_satellites: args.gal_max_sat,
@@ -271,6 +284,8 @@ fn main() -> Result<()> {
         "BeiDou B3I"
     } else if args.beidou {
         "BeiDou B1I"
+    } else if args.galileo_e5b {
+        "Galileo E5b"
     } else if args.galileo {
         "Galileo E1"
     } else {
