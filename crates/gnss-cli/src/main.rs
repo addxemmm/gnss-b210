@@ -90,6 +90,11 @@ struct Args {
     #[arg(long)]
     gps_l5: bool,
 
+    /// Transmit GPS L2C (CM data + CL pilot, CNAV, 1227.60 MHz, 2.046 Msps)
+    /// instead of L1 C/A
+    #[arg(long)]
+    gps_l2c: bool,
+
     /// Suppress GPS L1 C/A (Galileo-only or BeiDou-only scenario)
     #[arg(long)]
     no_gps: bool,
@@ -152,6 +157,13 @@ fn validate_selection(args: &Args) -> Result<()> {
             "--gps-l5 cannot be combined with --galileo, --galileo-e5a, --galileo-e5b or --beidou"
         );
     }
+    if args.gps_l2c
+        && (args.gps_l5 || args.galileo || args.galileo_e5a || args.galileo_e5b || args.beidou)
+    {
+        bail!(
+            "--gps-l2c cannot be combined with --gps-l5, --galileo, --galileo-e5a, --galileo-e5b or --beidou"
+        );
+    }
     if args.beidou_b3i && !args.beidou {
         bail!("--beidou-b3i requires --beidou");
     }
@@ -162,6 +174,8 @@ fn validate_selection(args: &Args) -> Result<()> {
 fn primary_frequency(args: &Args) -> f64 {
     if args.gps_l5 {
         gnss_core::gps_l5_codes::L5_CARRIER
+    } else if args.gps_l2c {
+        gnss_core::gps_l2c_codes::L2C_CARRIER
     } else if args.galileo_e5a {
         gnss_core::galileo::E5A_CARRIER
     } else if args.galileo_e5b {
@@ -210,6 +224,9 @@ fn main() -> Result<()> {
     if args.gps_l5 && (rf_freq - primary_freq).abs() > 1.0 {
         bail!("--freq {rf_freq} Hz does not match the GPS L5 carrier {primary_freq} Hz");
     }
+    if args.gps_l2c && (rf_freq - primary_freq).abs() > 1.0 {
+        bail!("--freq {rf_freq} Hz does not match the GPS L2C carrier {primary_freq} Hz");
+    }
 
     let nav = RinexNav::parse_file(&args.rinex)
         .map_err(|e| anyhow::anyhow!(e))
@@ -226,8 +243,9 @@ fn main() -> Result<()> {
     let nav = if args.retime {
         let (lsb, offset) = if args.beidou {
             (8.0, -14.0)
-        } else if args.gps_l5 {
-            // CNAV toe/toc LSB is 300 s.
+        } else if args.gps_l5 || args.gps_l2c {
+            // CNAV toe/toc LSB is 300 s (the 12 s message grid is only the
+            // framing, not the ephemeris quantization).
             (300.0, 0.0)
         } else if args.galileo || args.galileo_e5a || args.galileo_e5b {
             (60.0, 0.0)
@@ -297,6 +315,7 @@ fn main() -> Result<()> {
         galileo_e5a: args.galileo_e5a,
         galileo_e5b: args.galileo_e5b,
         gps_l5: args.gps_l5,
+        gps_l2c: args.gps_l2c,
         no_gps: args.no_gps,
         gal_simple_clock: args.gal_simple_clock,
         galileo_max_satellites: args.gal_max_sat,
@@ -329,6 +348,8 @@ fn main() -> Result<()> {
         "BeiDou B1I"
     } else if args.gps_l5 {
         "GPS L5"
+    } else if args.gps_l2c {
+        "GPS L2C"
     } else if args.galileo_e5a {
         "Galileo E5a"
     } else if args.galileo_e5b {
@@ -449,6 +470,33 @@ mod tests {
             ["--beidou"].as_slice(),
         ] {
             let mut argv = vec!["--gps-l5"];
+            argv.extend_from_slice(other);
+            let a = args(&argv);
+            assert!(
+                validate_selection(&a).is_err(),
+                "{argv:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn gps_l2c_option_selects_the_l2c_carrier() {
+        let a = args(&["--gps-l2c"]);
+        assert!(a.gps_l2c);
+        assert!((primary_frequency(&a) - gnss_core::gps_l2c_codes::L2C_CARRIER).abs() < 1e-6);
+        assert!((primary_frequency(&a) - 1_227_600_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn gps_l2c_is_mutually_exclusive_with_other_systems() {
+        for other in [
+            ["--gps-l5"].as_slice(),
+            ["--galileo"].as_slice(),
+            ["--galileo-e5a"].as_slice(),
+            ["--galileo-e5b"].as_slice(),
+            ["--beidou"].as_slice(),
+        ] {
+            let mut argv = vec!["--gps-l2c"];
             argv.extend_from_slice(other);
             let a = args(&argv);
             assert!(

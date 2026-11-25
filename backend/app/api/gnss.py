@@ -15,8 +15,8 @@ SIGNALS = [
      "modulation": "TMBOC(6,1,4/33)", "min_fs_msps": 14.32, "status": "planned",
      "note": "需 BOC(6,1)/LDPC"},
     {"system": "GPS", "signal": "L2C", "band": "L2", "freq_mhz": 1227.60,
-     "modulation": "BPSK(1)", "min_fs_msps": 2.046, "status": "planned",
-     "note": "CM/CL TDM"},
+     "modulation": "BPSK(1)", "min_fs_msps": 2.046, "status": "implemented",
+     "note": "CM/CL chip 复用 + CNAV 12 s/50 sps；GNSS-SDR 2S 验证"},
     {"system": "GPS", "signal": "L5", "band": "L5", "freq_mhz": 1176.45,
      "modulation": "BPSK(10)", "min_fs_msps": 20.46, "status": "implemented",
      "note": "I5/Q5 + NH10/NH20 + CNAV MT10/11/30/33；GNSS-SDR L5 验证"},
@@ -80,5 +80,5 @@ def capabilities() -> dict:
         "systems": systems,
         "implemented": implemented,
         "signals": SIGNALS,
-        "note": "已实现 GPS L1 C/A/L5、Galileo E1/E5a/E5b、BeiDou B1I/B3I（一次只发单系统）；其余为路线图状态。",
+        "note": "已实现 GPS L1 C/A/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B3I（一次只发单系统）；其余为路线图状态。",
     }

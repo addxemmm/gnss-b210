@@ -97,7 +97,7 @@ fn render_block(
             let Some(step) = ch.steps.get(k) else {
                 continue;
             };
-            let amp = ch.amplitude * step.bit_sign;
+            let signed_amp = ch.amplitude * step.bit_sign;
             // Per-sample phase increment.  Only the fractional part matters
             // for the phasor, but the full increment was built from the
             // light-time difference, so the Doppler is preserved.
@@ -109,6 +109,12 @@ fn render_block(
                 let frac = s as f64 * inv_spm;
                 let code_phase = step.code0 + step.code_span * frac;
                 let idx = (code_phase.floor() as i64).rem_euclid(ch.code_len as i64) as usize;
+                // Some signals (L2C) carry data on one chip parity only; the
+                // other slots stay data-free.
+                let amp = match ch.data_chip_parity {
+                    Some(parity) if idx as u8 & 1 != parity => ch.amplitude,
+                    _ => signed_amp,
+                };
                 let mut v = amp * ch.code[idx] as f64;
                 // The sub-carrier is locked to the code chip grid, not to the
                 // millisecond grid; using the continuous code phase keeps the

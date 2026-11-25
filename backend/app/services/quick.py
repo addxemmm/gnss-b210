@@ -35,6 +35,7 @@ LIVE_TX_CAP_S = 8 * 3600.0
 # rate has to cover the primary-code main lobe, otherwise the IQ aliases.
 SIGNAL_RF: dict[str, tuple[float, float]] = {
     "GPS L1 C/A": (1_575_420_000.0, 2_500_000.0),
+    "GPS L2C": (1_227_600_000.0, 2_046_000.0),
     "GPS L5": (1_176_450_000.0, 20_460_000.0),
     "Galileo E1": (1_575_420_000.0, 2_500_000.0),
     "Galileo E5a": (1_176_450_000.0, 20_460_000.0),
@@ -54,6 +55,7 @@ def _signal_defaults(signal: str) -> dict[str, object]:
         "e5a": "E5a" in signal,
         "e5b": "E5b" in signal,
         "gps_l5": signal == "GPS L5",
+        "gps_l2c": signal == "GPS L2C",
         "carrier": carrier,
         "min_fs": min_fs,
     }
@@ -322,6 +324,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     e5a = bool(sig["e5a"])
     e5b = bool(sig["e5b"])
     gps_l5 = bool(sig["gps_l5"])
+    gps_l2c = bool(sig["gps_l2c"])
     carrier = float(sig["carrier"])
     min_fs = float(sig["min_fs"])
     fs = max(float(req.get("fs") or doc["fs"]), min_fs)
@@ -375,6 +378,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "galileo_e5a": e5a,
         "galileo_e5b": e5b,
         "gps_l5": gps_l5,
+        "gps_l2c": gps_l2c,
         "beidou": beidou,
         "beidou_b3i": b3i,
         "no_gps": signal.startswith(("Galileo", "BeiDou")),
@@ -646,6 +650,8 @@ def _generate_live_chunk(
         cmd += ["--galileo-e5b", "--gal-max-sat", str(int(params.get("gal_max_sat", 8)))]
     if params.get("gps_l5"):
         cmd += ["--gps-l5"]
+    if params.get("gps_l2c"):
+        cmd += ["--gps-l2c"]
     if params.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("beidou_b3i"):

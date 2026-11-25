@@ -12,6 +12,7 @@ pub mod coords;
 pub mod fnav;
 pub mod galileo;
 pub mod galileo_codes;
+pub mod gps_l2c_codes;
 pub mod gps_l5_codes;
 pub mod lnav;
 pub mod orbit;
@@ -28,6 +29,10 @@ pub use galileo::{GalileoEph, GalileoIono, GalileoUtc, InavMessage, E5A_CARRIER,
 pub use galileo_codes::{
     e1_code, e1c_secondary, e5a_code, e5a_pilot_secondary, e5b_code, e5b_pilot_secondary,
     E5A_CHIPS, E5A_CHIP_RATE, E5A_I_SECONDARY, E5B_CHIPS, E5B_CHIP_RATE,
+};
+pub use gps_l2c_codes::{
+    l2c_cl_code, l2c_cm_code, l2c_composite_code, L2C_CARRIER, L2C_CHIP_RATE, L2C_CL_CHIPS,
+    L2C_CM_CHIPS, L2C_CM_SLOT_PARITY, L2C_CODE_PERIOD, L2C_COMPOSITE_SLOTS,
 };
 pub use gps_l5_codes::{
     l5_code, L5I_NH10, L5Q_NH20, L5_CARRIER, L5_CHIPS, L5_CHIP_RATE, L5_CODE_PERIOD,

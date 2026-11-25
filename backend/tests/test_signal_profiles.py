@@ -87,3 +87,45 @@ def test_e5a_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> Non
     assert "--galileo-e5a" in cmd
     assert "--gal-max-sat" in cmd
     assert cmd[cmd.index("--galileo-e5a") + 1] == "--gal-max-sat"
+
+
+def test_gps_l2c_signal_profile() -> None:
+    profile = _signal_defaults("GPS L2C")
+    assert profile["galileo"] is False
+    assert profile["beidou"] is False
+    assert profile["b3i"] is False
+    assert profile["e5a"] is False
+    assert profile["e5b"] is False
+    assert profile["gps_l5"] is False
+    assert profile["gps_l2c"] is True
+    assert profile["carrier"] == 1_227_600_000.0
+    assert profile["min_fs"] == 2_046_000.0
+    assert SIGNAL_RF["GPS L2C"] == (1_227_600_000.0, 2_046_000.0)
+
+
+def test_gps_l2c_uses_the_40_92_mhz_master_clock() -> None:
+    # 2.046 Msps * 20 = 40.92 MHz, an exact B210 decimation.
+    assert _mcr_for_rate(2_046_000.0) == 40_920_000
+
+
+def test_gps_l2c_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "job_dir", lambda job_id: tmp_path / job_id)
+    job = {
+        "id": "l2c-test",
+        "params": {
+            "rinex": "nav.rnx",
+            "start": "2026-11-25T09:00:00Z",
+            "gps_l2c": True,
+        },
+    }
+    cmd = jobs._build_cmd(job)
+    assert "--gps-l2c" in cmd
+
+
+def test_gps_l2c_profile_is_registered() -> None:
+    from app.services.defaults import SIGNAL_PROFILES
+
+    profile = SIGNAL_PROFILES["GPS L2C"]
+    assert profile["fs"] == 2_046_000.0
+    assert profile["mcr_hz"] == 40_920_000
+    assert profile["modulation"] == "BPSK(1)"

@@ -36,6 +36,37 @@ pub const CNAV_MESSAGE_SECONDS: f64 = 6.0;
 pub const CNAV_SYMBOL_RATE: f64 = 100.0;
 /// CNAV preamble.
 pub const CNAV_PREAMBLE: u8 = 0x8b;
+
+/// Framing of one CNAV stream.
+///
+/// The 300-bit message and the rate-1/2 code are common to L5 and L2C; only
+/// the message duration (6 s vs 12 s) and therefore the symbol rate (100 sps
+/// vs 50 sps) differ.  The TOW count LSB is 6 s on both signals (IS-GPS-200M
+/// Appendix III: TOW count x 6 = SV time at the start of the next message).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CnavTiming {
+    /// Seconds per 300-bit message.
+    pub message_seconds: f64,
+    /// Channel symbols per second (600 symbols per message).
+    pub symbol_rate: f64,
+    /// TOW-count LSB in seconds.
+    pub tow_lsb: f64,
+}
+
+/// L5 CNAV: 300 bits / 6 s, 100 sps.
+pub const CNAV_L5_TIMING: CnavTiming = CnavTiming {
+    message_seconds: 6.0,
+    symbol_rate: 100.0,
+    tow_lsb: 6.0,
+};
+
+/// L2C CNAV: 300 bits / 12 s, 50 sps (one symbol per 20 ms CM period).
+pub const CNAV_L2C_TIMING: CnavTiming = CnavTiming {
+    message_seconds: 12.0,
+    symbol_rate: 50.0,
+    tow_lsb: 6.0,
+};
+
 /// Semi-major-axis reference used by MT10 (IS-GPS-200M Table 30-I).
 pub const CNAV_A_REF: f64 = 26_559_710.0;
 /// Omega-dot reference used by MT11 (semicircles/s).
@@ -49,6 +80,19 @@ pub const CNAV_CYCLE: [u8; 10] = [10, 11, 30, 10, 11, 33, 10, 11, 30, 33];
 /// Message type for a 6-second message index (absolute GPS time / 6 s).
 pub fn message_type_for_index(index: i64) -> u8 {
     CNAV_CYCLE[index.rem_euclid(CNAV_CYCLE.len() as i64) as usize]
+}
+
+/// 17-bit TOW count for the message starting at absolute GPS time `t_abs`.
+///
+/// The count is the SV time at the start of the *next* message divided by the
+/// 6 s LSB.  With 12 s L2C messages the count therefore advances by two each
+/// message (it stays even), exactly as broadcast by the SV.
+pub fn cnav_tow_count(t_abs: f64, timing: CnavTiming) -> u32 {
+    let week = (t_abs / 604_800.0).floor();
+    let sow = t_abs - week * 604_800.0;
+    let step = (timing.message_seconds / timing.tow_lsb).round() as i64;
+    let count = ((sow / timing.message_seconds).floor() as i64 + 1) * step;
+    count.rem_euclid(100_800) as u32
 }
 
 /// A simple MSB-first bit writer for the 276-bit payload.
@@ -261,6 +305,7 @@ pub struct CnavMessage {
     eph: Ephemeris,
     utc: UtcParams,
     iono: IonoParams,
+    timing: CnavTiming,
     cache: Option<Cache>,
 }
 
@@ -274,20 +319,36 @@ struct Cache {
 const CACHE_MESSAGES: usize = 12;
 
 impl CnavMessage {
+    /// L5 CNAV generator (6 s messages, 100 sps).
     pub fn new(eph: Ephemeris, utc: UtcParams, iono: IonoParams) -> Self {
+        Self::with_timing(eph, utc, iono, CNAV_L5_TIMING)
+    }
+
+    /// CNAV generator with an explicit framing (L5 or L2C).
+    pub fn with_timing(
+        eph: Ephemeris,
+        utc: UtcParams,
+        iono: IonoParams,
+        timing: CnavTiming,
+    ) -> Self {
         Self {
             eph,
             utc,
             iono,
+            timing,
             cache: None,
         }
     }
 
-    /// Encoded symbol (0/1) for the 10 ms symbol covering absolute GPS time
-    /// `t_abs`.  The CNAV stream is 100 sps, so the same symbol is returned for
-    /// ten consecutive 1 ms code periods.
+    /// Framing in use (for tests and manifest bookkeeping).
+    pub fn timing(&self) -> CnavTiming {
+        self.timing
+    }
+
+    /// Encoded symbol (0/1) for the navigation symbol covering absolute GPS
+    /// time `t_abs`.  L5 symbols are 10 ms long, L2C symbols 20 ms.
     pub fn symbol_at(&mut self, t_abs: f64) -> u8 {
-        let message = (t_abs / CNAV_MESSAGE_SECONDS).floor() as i64;
+        let message = (t_abs / self.timing.message_seconds).floor() as i64;
         let rebuild = match &self.cache {
             Some(c) => message < c.start_index || message >= c.start_index + c.messages as i64,
             None => true,
@@ -297,7 +358,8 @@ impl CnavMessage {
         }
         let cache = self.cache.as_ref().unwrap();
         let offset = (message - cache.start_index) as usize;
-        let within = ((t_abs - message as f64 * CNAV_MESSAGE_SECONDS) * CNAV_SYMBOL_RATE)
+        let within = ((t_abs - message as f64 * self.timing.message_seconds)
+            * self.timing.symbol_rate)
             .floor()
             .clamp(0.0, (CNAV_SYMBOLS - 1) as f64) as usize;
         cache.symbols[offset * CNAV_SYMBOLS + within]
@@ -328,12 +390,10 @@ impl CnavMessage {
         let mut state = 0u16;
         let mut symbols = Vec::with_capacity(CACHE_MESSAGES * CNAV_SYMBOLS);
         for index in start_index..start_index + CACHE_MESSAGES as i64 {
-            let t = index as f64 * CNAV_MESSAGE_SECONDS;
+            let t = index as f64 * self.timing.message_seconds;
             let week = (t / 604_800.0).floor() as i32;
-            let sow = t - week as f64 * 604_800.0;
             let message_type = message_type_for_index(index);
-            let tow_count =
-                (((sow / CNAV_MESSAGE_SECONDS).floor() as i64 + 1).rem_euclid(100_800)) as u32;
+            let tow_count = cnav_tow_count(t, self.timing);
             let message = build_cnav_message(
                 &self.eph,
                 &self.utc,
@@ -479,5 +539,45 @@ mod tests {
             -f64::from(nh)
         };
         assert_eq!(msg.data_sign(t0), expected);
+    }
+
+    #[test]
+    fn l2c_framing_is_twelve_seconds_at_fifty_sps() {
+        assert_eq!(CNAV_L2C_TIMING.message_seconds, 12.0);
+        assert_eq!(CNAV_L2C_TIMING.symbol_rate, 50.0);
+        assert_eq!(CNAV_L2C_TIMING.tow_lsb, 6.0);
+        // 600 symbols at 50 sps span exactly 12 s.
+        assert_eq!(CNAV_SYMBOLS as f64 / CNAV_L2C_TIMING.symbol_rate, 12.0);
+
+        let eph = sample_eph();
+        let mut msg = CnavMessage::with_timing(eph, utc(), iono(), CNAV_L2C_TIMING);
+        assert_eq!(msg.timing(), CNAV_L2C_TIMING);
+        let t0 = 2190.0 * 604_800.0 + 300_000.0;
+        let a = msg.symbol_at(t0);
+        // One L2C symbol covers 20 ms (one CM code period).
+        assert_eq!(msg.symbol_at(t0 + 0.019), a);
+        let mut changed = false;
+        for k in 1..600 {
+            if msg.symbol_at(t0 + k as f64 * 0.020) != a {
+                changed = true;
+                break;
+            }
+        }
+        assert!(changed, "L2C CNAV symbols never changed over a message");
+    }
+
+    #[test]
+    fn tow_count_uses_a_six_second_lsb() {
+        let week = 2190.0 * 604_800.0;
+        // 100 s into the week: the L5 message covering 96..102 s is followed
+        // by the message starting at 102 s, so the count is 102/6 = 17.
+        assert_eq!(cnav_tow_count(week + 100.0, CNAV_L5_TIMING), 17);
+        // L2C messages are 12 s: the message covering 96..108 s is followed by
+        // the one starting at 108 s, so the count is 108/6 = 18 (even).
+        assert_eq!(cnav_tow_count(week + 100.0, CNAV_L2C_TIMING), 18);
+        assert_eq!(cnav_tow_count(week + 100.0, CNAV_L2C_TIMING) % 2, 0);
+        // The last second of the week rolls the 17-bit count over to zero.
+        assert_eq!(cnav_tow_count(week + 604_799.0, CNAV_L2C_TIMING), 0);
+        assert_eq!(cnav_tow_count(week + 604_799.0, CNAV_L5_TIMING), 0);
     }
 }

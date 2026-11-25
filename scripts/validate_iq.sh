@@ -12,6 +12,7 @@
 #
 # Signals:
 #   GPS_L1CA   GPS L1 C/A          -> gnss-sdr_GPS_L1_ishort.conf
+#   GPS_L2C    GPS L2C (CNAV)      -> presets/gnss-sdr_GPS_L2C.conf
 #   GPS_L5     GPS L5 (CNAV)       -> presets/gnss-sdr_GPS_L5.conf
 #   GAL_E1     Galileo E1 (I/NAV)  -> gnss-sdr_Galileo_E1_ishort.conf
 #   GAL_E5A    Galileo E5a (F/NAV) -> presets/gnss-sdr_GAL_E5A.conf
@@ -35,7 +36,7 @@ usage() {
 Usage: $PROG <iq-file> --signal <sig> --fs <hz> [options]
        $PROG <iq-file> <sig> <hz> [outdir] [options]
 
-Signals: GPS_L1CA | GPS_L5 | GAL_E1 | GAL_E5A | GAL_E5B | BDS_B1I | BDS_B3I
+Signals: GPS_L1CA | GPS_L2C | GPS_L5 | GAL_E1 | GAL_E5A | GAL_E5B | BDS_B1I | BDS_B3I
 
 Options:
   --signal <sig>        Signal type (see above). Also accepted positionally.
@@ -45,15 +46,15 @@ Options:
   --lon <deg>           Expected WGS84 longitude.
   --alt <m>             Expected WGS84 ellipsoid height (default: truth.csv).
   --tolerance-m <m>     Allowed 3-D position error, final/latest fix (default 100).
-  --prns <list>         GPS L5/BDS/E5b only: explicit PRNs, e.g. 14,19,21,22
+  --prns <list>         GPS L2C/L5/BDS/E5b only: explicit PRNs, e.g. 14,19,21,22
   --truth <csv>         Truth CSV (default: <iq-dir>/truth.csv when present).
-  --channels <n>        Channel count for GPS/GAL (default 8; L5/BDS/E5b use PRN count).
+  --channels <n>        Channel count for GPS/GAL (default 8; L2C/L5/BDS/E5b use PRN count).
   --timeout <s>         Wall-clock timeout for gnss-sdr (default 900; 0 = none).
   -h, --help            Show this help.
 
 Configuration adaptation:
   internal fs, source filename/format/rate, pass-through conditioner, PVT Single,
-  RTCM/TTY/dump outputs disabled, and the L5/BDS/E5b PRN list is injected per run.
+  RTCM/TTY/dump outputs disabled, and the L2C/L5/BDS/E5b PRN list is injected per run.
 
 PASS requires: gnss-sdr exit 0, at least one PVT fix, and (when an expected
 position is given) both the final logged fix and the latest-TOW fix (when they
@@ -102,13 +103,14 @@ if [ -z "${OUT:-}" ] && [ "${#POSITIONAL[@]}" -ge 4 ]; then OUT="${POSITIONAL[3]
 [ -n "$IQ" ] || { usage >&2; die "missing IQ file"; }
 [ -f "$IQ" ] || die "IQ file not found: $IQ"
 [ -r "$IQ" ] || die "IQ file not readable: $IQ"
-[ -n "${SIGNAL:-}" ] || die "missing --signal (GPS_L1CA|GPS_L5|GAL_E1|GAL_E5A|GAL_E5B|BDS_B1I|BDS_B3I)"
+[ -n "${SIGNAL:-}" ] || die "missing --signal (GPS_L1CA|GPS_L2C|GPS_L5|GAL_E1|GAL_E5A|GAL_E5B|BDS_B1I|BDS_B3I)"
 
 normalize_signal() {
   local s
   s="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]' | tr -d ' _/-')"
   case "$s" in
     GPSL1CA|GPSL1|GPS|L1CA|L1) echo GPS_L1CA ;;
+    GPSL2C|GPSL2|L2C|2S) echo GPS_L2C ;;
     GPSL5|GPSL5I|L5|L5I) echo GPS_L5 ;;
     GALE1|GALILEOE1|GALILEO|E1) echo GAL_E1 ;;
     GALE5A|GALILEOE5A|E5A) echo GAL_E5A ;;
@@ -125,6 +127,9 @@ case "$SIGNAL" in
   GPS_L1CA)
     BASE="$CONF_DIR/gnss-sdr_GPS_L1_ishort.conf"
     PREFIX=1C; SIGCODE=1C; DEFAULT_CHANNELS=8 ;;
+  GPS_L2C)
+    BASE="$REPO_PRESETS/gnss-sdr_GPS_L2C.conf"
+    PREFIX=2S; SIGCODE=2S; DEFAULT_CHANNELS=6 ;;
   GPS_L5)
     BASE="$REPO_PRESETS/gnss-sdr_GPS_L5.conf"
     PREFIX=L5; SIGCODE=L5; DEFAULT_CHANNELS=6 ;;
@@ -223,7 +228,9 @@ if [ -z "$PRNS" ] && [ -n "${TRUTH:-}" ]; then
   PRNS="$(python3 - "$TRUTH" "$SIGNAL" <<'PY'
 import csv, sys
 path, sig = sys.argv[1], sys.argv[2]
-if sig == "GPS_L5":
+if sig == "GPS_L2C":
+    want = "L2C"
+elif sig == "GPS_L5":
     want = "L5I"
 elif sig == "GAL_E5A":
     want = "E5A-I"
@@ -239,7 +246,10 @@ try:
         for row in csv.DictReader(f):
             system = (row.get("system") or "").strip().lower()
             signal = (row.get("signal") or "").strip().upper()
-            if sig == "GPS_L5":
+            if sig == "GPS_L2C":
+                if not ("gps" in system or signal.startswith("L2C")):
+                    continue
+            elif sig == "GPS_L5":
                 if not ("gps" in system or signal.startswith("L5")):
                     continue
             elif sig == "GAL_E5A":
@@ -266,7 +276,7 @@ PY
 )"
 fi
 
-if [ "$SIGNAL" = "BDS_B1I" ] || [ "$SIGNAL" = "BDS_B3I" ] || [ "$SIGNAL" = "GAL_E5A" ] || [ "$SIGNAL" = "GAL_E5B" ] || [ "$SIGNAL" = "GPS_L5" ]; then
+if [ "$SIGNAL" = "BDS_B1I" ] || [ "$SIGNAL" = "BDS_B3I" ] || [ "$SIGNAL" = "GAL_E5A" ] || [ "$SIGNAL" = "GAL_E5B" ] || [ "$SIGNAL" = "GPS_L5" ] || [ "$SIGNAL" = "GPS_L2C" ]; then
   if [ -z "$PRNS" ]; then
     die "$SIGNAL needs an explicit PRN list: pass --prns 14,19,... or --truth <csv>"
   fi

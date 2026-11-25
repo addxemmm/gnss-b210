@@ -11,7 +11,7 @@ use gnss_core::beidou::{
 };
 use gnss_core::beidou_codes::{b1i_code, b3i_code, B3I_CHIPS, B3I_CHIP_RATE};
 use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
-use gnss_core::cnav::CnavMessage;
+use gnss_core::cnav::{CnavMessage, CNAV_L2C_TIMING};
 use gnss_core::fnav::FnavMessage;
 use gnss_core::galileo::{
     GalileoAlmanac, GalileoEph, GalileoUtc, InavMessage, E1_CHIPS, E1_CHIP_RATE, E5A_CARRIER,
@@ -19,6 +19,9 @@ use gnss_core::galileo::{
 };
 use gnss_core::galileo_codes::{
     e1_code, e1c_secondary, e5a_code, e5a_pilot_secondary, e5b_code, e5b_pilot_secondary,
+};
+use gnss_core::gps_l2c_codes::{
+    l2c_composite_code, L2C_CARRIER, L2C_CHIP_RATE, L2C_CM_SLOT_PARITY, L2C_COMPOSITE_SLOTS,
 };
 use gnss_core::gps_l5_codes::{l5_code, L5Q_NH20, L5_CARRIER, L5_CHIPS, L5_CHIP_RATE};
 use gnss_core::lnav::{Almanac, NavMessage};
@@ -63,6 +66,8 @@ pub enum NavSource {
     },
     /// GPS L5 I5 data: CNAV symbols at 100 sps with the I5 NH10 overlay.
     GpsL5Data(CnavMessage),
+    /// GPS L2C CM data: CNAV symbols at 50 sps, applied to CM chip slots only.
+    GpsL2cData(CnavMessage),
     /// BeiDou B1I/B3I D1: navigation bits XORed with the 20-bit NH code.
     BeidouData(D1Message),
 }
@@ -127,6 +132,10 @@ pub struct Channel {
     pub carrier_phase_offset: f64,
     /// True for pilot components (excluded from truth rows).
     pub is_pilot: bool,
+    /// When set, the navigation-data sign is applied only to code chips whose
+    /// index has this parity.  L2C uses `Some(0)`: data rides on the even CM
+    /// slots, the odd CL slots stay data-free.
+    pub data_chip_parity: Option<u8>,
     pub subcarrier: Subcarrier,
     /// Relative amplitude (noise sigma is 1.0 in the float domain).
     pub amplitude: f64,
@@ -332,6 +341,7 @@ pub fn build_channels(
             carrier_hz: gnss_core::rinex::F_L1,
             carrier_phase_offset: 0.0,
             is_pilot: false,
+            data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -427,6 +437,7 @@ pub fn build_galileo_channels(
             carrier_hz: gnss_core::galileo::E1_CARRIER,
             carrier_phase_offset: 0.0,
             is_pilot: false,
+            data_chip_parity: None,
             subcarrier: sub_b,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -449,6 +460,7 @@ pub fn build_galileo_channels(
             carrier_hz: gnss_core::galileo::E1_CARRIER,
             carrier_phase_offset: 0.0,
             is_pilot: true,
+            data_chip_parity: None,
             subcarrier: sub_c,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -542,6 +554,7 @@ pub fn build_galileo_e5b_channels(
             carrier_hz: E5B_CARRIER,
             carrier_phase_offset: 0.0,
             is_pilot: false,
+            data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -564,6 +577,7 @@ pub fn build_galileo_e5b_channels(
             carrier_hz: E5B_CARRIER,
             carrier_phase_offset: std::f64::consts::FRAC_PI_2,
             is_pilot: true,
+            data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -664,6 +678,7 @@ pub fn build_galileo_e5a_channels(
             carrier_hz: E5A_CARRIER,
             carrier_phase_offset: 0.0,
             is_pilot: false,
+            data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -686,6 +701,7 @@ pub fn build_galileo_e5a_channels(
             carrier_hz: E5A_CARRIER,
             carrier_phase_offset: std::f64::consts::FRAC_PI_2,
             is_pilot: true,
+            data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -782,6 +798,7 @@ pub fn build_gps_l5_channels(
             carrier_hz: L5_CARRIER,
             carrier_phase_offset: 0.0,
             is_pilot: false,
+            data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -804,12 +821,108 @@ pub fn build_gps_l5_channels(
             carrier_hz: L5_CARRIER,
             carrier_phase_offset: std::f64::consts::FRAC_PI_2,
             is_pilot: true,
+            data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut pilot, start, path, n_ms);
         channels.push(pilot);
+    }
+    Ok(channels)
+}
+
+/// Build GPS L2C channels (CM data + CL pilot multiplexed chip by chip).
+///
+/// Each satellite contributes one BPSK(1) component at 1227.60 MHz.  The
+/// spreading sequence is the 1,534,500-slot composite of the 10230-chip CM
+/// code (even slots, 20 ms) and the 767250-chip CL code (odd slots, 1.5 s),
+/// clocked at 1.023 Mchip/s.  CNAV is emitted at 50 sps (12 s messages) and
+/// gated onto the CM slots only.
+#[allow(clippy::too_many_arguments)]
+pub fn build_gps_l2c_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Result<Vec<Channel>> {
+    let setups = select_channels(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    )?;
+    let utc = UtcParams::from_header(
+        nav.utc_a0,
+        nav.utc_a1,
+        nav.utc_tot,
+        nav.utc_wn_t,
+        leap_seconds,
+    );
+    let iono = nav.iono;
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+    let mut channels = Vec::with_capacity(setups.len());
+
+    for mut setup in setups {
+        let Some(code) = l2c_composite_code(setup.prn) else {
+            continue;
+        };
+
+        // CNAV toe/toc use a 300 s LSB, exactly as on L5.  Round the signal
+        // ephemeris to that grid so the generated orbit and the broadcast
+        // parameters stay consistent for arbitrary --retime starts.
+        let mut toe_tow = (setup.eph.toe.tow / 300.0).round() * 300.0;
+        let mut toe_week = setup.eph.week;
+        if toe_tow >= 604_800.0 {
+            toe_tow -= 604_800.0;
+            toe_week += 1;
+        }
+        if (toe_tow - setup.eph.toe.tow.rem_euclid(604_800.0)).abs() > 1e-6
+            || toe_week != setup.eph.week
+        {
+            setup.eph = setup.eph.retimed_to(GpsTime {
+                week: toe_week,
+                tow: toe_tow,
+            });
+        }
+
+        setup.doppler = gnss_core::orbit::doppler_from_delay_rate_at(
+            L2C_CARRIER,
+            setup.range_rate / gnss_core::coords::C,
+        );
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        // One BPSK component carries the whole satellite power.
+        let amplitude = (2.0 * cn0_linear / sample_rate).sqrt();
+
+        let cnav = CnavMessage::with_timing(setup.eph.clone(), utc, iono, CNAV_L2C_TIMING);
+        let mut channel = Channel {
+            setup,
+            system: GnssSystem::Gps,
+            signal: "L2C",
+            gal_eph: None,
+            nav: NavSource::GpsL2cData(cnav),
+            code,
+            code_len: L2C_COMPOSITE_SLOTS,
+            chip_rate: L2C_CHIP_RATE,
+            carrier_hz: L2C_CARRIER,
+            carrier_phase_offset: 0.0,
+            is_pilot: false,
+            data_chip_parity: Some(L2C_CM_SLOT_PARITY),
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        plan_channel(&mut channel, start, path, n_ms);
+        channels.push(channel);
     }
     Ok(channels)
 }
@@ -895,6 +1008,7 @@ pub fn build_beidou_channels(
             carrier_hz: carrier,
             carrier_phase_offset: 0.0,
             is_pilot: false,
+            data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
             steps: Vec::with_capacity(n_ms),
@@ -984,6 +1098,11 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                 NavSource::GpsL5Data(nav) => {
                     // 100 sps CNAV symbol with the 1 kchip/s I5 NH10 overlay.
                     nav.data_sign(tx0 + 0.5e-3)
+                }
+                NavSource::GpsL2cData(nav) => {
+                    // 50 sps CNAV symbol (20 ms); the sign is gated onto the
+                    // even CM chip slots by `data_chip_parity`.
+                    nav.symbol_sign(tx0 + 0.5e-3)
                 }
                 NavSource::BeidouData(nav) => {
                     // Sample the middle of the millisecond so the nav bit and
@@ -1344,5 +1463,64 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let expected = ch.amplitude * spm as f64 * stats.scale;
         assert!(peak > 0.4 * expected, "peak {peak} expected {expected}");
         std::fs::remove_file(&file).ok();
+    }
+
+    fn l2c_channels() -> Vec<Channel> {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX).unwrap();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        build_gps_l2c_channels(&nav, start, &path, 0.005, 2_046_000.0, 18, -90.0, 1, 45.0).unwrap()
+    }
+
+    #[test]
+    fn gps_l2c_builds_one_component_per_satellite() {
+        let channels = l2c_channels();
+        assert_eq!(channels.len(), 1);
+        let ch = &channels[0];
+        assert_eq!(ch.system, GnssSystem::Gps);
+        assert_eq!(ch.signal, "L2C");
+        assert!(!ch.is_pilot);
+        assert_eq!(ch.carrier_hz, L2C_CARRIER);
+        assert_eq!(ch.code_len, L2C_COMPOSITE_SLOTS);
+        assert_eq!(ch.chip_rate, L2C_CHIP_RATE);
+        assert_eq!(ch.data_chip_parity, Some(L2C_CM_SLOT_PARITY));
+        assert!(matches!(ch.nav, NavSource::GpsL2cData(_)));
+        // Composite code: even slots CM, odd slots CL.
+        let cm = gnss_core::gps_l2c_codes::l2c_cm_code(ch.setup.prn).unwrap();
+        let cl = gnss_core::gps_l2c_codes::l2c_cl_code(ch.setup.prn).unwrap();
+        assert_eq!(ch.code[0], cm[0]);
+        assert_eq!(ch.code[1], cl[0]);
+        assert_eq!(ch.code[2 * 10_230], cm[0]);
+        assert_ne!(ch.code[1 + 2 * 10_230], cl[0]);
+        // One millisecond advances ~1023 chip slots.
+        assert!((ch.steps[0].code_span - L2C_CHIP_RATE * 1e-3).abs() < 1.0);
+        assert_eq!(ch.steps.len(), 5);
+    }
+
+    #[test]
+    fn gps_l2c_truth_rows_use_the_l2c_signal_name() {
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels = l2c_channels();
+        let rows = truth_rows(&channels, start, 0.2, &path, 0.1, 18);
+        assert_eq!(rows.len(), 3);
+        for row in &rows {
+            assert_eq!(row.system, "GPS");
+            assert_eq!(row.signal, "L2C");
+            assert!(row.doppler_hz.abs() < 10_000.0);
+        }
+    }
+
+    #[test]
+    fn gps_l2c_uses_the_twelve_second_cnav_framing() {
+        let channels = l2c_channels();
+        match &channels[0].nav {
+            NavSource::GpsL2cData(nav) => {
+                assert_eq!(nav.timing(), gnss_core::cnav::CNAV_L2C_TIMING);
+                assert_eq!(nav.timing().message_seconds, 12.0);
+                assert_eq!(nav.timing().symbol_rate, 50.0);
+            }
+            other => panic!("expected L2C CNAV source, got {other:?}"),
+        }
     }
 }
