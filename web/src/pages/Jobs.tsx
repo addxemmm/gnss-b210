@@ -344,7 +344,7 @@ export default function Jobs() {
           dataSource={filtered}
           loading={loading}
           size="middle"
-          scroll={{ x: 960 }}
+          scroll={{ x: 880 }}
           rowSelection={{
             selectedRowKeys: selected,
             onChange: (keys) => setSelected(keys as string[]),
@@ -354,19 +354,39 @@ export default function Jobs() {
             {
               title: '任务',
               key: 'name',
-              width: 210,
+              width: 300,
               render: (_: unknown, row: Job) => (
-                <Space direction="vertical" size={0} style={{ maxWidth: 210 }}>
-                  <Text strong ellipsis={{ tooltip: row.name }} style={{ maxWidth: 200 }}>
+                <Space direction="vertical" size={0} style={{ maxWidth: 280 }}>
+                  <Text strong ellipsis={{ tooltip: row.name }} style={{ maxWidth: 270 }}>
                     {row.name}
                   </Text>
                   <Text
                     type="secondary"
                     ellipsis={{ tooltip: row.id }}
-                    style={{ fontSize: 11, maxWidth: 200 }}
+                    style={{ fontSize: 11, maxWidth: 270 }}
                   >
                     {row.id}
                   </Text>
+                  <Space size={6} wrap style={{ marginTop: 2 }}>
+                    {row.artifacts
+                      .filter((name) => name !== 'rf.iq')
+                      .map((name) => (
+                        <a
+                          key={name}
+                          href={`/api/v1/jobs/${row.id}/artifacts/${name}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: 11 }}
+                        >
+                          {name}
+                        </a>
+                      ))}
+                    {row.artifacts.includes('rf.iq') && (
+                      <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+                        rf.iq
+                      </Tag>
+                    )}
+                  </Space>
                 </Space>
               ),
             },
@@ -394,30 +414,6 @@ export default function Jobs() {
               key: 'disk_bytes',
               width: 90,
               render: (value: number) => formatBytes(value),
-            },
-            {
-              title: '产物',
-              dataIndex: 'artifacts',
-              key: 'artifacts',
-              width: 180,
-              render: (artifacts: string[], row: Job) => (
-                <Space size={4} wrap>
-                  {artifacts
-                    .filter((name) => name !== 'rf.iq')
-                    .map((name) => (
-                      <a
-                        key={name}
-                        href={`/api/v1/jobs/${row.id}/artifacts/${name}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {name}
-                      </a>
-                    ))}
-                  {artifacts.includes('rf.iq') && <Tag color="geekblue">rf.iq</Tag>}
-                  {!artifacts.length && <Text type="secondary">—</Text>}
-                </Space>
-              ),
             },
             {
               title: '操作',
