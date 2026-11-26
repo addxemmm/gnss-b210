@@ -374,7 +374,7 @@ export default function Scene() {
             type="info"
             showIcon
             style={{ marginTop: 12 }}
-            message="下一步：点「去 GNSS 配置」后选星历、时长、CN0，生成静态定位 IQ；再到「任务 / 发射」看产物/dry-run。"
+            message="下一步：点「去 GNSS 配置」后选星历、时长、CN0，生成静态定位 IQ；再到「任务管理」看产物。"
           />
         </Card>
       ) : (

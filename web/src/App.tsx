@@ -28,7 +28,7 @@ const items = [
   { key: 'console', icon: <ThunderboltOutlined />, label: '任务台' },
   { type: 'group' as const, label: '监控', children: [
     { key: 'dashboard', icon: <DashboardOutlined />, label: '设备状态' },
-    { key: 'jobs', icon: <PlayCircleOutlined />, label: '任务 / 发射' },
+    { key: 'jobs', icon: <PlayCircleOutlined />, label: '任务管理' },
     { key: 'storage', icon: <DatabaseOutlined />, label: '存储 / 清理' },
   ] },
   { type: 'group' as const, label: '高级配置', children: [

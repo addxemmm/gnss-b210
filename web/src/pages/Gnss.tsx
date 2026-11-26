@@ -187,7 +187,7 @@ export default function Gnss() {
         trajectory: v.trajectory ?? null,
       })
       await startJob(job.id)
-      message.success(`任务已启动：${job.id}，去“任务 / 发射”查看进度`)
+      message.success(`任务已启动：${job.id}，去「任务管理」查看进度`)
     } catch (e) {
       message.error(String(e))
     } finally {
@@ -373,7 +373,7 @@ export default function Gnss() {
             生成 IQ 任务
           </Button>
           <Text type="secondary" style={{ marginLeft: 12 }}>
-            生成后到「任务 / 发射」查看进度；发射请在「任务台」一键完成。
+            生成后到「任务管理」查看进度；发射请在「任务台」一键完成。
           </Text>
         </Form>
       </Card>
