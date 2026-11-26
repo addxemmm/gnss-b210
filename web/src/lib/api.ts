@@ -151,6 +151,19 @@ export async function renameJob(id: string, name: string): Promise<Job> {
   )
 }
 
+export async function editJob(
+  id: string,
+  patch: { name?: string; params?: Record<string, unknown> },
+): Promise<Job> {
+  return json(
+    await fetch(`/api/v1/jobs/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    }),
+  )
+}
+
 export type BulkDeleteResult = {
   deleted: number
   ids: string[]

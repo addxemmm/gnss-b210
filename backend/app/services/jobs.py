@@ -81,7 +81,7 @@ def job_dir_size(job_id: str) -> int:
 
 
 def update_job(job_id: str, patch: dict[str, Any]) -> dict[str, Any]:
-    """Rename a job (the only mutable field exposed by the API)."""
+    """Rename a job and/or update its generation parameters."""
     job = read_json(job_dir(job_id) / "job.json")
     if not job:
         raise KeyError("job not found")
@@ -91,6 +91,31 @@ def update_job(job_id: str, patch: dict[str, Any]) -> dict[str, Any]:
         if not cleaned:
             raise ValueError("name must not be empty")
         job["name"] = cleaned[:120]
+    params = patch.get("params")
+    if isinstance(params, dict):
+        allowed = {
+            "duration_s",
+            "fs",
+            "freq",
+            "cn0",
+            "elev_mask",
+            "max_sat",
+            "gal_max_sat",
+            "bds_max_sat",
+            "gain",
+            "atten_db",
+            "start",
+            "rinex",
+            "trajectory",
+            "signal",
+        }
+        clean = {
+            key: value
+            for key, value in params.items()
+            if key in allowed and value is not None
+        }
+        if clean:
+            job.setdefault("params", {}).update(clean)
     job["updated_at"] = _now()
     _write(job)
     job["disk_bytes"] = job_dir_size(job_id)

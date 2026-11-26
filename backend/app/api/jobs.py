@@ -43,8 +43,26 @@ class JobParams(BaseModel):
     trajectory: str | None = None
 
 
+class JobParamsPatch(BaseModel):
+    duration_s: float | None = Field(default=None, gt=0, le=600)
+    fs: float | None = Field(default=None, ge=2_000_000, le=61_440_000)
+    freq: float | None = Field(default=None, ge=50e6, le=6e9)
+    cn0: float | None = Field(default=None, ge=20, le=60)
+    elev_mask: float | None = Field(default=None, ge=0, le=90)
+    max_sat: int | None = Field(default=None, ge=1, le=64)
+    gal_max_sat: int | None = Field(default=None, ge=0, le=64)
+    bds_max_sat: int | None = Field(default=None, ge=0, le=64)
+    gain: float | None = Field(default=None, ge=0, le=89.75)
+    atten_db: float | None = Field(default=None, ge=0, le=90)
+    start: str | None = None
+    rinex: str | None = None
+    trajectory: str | None = None
+    signal: str | None = None
+
+
 class JobPatch(BaseModel):
-    name: str
+    name: str | None = None
+    params: JobParamsPatch | None = None
 
 
 class BulkDelete(BaseModel):
@@ -75,7 +93,7 @@ def get_one(job_id: str) -> dict:
 @router.patch("/{job_id}")
 def update(job_id: str, req: JobPatch) -> dict:
     try:
-        return jobs.update_job(job_id, {"name": req.name})
+        return jobs.update_job(job_id, req.model_dump(exclude_unset=True))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="not found") from exc
     except ValueError as exc:
