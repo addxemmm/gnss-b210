@@ -344,6 +344,7 @@ export default function Jobs() {
           dataSource={filtered}
           loading={loading}
           size="middle"
+          tableLayout="fixed"
           scroll={{ x: 880 }}
           rowSelection={{
             selectedRowKeys: selected,
