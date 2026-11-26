@@ -19,6 +19,8 @@ from typing import Any
 
 from ..config import settings
 from ..motion_models import MotionProfile, TrajectoryRequest, TrajectorySegment
+from ..paths import store
+from ..storage import atomic_write_json
 from . import cleanup, defaults, health, jobs, trajectory, ui_settings
 
 _lock = threading.Lock()
@@ -795,8 +797,10 @@ def _spawn_live_tx(
 def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> None:
     """Generate time-continuous chunks and stream them until stopped."""
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    meta_dir = jobs.jobs_dir() / f"live_{stamp}"
+    layout = store()
+    meta_dir = layout.runs / f"live_{stamp}"
     meta_dir.mkdir(parents=True, exist_ok=True)
+    inputs = jobs.snapshot_inputs(params, meta_dir)
     shm = Path("/dev/shm")
     chunk_s = float(params.get("chunk_s", LIVE_CHUNK_S))
     chunk_bytes = cleanup.estimate_iq_bytes(chunk_s, float(params["fs"]))
@@ -807,7 +811,9 @@ def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> N
         shm_ok = shm.is_dir() and shutil.disk_usage(shm).free > need_bytes
     except OSError:
         shm_ok = False
-    stream_dir = (shm if shm_ok else jobs.jobs_dir()) / f"gnss_live_{stamp}"
+    # Chunks live in tmp/ (or tmpfs); only the small truth/log files are kept
+    # in runs/.  This keeps the run directory small and movable.
+    stream_dir = (shm if shm_ok else layout.tmp) / f"gnss_live_{stamp}"
     shutil.rmtree(stream_dir, ignore_errors=True)
     stream_dir.mkdir(parents=True, exist_ok=True)
     session["stream_dir"] = str(stream_dir)
@@ -905,14 +911,34 @@ def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> N
                 shutil.copy2(src, meta_dir / name)
         shutil.rmtree(stream_dir, ignore_errors=True)
         session["stream_dir"] = str(meta_dir)
-        _set_state(
-            session,
-            artifacts=[
-                name
-                for name in ("truth.csv", "tx.log", "generate.log", "manifest.json")
-                if (meta_dir / name).exists()
-            ],
-        )
+        artifacts = [
+            name
+            for name in ("truth.csv", "tx.log", "generate.log", "manifest.json")
+            if (meta_dir / name).exists()
+        ]
+        try:
+            atomic_write_json(
+                meta_dir / "run.json",
+                {
+                    "schema": 2,
+                    "kind": "live",
+                    "id": meta_dir.name,
+                    "state": session.get("state"),
+                    "created_at": session.get("created_at"),
+                    "ended_at": _now(),
+                    "chunks": index,
+                    "params": {
+                        key: value
+                        for key, value in params.items()
+                        if isinstance(key, str)
+                    },
+                    "inputs": inputs,
+                    "artifacts": artifacts,
+                },
+            )
+        except (OSError, TypeError):
+            pass
+        _set_state(session, artifacts=artifacts)
         _cleanup_quick_jobs()
 
 

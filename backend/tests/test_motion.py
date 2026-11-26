@@ -183,7 +183,7 @@ def test_ecef_geodetic_roundtrip() -> None:
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(settings, "data", tmp_path)
+    monkeypatch.setattr(settings, "root", tmp_path)
     app = FastAPI()
     app.include_router(motion_router)
     return TestClient(app)

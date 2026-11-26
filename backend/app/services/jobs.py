@@ -11,11 +11,16 @@ from pathlib import Path
 from typing import Any
 
 from ..config import settings
+from ..paths import store
 from ..storage import atomic_write_json, read_json
 from . import cleanup
 
 _lock = threading.Lock()
 _procs: dict[str, subprocess.Popen[str]] = {}
+
+# Inputs copied into every run directory so the run stays reproducible after
+# the shared library entry is removed or replaced.
+_INPUT_ROLES = (("ephemeris", "rinex"), ("trajectory", "trajectory"))
 
 
 def _now() -> str:
@@ -23,7 +28,7 @@ def _now() -> str:
 
 
 def jobs_dir() -> Path:
-    return settings.jobs
+    return store().runs
 
 
 def job_dir(job_id: str) -> Path:
@@ -184,6 +189,8 @@ def create_job(params: dict[str, Any]) -> dict[str, Any]:
     d = job_dir(job_id)
     d.mkdir(parents=True, exist_ok=True)
     job = {
+        "schema": 2,
+        "kind": "job",
         "id": job_id,
         "name": params.get("name") or "demo",
         "state": "queued",
@@ -193,12 +200,83 @@ def create_job(params: dict[str, Any]) -> dict[str, Any]:
         "exit_code": None,
         "error": None,
         "params": params,
+        "inputs": [],
         "artifacts": [],
+        "outputs": [],
         "progress": 0.0,
     }
     _write(job)
     _append_event(job_id, {"ts": _now(), "type": "state", "state": "queued"})
     return job
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def snapshot_inputs(params: dict[str, Any], base: Path) -> list[dict[str, Any]]:
+    """Copy the ephemeris/trajectory used by a run into ``<base>/inputs``.
+
+    Keeps a run self-contained: deleting or replacing a library entry later
+    does not make the run unreproducible.  Failures are non-fatal; the run
+    still uses the original path.  Stored paths are relative to *base*, so the
+    whole run directory can be moved or archived.
+    """
+    dest = base / "inputs"
+    entries: list[dict[str, Any]] = []
+    for role, key in _INPUT_ROLES:
+        raw = params.get(key)
+        if not raw:
+            continue
+        src = Path(str(raw))
+        if not src.is_file():
+            continue
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+            dst = dest / f"{role}{src.suffix.lower() or '.bin'}"
+            stale = (
+                not dst.exists()
+                or dst.stat().st_size != src.stat().st_size
+                or src.stat().st_mtime > dst.stat().st_mtime
+            )
+            if stale:
+                shutil.copy2(src, dst)
+            entries.append(
+                {
+                    "role": role,
+                    "source": str(src),
+                    "path": str(dst.relative_to(base)),
+                    "bytes": dst.stat().st_size,
+                    "sha256": _sha256(dst),
+                }
+            )
+        except OSError:
+            continue
+    return entries
+
+
+def _snapshot_inputs(job: dict[str, Any]) -> list[dict[str, Any]]:
+    entries = snapshot_inputs(job.get("params") or {}, job_dir(job["id"]))
+    job["inputs"] = entries
+    return entries
+
+
+def _input_path(job: dict[str, Any], role: str) -> Path | None:
+    for entry in job.get("inputs") or []:
+        if entry.get("role") != role:
+            continue
+        path = Path(str(entry.get("path") or ""))
+        if not path.is_absolute():
+            path = job_dir(job["id"]) / path
+        if path.is_file():
+            return path
+    return None
 
 
 def _sim_bin() -> Path:
@@ -238,9 +316,10 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
     p = _signal_params(job["params"])
     out = job_dir(job["id"]) / "out"
     out.mkdir(parents=True, exist_ok=True)
+    rinex = _input_path(job, "ephemeris") or Path(str(p["rinex"]))
     cmd = [
         str(_sim_bin()),
-        "--rinex", str(p["rinex"]),
+        "--rinex", str(rinex),
         "--start", str(p["start"]),
         "--duration", str(p.get("duration_s", 30)),
         "--fs", str(p.get("fs", 5_000_000)),
@@ -284,8 +363,9 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         cmd += ["--retime"]
     if p.get("atten_db"):
         cmd += ["--tx-backoff-db", str(float(p["atten_db"]))]
-    if p.get("trajectory"):
-        cmd += ["--trajectory", str(p["trajectory"])]
+    trajectory = _input_path(job, "trajectory") or p.get("trajectory")
+    if trajectory:
+        cmd += ["--trajectory", str(trajectory)]
     return cmd
 
 
@@ -323,7 +403,15 @@ def _reader(job_id: str, proc: subprocess.Popen[str]) -> None:
     if rc != 0:
         job["error"] = f"gnss-sim exited {rc}"
     out = job_dir(job_id) / "out"
-    job["artifacts"] = sorted(p.name for p in out.glob("*") if p.is_file()) if out.exists() else []
+    files = (
+        sorted((p for p in out.glob("*") if p.is_file()), key=lambda p: p.name)
+        if out.exists()
+        else []
+    )
+    job["artifacts"] = [p.name for p in files]
+    job["outputs"] = [
+        {"name": p.name, "bytes": p.stat().st_size} for p in files if p.is_file()
+    ]
     _write(job)
     _append_event(job_id, {"ts": _now(), "type": "state", "state": job["state"]})
     cleanup.after_job()
@@ -342,13 +430,15 @@ def start_job(job_id: str) -> dict[str, Any]:
         job["ended_at"] = _now()
         _write(job)
         return job
-    rinex = Path(job["params"]["rinex"])
+    rinex = _input_path(job, "ephemeris") or Path(job["params"]["rinex"])
     if not rinex.exists():
         job["state"] = "failed"
         job["error"] = f"rinex not found: {rinex}"
         job["ended_at"] = _now()
         _write(job)
         return job
+
+    _snapshot_inputs(job)
 
     # Reclaim old jobs when needed so the IQ does not fill the filesystem.
     try:

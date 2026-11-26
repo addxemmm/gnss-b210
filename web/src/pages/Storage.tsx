@@ -226,14 +226,17 @@ export default function Storage() {
         </Col>
         <Col xs={24} md={12} xl={6}>
           <Card>
-            <Statistic title="GNSS 数据（jobs）" value={fmtBytes(totals?.jobs_bytes ?? 0)} />
+            <Statistic title="运行记录（runs）" value={fmtBytes(totals?.jobs_bytes ?? 0)} />
             <Text type="secondary">元数据 {fmtBytes(totals?.meta_bytes ?? 0)}</Text>
           </Card>
         </Col>
         <Col xs={24} md={12} xl={6}>
           <Card>
             <Statistic title="IQ 文件" value={fmtBytes(totals?.iq_bytes ?? 0)} />
-            <Text type="secondary">data/out {fmtBytes(totals?.data_out_bytes ?? 0)}</Text>
+            <Text type="secondary">
+              归档 {fmtBytes(totals?.archive_bytes ?? totals?.data_out_bytes ?? 0)} · 临时{' '}
+              {fmtBytes(totals?.tmp_bytes ?? 0)}
+            </Text>
           </Card>
         </Col>
         <Col xs={24} md={12} xl={6}>
@@ -316,7 +319,7 @@ export default function Storage() {
               </Form.Item>
             </Col>
             <Col xs={24} md={8} xl={5}>
-              <Form.Item name="max_total_gb" label="jobs 总量上限（GB）">
+              <Form.Item name="max_total_gb" label="runs 总量上限（GB）">
                 <InputNumber min={1} max={100000} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
@@ -361,11 +364,36 @@ export default function Storage() {
               </Form.Item>
             </Col>
           </Row>
+          <Row gutter={16}>
+            <Col xs={24} md={8} xl={5}>
+              <Form.Item
+                name="tmp_max_age_hours"
+                label="tmp 保留（小时）"
+                tooltip="tmp/ 下的临时分片与编译目录超过该时间自动删除"
+              >
+                <InputNumber min={0} max={87600} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8} xl={5}>
+              <Form.Item
+                name="prune_ephemeris_days"
+                label="星历保留（天）"
+                tooltip="0 表示不自动清理；运行记录里已保存输入副本"
+              >
+                <InputNumber min={0} max={3650} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8} xl={5}>
+              <Form.Item name="keep_ephemeris" label="保留最新星历数">
+                <InputNumber min={0} max={10000} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
         </Form>
       </Card>
 
       <Card
-        title="任务数据"
+        title="运行记录"
         extra={<Text type="secondary">共 {report?.jobs.length ?? 0} 个目录</Text>}
       >
         <Table

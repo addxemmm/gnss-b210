@@ -18,6 +18,7 @@ from .api.storage import router as storage_router
 from .api.time import router as time_router
 from .api.trajectory import router as trajectory_router
 from .config import settings
+from .paths import store
 from .services import cleanup, health, ui_settings
 
 app = FastAPI(title="GNSS-B210", version="0.1.0")
@@ -95,6 +96,7 @@ class UiSettingsPatch(BaseModel):
 def get_settings() -> dict:
     return {
         "root": str(settings.root),
+        "layout": store().describe(),
         "host": settings.host,
         "port": settings.port,
         "device_serial": settings.device_serial,

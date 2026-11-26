@@ -7,17 +7,17 @@ import shutil
 import urllib.error
 import urllib.request
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import UploadFile
 
-from ..config import settings
+from ..paths import store
 from ..storage import atomic_write_json, read_json
 
 
 def eph_dir() -> Path:
-    return settings.data / "eph"
+    return store().ephemeris
 
 
 def _sha256(path: Path) -> str:

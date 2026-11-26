@@ -1,145 +1,200 @@
-# 存储占用与清理（Storage）
+# 存储体系（Storage Layout）
 
-信号模拟会产生很大的 IQ 文件：`gnss-sim` 输出 interleaved int16 I/Q，
-**4 字节/采样**，所以
+> 目标：把「配置、输入、共享素材、运行结果、临时数据、归档」分开，每个运行目录
+> 自包含、可整体搬走；清理按数据类别执行，不会误删输入，也不会因为删了库文件
+> 让历史任务无法复现。
 
-| 时长 | 2.5 Msps | 5 Msps |
-|---|---|---|
-| 30 s | 300 MB | 600 MB |
-| 90 s | 900 MB | 1.8 GB |
-| 300 s（持续流的分片） | 3 GB | 6 GB |
+## 1. 目录布局（v2）
 
-之前只有 `_cleanup_quick_jobs()` 在任务结束时删掉一部分 quick 任务，
-没有统一策略，也不看磁盘剩余，所以几天测试就会把根分区吃掉。
-现在所有删除都集中在 `backend/app/services/cleanup.py`：
+```
+GNSS_ROOT/
+├── config/                     # 小、重要、要备份
+│   ├── defaults.json
+│   ├── signal_profiles.json
+│   ├── storage.json            # 保留策略本体
+│   └── ui.json
+├── inputs/                     # 用户提供、不可再生（上传 IQ、参考文件）
+├── library/                    # 共享素材
+│   ├── ephemeris/eph_<sha10>/  # 星历，可重新下载
+│   ├── routes/
+│   ├── trajectories/
+│   ├── scenes/
+│   └── motion/
+├── runs/                       # 每次运行一个自包含目录
+│   ├── j_<hex>/                # 普通生成任务
+│   └── live_<UTC戳>/           # 持续发射会话
+├── tmp/                        # 一次性 scratch，统一 TTL
+├── archive/                    # 冷数据（可指向另一块盘/网络盘）
+├── logs/  cal/  fpga/          # 运维数据
+└── .storage-layout             # 布局标记（内容：2）
+```
 
-- Web 控制台「存储 / 清理」页可以看占用、改策略、预览并执行清理；
-- 后端每完成一个任务、以及后台每 N 分钟自动 sweep 一次；
-- 生成前估算所需空间，不够时先回收，再不够就明确报错，不会写到磁盘满；
-- `scripts/cleanup.sh` 提供同样的能力给 SSH / cron 使用。
+### 运行目录（自包含）
 
-## 1. 数据在哪
+```
+runs/j_1a2b3c4d5e/
+├── job.json        # schema=2, 参数、状态、inputs[]、outputs[]
+├── inputs/         # 本次实际使用的星历/轨迹副本
+│   ├── ephemeris.rnx
+│   └── trajectory.csv
+├── out/            # rf.iq, truth.csv, rf.sigmf-meta, manifest.json
+├── run.log
+├── events.ndjson
+└── tx.log
+```
 
-| 路径 | 内容 | 是否自动清理 |
-|---|---|---|
-| `jobs/j_*/out/rf.iq` | IQ 大文件 | 是（按策略） |
-| `jobs/j_*/out/{truth.csv,manifest.json,rf.sigmf-meta}` | 元数据 | 随任务删除 |
-| `jobs/j_*/{job.json,run.log,events.ndjson,tx.log}` | 任务记录/日志 | 随任务删除 |
-| `jobs/live_*/` | 持续发射的日志/truth 副本 | 只保留最新 `keep_live` 个 |
-| `jobs/out/` | 手工 CLI 遗留产物 | 超过 `max_age_days` 删除 |
-| `/dev/shm/gnss_live_*` | 持续发射的临时分片（tmpfs） | 非当前会话的残留会删除 |
-| `data/out/` | 早期手工产物 | **不自动删除**，需手动确认 |
-| `data/in/` | 导入的原始数据 | **不自动删除** |
-| `data/eph/` | 星历 | **不自动删除** |
-| `logs/`、`cal/`、`fpga/` | 运行日志/校准/FPGA 备份 | **不自动删除** |
+`job.json` 里的输入路径是**相对路径**，所以 `runs/<id>/` 可以整个 `mv` /
+`rsync` / 打包归档，之后再放回去仍然可用。
 
-安全约束：
+```json
+{
+  "schema": 2,
+  "kind": "job",
+  "id": "j_1a2b3c4d5e",
+  "state": "finished",
+  "params": { "signal": "GPS L1 C/A", "duration_s": 90, "fs": 2500000 },
+  "inputs": [
+    {"role": "ephemeris", "source": "/…/library/ephemeris/eph_x/nav.rnx",
+     "path": "inputs/ephemeris.rnx", "bytes": 108632, "sha256": "…"}
+  ],
+  "outputs": [{"name": "rf.iq", "bytes": 900000000}]
+}
+```
 
-1. 只会删除 `GNSS_ROOT` 下的任务目录和 `/dev/shm/gnss_live_*`；
-2. `queued/running` 的任务、当前会话的 `job_id` / `stream_dir` 永不删除；
-3. 先删 IQ，必要时才删整个任务目录，`truth.csv` / `manifest` / 日志优先保留；
-4. `data/eph`、`data/in`、`cal`、`fpga` 不在自动清理范围内。
+持续发射会话结束后只保留小文件（truth/tx.log/generate.log/manifest + `run.json`），
+分片在会话结束时删除；`tmp/` 或 `/dev/shm` 里残留的分片由 sweep 兜底。
 
-## 2. 默认策略（`data/config/storage.json`）
+## 2. 数据分类与生命周期
+
+| 类别 | 路径 | 可再生 | 默认保留 | 自动清理 |
+|---|---|---|---|---|
+| 配置 | `config/` | 否 | 永久 | 否 |
+| 用户输入 | `inputs/` | 否 | 永久 | 否，需人工确认 |
+| 星历库 | `library/ephemeris/` | 是 | 最新 5 个 / 30 天 | 可开关（默认关） |
+| 路线/轨迹/场景 | `library/*` | 否 | 永久 | 否 |
+| 运行记录 | `runs/` | 部分 | 最新 5 个 / 40 GB / 14 天 | 是，先删 IQ |
+| 临时数据 | `tmp/` | 是 | 24 小时 | 是 |
+| 归档 | `archive/` | — | 手动 | 否 |
+| 日志 | `logs/` | — | 200 MB | 轮转 |
+
+策略文件 `config/storage.json`（Web「存储 / 清理」页可直接改）：
 
 | 字段 | 默认 | 含义 |
 |---|---|---|
-| `auto_clean` | `true` | 任务结束 + 后台定时自动 sweep |
-| `sweep_interval_min` | `30` | 后台巡检间隔（分钟） |
-| `min_free_gb` | `15` | 根分区剩余低于此值触发紧急回收 |
-| `max_total_gb` | `40` | `jobs/` 总量上限，超出时从最旧的开始删 |
-| `max_age_days` | `14` | 整任务保留天数 |
-| `keep_newest` | `5` | 无论超限都保留最新 N 个任务目录 |
-| `keep_iq_newest` | `2` | 只保留最新 N 个任务的 IQ |
-| `purge_iq_after_hours` | `48` | 任何 IQ 最多保留的小时数（元数据仍保留） |
-| `keep_live` | `5` | 保留最新 N 个 `live_*` 记录 |
-| `clean_shm` | `true` | 清理 `/dev/shm` 中的残留分片 |
+| `auto_clean` | `true` | 任务结束 + 定时 sweep |
+| `sweep_interval_min` | `30` | 巡检间隔（分钟） |
+| `min_free_gb` | `15` | 剩余空间低于此值触发紧急回收 |
+| `max_total_gb` | `40` | `runs/` 总量上限 |
+| `max_age_days` | `14` | 整个运行目录保留天数 |
+| `keep_newest` | `5` | 无论超限都保留最新 N 个 |
+| `keep_iq_newest` | `2` | 只保留最新 N 个运行的 IQ |
+| `purge_iq_after_hours` | `48` | 任何 IQ 最多保留小时数 |
+| `keep_live` | `5` | 保留最新 N 个 live 记录 |
+| `clean_shm` | `true` | 清理 `/dev/shm` 残留分片 |
+| `tmp_max_age_hours` | `24` | `tmp/` 保留小时数 |
+| `prune_ephemeris_days` | `0` | 星历 LRU 天数，0 = 关闭 |
+| `keep_ephemeris` | `5` | 星历至少保留最新 N 个 |
 
-一次 90 s / 2.5 Msps 的模拟约 0.9 GB，默认策略下稳态占用大约
-「2 个 IQ + 少量元数据」≈ 2 GB，远低于手工测试时的水平。
-如果经常做 300 s / 5 Msps 的持续发射，建议把 `max_total_gb` 调到 60–80。
+安全约束：
 
-## 3. Web 控制台
+1. 只会删除 `runs/`、`tmp/`、`/dev/shm/{gnss_,}live_*`、以及可选的
+   `library/ephemeris/`，其他路径一律拒绝；
+2. `queued/running` 的运行和当前会话的 `stream_dir` 永不删除；
+3. 先删 IQ，必要时才删整个运行目录，truth/manifest/日志优先保留；
+4. `inputs/`、`config/`、`library/{routes,trajectories,scenes,motion}` 不在自动清理范围内。
 
-侧边栏「存储 / 清理」：
+## 3. 临时数据
 
-- 顶部卡片：根分区剩余、`jobs` 总量、IQ 总量、按当前策略可回收量；
-- 占用分布：`jobs` / `data/out` / `data/in` / `data/eph` / 日志…；
-- 清理策略：直接编辑并保存（写入 `data/config/storage.json`）；
-- 任务数据表：每个任务的大小、年龄、是否还有 IQ，可单个「清 IQ」或删除；
-- 「预览清理」只显示计划动作；「立即清理」才真正执行。
-
-## 4. API
-
-| 方法 | 路径 | 说明 |
+| 位置 | 内容 | 说明 |
 |---|---|---|
-| GET | `/api/v1/storage` | 占用报告 + 当前策略 + 预演计划（`plan`） |
-| GET/PUT | `/api/v1/storage/policy` | 读取/修改策略 |
-| POST | `/api/v1/storage/cleanup` | `{dry_run:true}` 预览；`dry_run:false` 执行 |
-| POST | `/api/v1/storage/jobs/{dir}/iq` | 只清理一个任务的 IQ |
-| DELETE | `/api/v1/storage/jobs/{dir}` | 删除一个任务目录（运行中返回 409） |
+| `tmp/live_<戳>/` | 持续发射分片 `chunk_*.iq`、`build/` | `/dev/shm` 空间不足时回退到这里 |
+| `/dev/shm/gnss_live_<戳>/` | 同上 | 默认优先，tmpfs，不落盘 |
+| `tmp/legacy/` | 迁移时收进来的旧 `val/` 等 | 24 小时后自动清 |
 
-`{dir}` 用目录名（`j_xxx` / `live_xxx`），与 `GET /api/v1/jobs` 里的 `id`
-一致。
+分片大小按约 3 GB/段计算（2.5 Msps → 300 s，4.092 Msps → 180 s，
+20.46 Msps → 30 s），最多预读 3 段 + 正在播放 1 段。
+
+## 4. 从 v1 迁移
+
+v1 是旧布局（`data/{config,in,eph,routes,trajectories,out,val}` + `jobs/`）。
+代码在 `.storage-layout` 标记缺失时按以下顺序判断：
+
+1. `data/` 或 `jobs/` 存在 → 仍按 v1 读写（不会“数据消失”）；
+2. 都不存在、但有 `runs/` → v2；
+3. 全新目录 → v2。
+
+迁移只移动目录（同一文件系统内瞬间完成，不复制 IQ），并写清单：
+
+```bash
+cd /home/emba/workspace/gnss/app
+
+./scripts/storage.sh migrate             # 预览：会移到哪
+./scripts/storage.sh migrate --apply     # 执行（建议先停 gnss-web）
+```
+
+映射关系：
+
+| v1 | v2 |
+|---|---|
+| `data/config/` | `config/` |
+| `data/in/` | `inputs/` |
+| `data/eph/` | `library/ephemeris/` |
+| `data/{routes,trajectories,scenes,motion}/` | `library/*` |
+| `data/out/` | `archive/legacy/data-out/` |
+| `data/val/` | `tmp/legacy/data-val/` |
+| `jobs/j_*` | `runs/j_*` |
+| `jobs/live_*` | `runs/live_*` |
+| `jobs/out/` | `archive/legacy/jobs-out/` |
+| `jobs/gnss_live_*` | `tmp/legacy/` |
+
+执行前后：
+
+- 有 `queued/running` 任务或仍有分片的持续发射会话时**拒绝执行**，可用 `--force` 跳过；
+- 每次执行在 `archive/legacy/migration-<ts>.json` 写清单；
+- 成功后才写 `.storage-layout`；中断的话下次仍按 v1 启动，可重跑；
+- 回滚：按清单反移目录并删除 `.storage-layout`。
 
 ## 5. 命令行
 
 ```bash
 cd /home/emba/workspace/gnss/app
 
-./scripts/cleanup.sh                 # 预览（不删除）
-./scripts/cleanup.sh --report        # 占用报告
-./scripts/cleanup.sh --apply         # 执行清理
-./scripts/cleanup.sh --json --apply  # 机器可读结果
-./scripts/cleanup.sh --set keep_iq_newest=1 --apply   # 临时覆盖
+./scripts/storage.sh report              # 占用报告（只读）
+./scripts/storage.sh plan                # 预览清理动作
+./scripts/storage.sh apply               # 执行清理
+./scripts/storage.sh migrate [--apply]   # 布局迁移
 ```
 
-放到 cron 里每天补一刀（自动 sweep 已足够，仅作兜底）：
+等价旧入口仍然保留：`./scripts/cleanup.sh [--report|--apply]`。
 
-```cron
-15 4 * * * /home/emba/workspace/gnss/app/scripts/cleanup.sh --apply >>/home/emba/workspace/gnss/logs/cleanup.log 2>&1
-```
+可选环境变量：
 
-## 6. 服务器层面的空间
+| 变量 | 作用 |
+|---|---|
+| `GNSS_ROOT` | 数据根目录（默认 `~/workspace/gnss`） |
+| `GNSS_TMP_DIR` | 临时目录（默认 `$GNSS_ROOT/tmp`，可指向 tmpfs/另一块盘） |
+| `GNSS_ARCHIVE_DIR` | 归档目录（默认 `$GNSS_ROOT/archive`，可指向大容量盘） |
+| `GNSS_STORAGE_LAYOUT` | 强制 `1` 或 `2`，一般不需要 |
 
-GNSS 项目本身（`/home/emba/workspace/gnss`）通常只有几个 GB，真正的大头往往在
-系统层。用只读脚本排查：
+## 6. Web 控制台
 
-```bash
-cd /home/emba/workspace/gnss/app
-./scripts/disk-report.sh
-```
+侧边栏「存储 / 清理」：
 
-2026-11-24 实测该服务器（`/dev/sdb2` 457 G，剩余 107 G）的大头：
+- 顶部卡片：根分区剩余、`runs` 总量、IQ 总量、归档/临时占用、按策略可回收量；
+- 占用分布：`runs` / `library/*` / `inputs` / `config` / `tmp` / `archive` / 日志；
+- 清理策略：直接编辑保存（写入 `config/storage.json`）；
+- 运行记录表：每个目录的大小、年龄、是否还有 IQ，可单独清 IQ 或删除；
+- 「预览清理」只显示计划动作；「立即清理」才真正执行。
 
-| 位置 | 占用 | 说明 |
-|---|---|---|
-| `/var/lib/docker` | 115 GB | 63 个镜像，98% 未被运行中的容器使用 |
-| `/home/emba/workspace` | 108 GB | `firmware_scan` 31 G、`NoFirmware` 29 G、`emba` 12 G… |
-| `/tmp` | 21 GB | `single300`、`nai300` 等测试 IQ 残留 |
-| `/usr` | 33 GB | 系统与 CUDA |
-| `/var/cuda-repo-...` | 3.8 GB | 已安装的 CUDA 本地仓库，可删 |
+## 7. 常见问题
 
-常见回收命令（**执行前确认**）：
+**为什么 IQ 生成在 `tmp/` 而不是 `runs/`？**
+持续发射的 IQ 是中间产物，播完即弃；`runs/` 只留小文件。普通任务仍直接写入
+`runs/<id>/out/`，因为它本身就是最终产物。
 
-```bash
-# 未被任何容器使用的镜像/构建缓存/悬空卷
-sudo docker system df
-sudo docker image prune -a          # 会删除旧 EMBA、yakit、mobsf 等镜像
-sudo docker builder prune -f
-sudo docker volume prune
+**删了星历，历史任务还能复现吗？**
+能。每个运行目录的 `inputs/` 里有当时使用的星历/轨迹副本和 sha256。
 
-# 日志
-sudo journalctl --vacuum-size=200M
-
-# 测试残留（先看再删）
-du -sh /tmp/*/ | sort -h | tail
-rm -rf /tmp/single300 /tmp/nai300 /tmp/gal8s ...
-
-# apt / snap 旧版本
-sudo apt clean
-sudo snap list --all        # 手动禁用旧 revision 后 snap set system refresh.retain=2
-```
-
-注意：`/data` 是另一块盘（1.8 T），`/data/Backup` 里有一份约 184 G 的整机备份，
-与根分区空间无关。
+**波动盘/容量盘怎么接？**
+把 `GNSS_ARCHIVE_DIR` 指过去，`archive/legacy` 归档和手动归档都落在那里；
+`GNSS_TMP_DIR` 可指向 tmpfs 或独立 SSD。

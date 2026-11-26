@@ -26,8 +26,10 @@ class Settings:
         self.web_dist = Path(__file__).resolve().parents[2] / "web" / "dist"
 
     def ensure_dirs(self) -> None:
-        for path in (self.data, self.jobs, self.logs, self.cal, self.fpga):
-            path.mkdir(parents=True, exist_ok=True)
+        # Imported lazily: paths -> config would otherwise be circular.
+        from .paths import store
+
+        store().ensure()
 
 
 settings = Settings()

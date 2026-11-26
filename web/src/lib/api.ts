@@ -559,6 +559,9 @@ export type StoragePolicy = {
   purge_iq_after_hours: number
   keep_live: number
   clean_shm: boolean
+  tmp_max_age_hours?: number
+  prune_ephemeris_days?: number
+  keep_ephemeris?: number
 }
 
 export type StorageDisk = {
@@ -617,6 +620,7 @@ export type CleanupResult = {
 
 export type StorageReport = {
   scanned_at: string
+  layout?: { version: number; root: string; tmp: string; archive: string; runs: string }
   disk: StorageDisk
   shm: StorageDisk & { orphans: { path: string; bytes: number }[] }
   categories: StorageCategory[]
@@ -625,6 +629,8 @@ export type StorageReport = {
     iq_bytes: number
     meta_bytes: number
     data_out_bytes: number
+    archive_bytes?: number
+    tmp_bytes?: number
     logs_bytes: number
   }
   jobs: StorageJobEntry[]

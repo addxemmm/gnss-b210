@@ -23,11 +23,12 @@
 /home/emba/workspace/gnss/
 ├── repo/app.git           # bare 仓库
 ├── app/                   # post-receive checkout（部署树）
-├── data/
-│   ├── in/                # 上传/待发射 IQ
-│   ├── out/               # 生成的 IQ/truth
-│   └── eph/               # 星历缓存
-├── jobs/                  # 任务队列/结果
+├── config/                # defaults/ui/storage/signal_profiles
+├── inputs/                # 上传数据、不可再生
+├── library/               # eph/ routes/ trajectories/ scenes/ motion/
+├── runs/                  # 每次任务/会话，自包含目录
+├── tmp/                   # 临时分片与编译目录（TTL）
+├── archive/               # 冷归档（可指向另一块盘）
 ├── logs/                  # 非 journal 日志
 ├── cal/                   # 校准
 ├── fpga/                  # 自定义 FPGA + known_good.md5
@@ -35,6 +36,9 @@
 ├── releases/              # 可选：原子发布
 └── backups/               # 备份
 ```
+
+旧布局（`data/` + `jobs/`）由 `scripts/storage.sh migrate` 迁移，详见
+`docs/STORAGE.md`。
 
 权限：`750 emba:emba`；`fpga/` 建议 `root:emba 555`（防误改）。
 

@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ..config import settings
+from ..paths import store
 from ..storage import atomic_write_json, read_json
 
 GiB = 1024**3
@@ -39,13 +39,13 @@ DEFAULT_POLICY: dict[str, Any] = {
     "sweep_interval_min": 30.0,
     # Emergency floor on the filesystem that holds GNSS_ROOT.
     "min_free_gb": 15.0,
-    # Hard cap for <root>/jobs.  Older jobs are removed once it is exceeded.
+    # Hard cap for the runs directory.  Older runs are removed once exceeded.
     "max_total_gb": 40.0,
-    # Whole job directories older than this are removed.
+    # Whole run directories older than this are removed.
     "max_age_days": 14.0,
-    # Never delete the newest N jobs, even when over the size cap.
+    # Never delete the newest N runs, even when over the size cap.
     "keep_newest": 5,
-    # Keep IQ only for the newest N jobs...
+    # Keep IQ only for the newest N runs...
     "keep_iq_newest": 2,
     # ... and never keep an IQ longer than this (metadata is kept).
     "purge_iq_after_hours": 48.0,
@@ -53,6 +53,11 @@ DEFAULT_POLICY: dict[str, Any] = {
     "keep_live": 5,
     # Remove orphan chunk streams left in /dev/shm.
     "clean_shm": True,
+    # Delete scratch directories/files in <root>/tmp older than this.
+    "tmp_max_age_hours": 24.0,
+    # Optional LRU pruning of downloaded ephemerides (0 disables it).
+    "prune_ephemeris_days": 0.0,
+    "keep_ephemeris": 5,
 }
 
 POLICY_FIELDS = tuple(DEFAULT_POLICY)
@@ -67,7 +72,7 @@ _sweep_lock = threading.Lock()
 
 
 def policy_path() -> Path:
-    return settings.data / "config" / "storage.json"
+    return store().config / "storage.json"
 
 
 def load_policy() -> dict[str, Any]:
@@ -165,8 +170,8 @@ def _iq_bytes(path: Path) -> int:
 
 
 def _job_entries() -> list[dict[str, Any]]:
-    """Describe every directory under <root>/jobs."""
-    root = settings.jobs
+    """Describe every directory under the layout's runs directory."""
+    root = store().runs
     entries: list[dict[str, Any]] = []
     if not root.exists():
         return entries
@@ -270,19 +275,34 @@ def _is_within(path: Path, root: Path) -> bool:
 
 
 def _remove_tree(path: Path) -> int:
-    """Delete a job/live directory, refusing anything outside <root>/jobs."""
-    if not _is_within(path, settings.jobs):
-        raise ValueError(f"refusing to delete outside {settings.jobs}: {path}")
+    """Delete a run/live directory, refusing anything outside runs/."""
+    runs = store().runs
+    if not _is_within(path, runs):
+        raise ValueError(f"refusing to delete outside {runs}: {path}")
     size, _ = _dir_size(path)
     shutil.rmtree(path, ignore_errors=True)
     return size
 
 
 def _remove_shm(path: Path) -> int:
-    if path.parent.resolve() != SHM.resolve() or not path.name.startswith("gnss_live_"):
+    if path.parent.resolve() != SHM.resolve() or not path.name.startswith(
+        ("gnss_live_", "live_")
+    ):
         raise ValueError(f"refusing to delete {path}")
     size, _ = _dir_size(path)
     shutil.rmtree(path, ignore_errors=True)
+    return size
+
+
+def _remove_tmp(path: Path) -> int:
+    tmp = store().tmp
+    if not _is_within(path, tmp):
+        raise ValueError(f"refusing to delete outside {tmp}: {path}")
+    size, _ = _dir_size(path)
+    if path.is_dir():
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        path.unlink(missing_ok=True)
     return size
 
 
@@ -294,7 +314,7 @@ def _purge_iq(entry: dict[str, Any], dry_run: bool) -> int:
     for pattern in ("*.iq", "*.iq.tmp", "*.iq8", "*.sigmf-data"):
         leftovers.extend(job_path.rglob(pattern))
     for p in leftovers:
-        if not _is_within(p, settings.jobs):
+        if not _is_within(p, store().runs):
             continue
         try:
             size = p.stat().st_size
@@ -325,23 +345,41 @@ def _purge_iq(entry: dict[str, Any], dry_run: bool) -> int:
 # --------------------------------------------------------------------------- #
 
 
-CATEGORIES = (
-    ("jobs", "任务数据（jobs）", "jobs"),
-    ("data_out", "生成产物（data/out）", "data/out"),
-    ("data_in", "导入数据（data/in）", "data/in"),
-    ("ephemeris", "星历（data/eph）", "data/eph"),
-    ("trajectories", "轨迹（data/trajectories）", "data/trajectories"),
-    ("routes", "路线（data/routes）", "data/routes"),
-    ("logs", "日志（logs）", "logs"),
-    ("cal", "校准（cal）", "cal"),
-)
+def _categories() -> tuple[tuple[str, str, Path], ...]:
+    """Data classes shown in the report, resolved for the active layout."""
+    st = store()
+    if st.version == 2:
+        return (
+            ("jobs", "运行记录（runs）", st.runs),
+            ("library_ephemeris", "星历库（library/ephemeris）", st.ephemeris),
+            ("library_routes", "路线（library/routes）", st.routes),
+            ("library_trajectories", "轨迹（library/trajectories）", st.trajectories),
+            ("library_scenes", "场景（library/scenes）", st.scenes),
+            ("library_motion", "运动模板（library/motion）", st.motion),
+            ("inputs", "导入数据（inputs）", st.inputs),
+            ("config", "配置（config）", st.config),
+            ("tmp", "临时数据（tmp）", st.tmp),
+            ("archive", "归档（archive）", st.archive),
+            ("logs", "日志（logs）", st.logs),
+            ("cal", "校准（cal）", st.cal),
+        )
+    return (
+        ("jobs", "任务数据（jobs）", st.legacy_jobs),
+        ("data_out", "生成产物（data/out）", st.legacy_data / "out"),
+        ("data_in", "导入数据（data/in）", st.legacy_data / "in"),
+        ("ephemeris", "星历（data/eph）", st.legacy_data / "eph"),
+        ("trajectories", "轨迹（data/trajectories）", st.legacy_data / "trajectories"),
+        ("routes", "路线（data/routes）", st.legacy_data / "routes"),
+        ("logs", "日志（logs）", st.logs),
+        ("cal", "校准（cal）", st.cal),
+    )
 
 
 def report() -> dict[str, Any]:
+    st = store()
     entries = _job_entries()
     categories = []
-    for key, label, rel in CATEGORIES:
-        path = settings.root / rel
+    for key, label, path in _categories():
         size, files = _dir_size(path)
         categories.append(
             {
@@ -355,19 +393,22 @@ def report() -> dict[str, Any]:
 
     job_bytes = sum(c["bytes"] for c in categories if c["key"] == "jobs")
     iq_bytes = sum(e["iq_bytes"] for e in entries)
-    data_out = next((c["bytes"] for c in categories if c["key"] == "data_out"), 0)
-    logs = next((c["bytes"] for c in categories if c["key"] == "logs"), 0)
+    by_key = {c["key"]: c["bytes"] for c in categories}
+    data_out = by_key.get("data_out", by_key.get("archive", 0))
+    archive_bytes = by_key.get("archive", data_out)
+    tmp_bytes = by_key.get("tmp", 0)
+    logs = by_key.get("logs", 0)
 
     shm = _disk(SHM)
     orphans = []
     if SHM.is_dir():
-        for p in sorted(SHM.glob("gnss_live_*")):
+        for p in sorted(SHM.glob("gnss_live_*")) + sorted(SHM.glob("live_*")):
             size, _ = _dir_size(p)
             orphans.append({"path": str(p), "bytes": size})
 
     warnings: list[str] = []
     policy = load_policy()
-    root_disk = _disk(settings.root)
+    root_disk = _disk(st.root)
     if root_disk["free_gb"] < float(policy["min_free_gb"]):
         warnings.append(
             f"根分区剩余 {root_disk['free_gb']} GB，低于保留阈值 "
@@ -384,6 +425,7 @@ def report() -> dict[str, Any]:
 
     return {
         "scanned_at": _now().isoformat().replace("+00:00", "Z"),
+        "layout": st.describe(),
         "disk": root_disk,
         "shm": {**shm, "orphans": orphans},
         "categories": categories,
@@ -392,6 +434,8 @@ def report() -> dict[str, Any]:
             "iq_bytes": iq_bytes,
             "meta_bytes": max(0, job_bytes - iq_bytes),
             "data_out_bytes": data_out,
+            "archive_bytes": archive_bytes,
+            "tmp_bytes": tmp_bytes,
             "logs_bytes": logs,
         },
         "jobs": entries,
@@ -535,7 +579,7 @@ def _sweep_locked(
 
     # 5) Orphan streams in /dev/shm.
     if pol["clean_shm"] and SHM.is_dir():
-        for p in sorted(SHM.glob("gnss_live_*")):
+        for p in sorted(SHM.glob("gnss_live_*")) + sorted(SHM.glob("live_*")):
             if str(p.resolve()) in protected:
                 continue
             size, _ = _dir_size(p)
@@ -550,6 +594,72 @@ def _sweep_locked(
             )
             if not dry_run:
                 _remove_shm(p)
+
+    layout = store()
+
+    # 5b) Scratch data in <root>/tmp (build dirs, live chunks, experiments).
+    tmp_hours = float(pol.get("tmp_max_age_hours") or 0)
+    if tmp_hours > 0 and layout.tmp.is_dir():
+        cutoff_ts = now.timestamp() - tmp_hours * 3600
+        for p in sorted(layout.tmp.iterdir()):
+            try:
+                if str(p.resolve()) in protected or p.stat().st_mtime > cutoff_ts:
+                    continue
+            except OSError:
+                continue
+            size, _ = _dir_size(p)
+            actions.append(
+                {
+                    "action": "delete_tmp",
+                    "id": p.name,
+                    "path": str(p),
+                    "bytes": size,
+                    "reason": f"临时数据超过 {tmp_hours:g} h",
+                }
+            )
+            if not dry_run:
+                _remove_tmp(p)
+
+    # 5c) Optional LRU pruning of downloaded ephemerides.  Runs keep their own
+    # copy under inputs/, so removing a library entry never breaks a run.
+    eph_days = float(pol.get("prune_ephemeris_days") or 0)
+    if eph_days > 0 and layout.ephemeris.is_dir():
+        cutoff_ts = now.timestamp() - eph_days * 86400
+        eph_dirs = sorted(
+            (p for p in layout.ephemeris.iterdir() if p.is_dir()),
+            key=lambda p: p.stat().st_mtime,
+        )
+        keep_eph = max(0, int(pol.get("keep_ephemeris") or 0))
+        eligible = eph_dirs[: max(0, len(eph_dirs) - keep_eph)] if keep_eph else eph_dirs
+        try:
+            current_eph = str(
+                (read_json(layout.config / "defaults.json", {}) or {}).get(
+                    "ephemeris_id"
+                )
+                or ""
+            )
+        except (OSError, ValueError):
+            current_eph = ""
+        for p in eligible:
+            if p.name == current_eph:
+                continue
+            try:
+                if p.stat().st_mtime > cutoff_ts:
+                    continue
+            except OSError:
+                continue
+            size, _ = _dir_size(p)
+            actions.append(
+                {
+                    "action": "delete_ephemeris",
+                    "id": p.name,
+                    "path": str(p),
+                    "bytes": size,
+                    "reason": f"星历超过 {eph_days:g} 天未使用",
+                }
+            )
+            if not dry_run:
+                shutil.rmtree(p, ignore_errors=True)
 
     # 6) Stray partial downloads inside job dirs.
     cutoff = time.time() - 3600
@@ -577,7 +687,7 @@ def _sweep_locked(
 
     # 7) Emergency: keep the filesystem above min_free_gb.
     reserve = int(float(pol["min_free_gb"]) * GiB)
-    disk = _disk(settings.root)
+    disk = _disk(layout.root)
     planned = sum(a["bytes"] for a in actions)
     free_after = disk["free_gb"] * GiB + (planned if dry_run else 0)
     if free_after < reserve:
@@ -612,13 +722,13 @@ def _sweep_locked(
     freed_bytes = sum(a["bytes"] for a in actions)
     final_free = disk["free_gb"] + (freed_bytes / GiB if dry_run else 0)
     if not dry_run:
-        final_free = _disk(settings.root)["free_gb"]
+        final_free = _disk(layout.root)["free_gb"]
 
     return {
         "dry_run": dry_run,
         "freed_bytes": freed_bytes,
         "actions": actions,
-        "disk": _disk(settings.root),
+        "disk": _disk(layout.root),
         "free_gb_after": round(final_free, 2),
         "policy": pol,
     }
@@ -676,11 +786,12 @@ def ensure_space(need_bytes: int, policy: dict[str, Any] | None = None) -> dict[
     """Free room for a new run, raising when even a full sweep is not enough."""
     pol = {**DEFAULT_POLICY, **(policy or load_policy())}
     reserve = int(float(pol["min_free_gb"]) * GiB)
-    free = shutil.disk_usage(settings.root).free
+    root = store().root
+    free = shutil.disk_usage(root).free
     if free >= need_bytes + reserve:
         return {"ok": True, "free_gb": round(free / GiB, 2), "cleanup": None}
     cleaned = sweep(dry_run=False, policy=pol)
-    free = shutil.disk_usage(settings.root).free
+    free = shutil.disk_usage(root).free
     if free < need_bytes:
         raise RuntimeError(
             "磁盘空间不足：本次生成需要 "

@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from .config import settings
+from .paths import store
 
 
 def atomic_write_json(path: Path, data: Any) -> None:
@@ -43,8 +43,8 @@ def list_json(dir_path: Path) -> list[dict]:
 
 
 def routes_dir() -> Path:
-    return settings.data / "routes"
+    return store().routes
 
 
 def scenes_dir() -> Path:
-    return settings.data / "scenes"
+    return store().scenes

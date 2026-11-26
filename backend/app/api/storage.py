@@ -19,6 +19,9 @@ class PolicyPatch(BaseModel):
     purge_iq_after_hours: float | None = Field(default=None, ge=0.1, le=87_600)
     keep_live: int | None = Field(default=None, ge=1, le=10_000)
     clean_shm: bool | None = None
+    tmp_max_age_hours: float | None = Field(default=None, ge=0, le=87_600)
+    prune_ephemeris_days: float | None = Field(default=None, ge=0, le=3650)
+    keep_ephemeris: int | None = Field(default=None, ge=0, le=10_000)
 
 
 class CleanupRequest(BaseModel):

@@ -10,13 +10,13 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi import Path as ApiPath
 
-from ..config import settings
 from ..motion_models import (
     MotionProfile,
     TrajectoryRequest,
     TrajectoryResponse,
     preset_list,
 )
+from ..paths import store
 from ..services.motion import generate_trajectory
 from ..storage import atomic_write_json, list_json, read_json
 
@@ -26,7 +26,7 @@ PROFILE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def motion_dir() -> Path:
-    return settings.data / "motion"
+    return store().motion
 
 
 @router.get("/presets")

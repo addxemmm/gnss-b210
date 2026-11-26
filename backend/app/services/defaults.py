@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..config import settings
+from ..paths import store
 from ..storage import atomic_write_json, read_json
 from . import ephemeris as eph_service
 
@@ -261,7 +261,7 @@ PROFILE_EDITABLE = {
 
 
 def signal_profiles_path() -> Path:
-    return settings.data / "config" / "signal_profiles.json"
+    return store().config / "signal_profiles.json"
 
 
 def load_signal_profiles() -> dict[str, dict]:
@@ -331,7 +331,7 @@ EDITABLE = set(DEFAULT_DOC)
 
 
 def defaults_path() -> Path:
-    return settings.data / "config" / "defaults.json"
+    return store().config / "defaults.json"
 
 
 def load() -> dict:

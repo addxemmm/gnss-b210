@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..config import settings
+from ..paths import store
 from ..storage import atomic_write_json, read_json
 
 DEFAULT_UI = {
@@ -22,7 +22,7 @@ EDITABLE = set(DEFAULT_UI)
 
 
 def path() -> Path:
-    return settings.data / "config" / "ui.json"
+    return store().config / "ui.json"
 
 
 def load() -> dict:

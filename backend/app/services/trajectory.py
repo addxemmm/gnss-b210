@@ -4,14 +4,14 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..config import settings
 from ..motion_models import TrajectoryRequest
+from ..paths import store
 from ..storage import atomic_write_json, read_json
 from .motion import generate_trajectory
 
 
 def traj_dir() -> Path:
-    return settings.data / "trajectories"
+    return store().trajectories
 
 
 def list_trajectories() -> list[dict]:
