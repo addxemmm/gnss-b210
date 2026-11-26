@@ -205,6 +205,17 @@ export default function Jobs() {
     }
   }
 
+  const confirmCleanup = (states: string[], label: string) => {
+    Modal.confirm({
+      title: label,
+      content: '将删除这些任务的 IQ/truth/日志文件，无法恢复。',
+      okText: '清理',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: () => cleanupFinished(states),
+    })
+  }
+
   const startRename = (job: Job) => {
     setRenameTarget(job)
     setRenameValue(job.name)
@@ -302,8 +313,17 @@ export default function Jobs() {
                   { key: 'failed', label: `只清理失败/停止（${counts.failed + counts.stopped}）` },
                 ],
                 onClick: ({ key }) => {
-                  if (key === 'ended') cleanupFinished(['finished', 'failed', 'stopped'])
-                  else cleanupFinished(['failed', 'stopped'])
+                  if (key === 'ended') {
+                    confirmCleanup(
+                      ['finished', 'failed', 'stopped'],
+                      `清理全部已结束任务（${finishedCount} 个）`,
+                    )
+                  } else {
+                    confirmCleanup(
+                      ['failed', 'stopped'],
+                      `清理失败/停止任务（${counts.failed + counts.stopped} 个）`,
+                    )
+                  }
                 },
               }}
             >
