@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Button,
@@ -25,10 +25,20 @@ import {
   startJob,
   type EphemerisMeta,
   type GnssCapabilities,
+  type GnssSignal,
   type TrajectoryMeta,
 } from '../lib/api'
 
 const { Text } = Typography
+
+/** Constellation order/labels for the grouped signal dropdown. */
+const SIGNAL_SYSTEM_ORDER = ['GPS', 'Galileo', 'BeiDou', 'GLONASS', 'QZSS', 'NavIC', 'SBAS']
+const SIGNAL_SYSTEM_LABEL: Record<string, string> = {
+  GPS: 'GPS',
+  Galileo: 'Galileo',
+  BeiDou: 'BeiDou 北斗',
+  GLONASS: 'GLONASS',
+}
 
 export default function Gnss() {
   const [eph, setEph] = useState<EphemerisMeta[]>([])
@@ -58,6 +68,29 @@ export default function Gnss() {
       })
     }
   }, [staticPoint, form])
+
+  const signalGroups = useMemo(() => {
+    const bySystem = new Map<string, GnssSignal[]>()
+    for (const s of caps?.signals ?? []) {
+      const list = bySystem.get(s.system)
+      if (list) list.push(s)
+      else bySystem.set(s.system, [s])
+    }
+    const rank = (system: string) => {
+      const index = SIGNAL_SYSTEM_ORDER.indexOf(system)
+      return index < 0 ? 99 : index
+    }
+    return [...bySystem.entries()]
+      .sort((a, b) => rank(a[0]) - rank(b[0]))
+      .map(([system, signals]) => ({
+        label: SIGNAL_SYSTEM_LABEL[system] ?? system,
+        options: signals.map((s) => ({
+          value: `${s.system} ${s.signal}`,
+          label: `${s.signal}${s.status === 'implemented' ? '' : '（规划中）'}`,
+          disabled: s.status !== 'implemented',
+        })),
+      }))
+  }, [caps])
 
   const submit = async () => {
     const v = await form.validateFields()
@@ -126,11 +159,9 @@ export default function Gnss() {
             <Col xs={24} md={12} xl={5}>
               <Form.Item name="signal" label="信号" initialValue="GPS L1 C/A">
                 <Select
-                  options={(caps?.signals ?? []).map((s) => ({
-                    value: `${s.system} ${s.signal}`,
-                    label: `${s.system} ${s.signal}${s.status === 'implemented' ? '（已实现）' : '（规划中）'}`,
-                    disabled: s.status !== 'implemented',
-                  }))}
+                  showSearch
+                  optionFilterProp="label"
+                  options={signalGroups}
                 />
               </Form.Item>
             </Col>
