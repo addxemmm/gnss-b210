@@ -259,11 +259,11 @@ export default function Jobs() {
       fs: p.fs,
       freq: p.freq,
       cn0: p.cn0,
-      gain: p.gain,
-      atten_db: p.atten_db,
-      max_sat: p.max_sat,
-      gal_max_sat: p.gal_max_sat,
-      bds_max_sat: p.bds_max_sat,
+      gain: p.gain ?? 85,
+      atten_db: p.atten_db ?? 0,
+      max_sat: p.max_sat ?? 12,
+      gal_max_sat: p.gal_max_sat ?? 8,
+      bds_max_sat: p.bds_max_sat ?? 10,
     })
     setEditOpen(true)
   }
