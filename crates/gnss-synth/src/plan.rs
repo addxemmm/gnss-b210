@@ -328,7 +328,7 @@ pub fn build_qzss_channels(
             .map_err(|e| anyhow::anyhow!("QZSS C/A code generation failed: {e}"))?;
         let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
         let amplitude = (2.0 * cn0_linear / sample_rate).sqrt();
-        let nav_msg = NavMessage::new_with_almanac(
+        let nav_msg = NavMessage::new_qzss(
             setup.eph.clone(),
             utc,
             iono,

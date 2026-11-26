@@ -67,6 +67,7 @@ pub fn build_subframe(
         0,
         0,
         &Almanac::default(),
+        None,
     )
     .0
 }
@@ -96,6 +97,7 @@ pub fn build_subframe_prev(
         prev29_in,
         prev30_in,
         &Almanac::default(),
+        None,
     )
 }
 
@@ -112,6 +114,7 @@ pub fn build_subframe_prev_alm(
     prev29_in: u8,
     prev30_in: u8,
     almanac: &Almanac,
+    qzss_almanac: Option<&Ephemeris>,
 ) -> ([u8; BITS_PER_SUBFRAME], (u8, u8)) {
     let mut words = [0u32; WORDS_PER_SUBFRAME];
     let mut prev29 = prev29_in & 1;
@@ -138,8 +141,8 @@ pub fn build_subframe_prev_alm(
         1 => subframe1_data(eph, wk),
         2 => subframe2_data(eph),
         3 => subframe3_data(eph),
-        4 => subframe4_data(iono, utc, page, sf_start_tow, almanac),
-        5 => subframe5_data(week, page, sf_start_tow, almanac),
+        4 => subframe4_data(iono, utc, page, sf_start_tow, almanac, qzss_almanac),
+        5 => subframe5_data(week, page, sf_start_tow, almanac, qzss_almanac),
         _ => (0, 0, 0, 0, 0, 0, 0, 0),
     };
 
@@ -230,7 +233,16 @@ fn subframe4_data(
     page: u8,
     sf_start_tow: f64,
     almanac: &Almanac,
+    qzss_almanac: Option<&Ephemeris>,
 ) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+    if let Some(eph) = qzss_almanac {
+        if page == 8 {
+            return qzss_almanac_words(eph, sf_start_tow);
+        }
+        // QZSS uses Data ID 3 for subframes 4/5; keep the other pages empty.
+        let header = (3u32 << 6) | (page as u32 & 0x3F);
+        return (header << 16, 0, 0, 0, 0, 0, 0, 0);
+    }
     if page == 18 {
         let header = (1u32 << 6) | 56u32;
         let alpha0 = signed(iono.alpha[0], 2f64.powi(-30), 8);
@@ -268,7 +280,15 @@ fn subframe5_data(
     page: u8,
     sf_start_tow: f64,
     almanac: &Almanac,
+    qzss_almanac: Option<&Ephemeris>,
 ) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+    if let Some(eph) = qzss_almanac {
+        if page == 8 {
+            return qzss_almanac_words(eph, sf_start_tow);
+        }
+        let header = (3u32 << 6) | (page as u32 & 0x3F);
+        return (header << 16, 0, 0, 0, 0, 0, 0, 0);
+    }
     if page == 25 {
         let header = (1u32 << 6) | 51u32;
         let wna = (week.rem_euclid(256)) as u32;
@@ -324,6 +344,57 @@ fn almanac_words(
         put(0, 11);
         put(0, 11);
     }
+    while bits.len() < 192 {
+        bits.push(0);
+    }
+    let word = |i: usize| -> u32 {
+        bits[i * 24..i * 24 + 24]
+            .iter()
+            .fold(0u32, |acc, &b| (acc << 1) | b as u32)
+    };
+    (
+        word(0),
+        word(1),
+        word(2),
+        word(3),
+        word(4),
+        word(5),
+        word(6),
+        word(7),
+    )
+}
+
+/// Pack one 192-bit QZSS almanac page (data ID = 3, SV ID 1..10).
+///
+/// QZSS uses the GPS page layout but a separate Data ID.  QZO satellites
+/// encode `e - 0.06` and `i0 - 0.25`; GEO satellites use zero references.
+fn qzss_almanac_words(
+    eph: &Ephemeris,
+    sf_start_tow: f64,
+) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+    let mut bits: Vec<u8> = Vec::with_capacity(192);
+    let mut put = |value: u32, n: u32| {
+        for i in (0..n).rev() {
+            bits.push(((value >> i) & 1) as u8);
+        }
+    };
+    put(3, 2); // data ID = 3 (QZSS)
+    put((eph.prn as u32) & 0x3F, 6); // SV ID 1..10
+    let geo = (199..=201).contains(&eph.prn);
+    let e_ref = if geo { 0.0 } else { 0.06 };
+    let i_ref = if geo { 0.0 } else { 0.25 };
+    let toa = ((sf_start_tow / 4096.0).round() as i64).rem_euclid(256) as u32;
+    put(0, 6); // L1 C/A healthy
+    put(signed(eph.e - e_ref, 2f64.powi(-21), 16), 16);
+    put(toa, 8);
+    put(signed(eph.i0 / PI - i_ref, 2f64.powi(-19), 16), 16);
+    put(signed(eph.omega_dot / PI, 2f64.powi(-38), 16), 16);
+    put(((eph.sqrt_a / 2f64.powi(-11)) as u32) & 0xFF_FFFF, 24);
+    put(signed(eph.omega0 / PI, 2f64.powi(-23), 24), 24);
+    put(signed(eph.omega / PI, 2f64.powi(-23), 24), 24);
+    put(signed(eph.m0 / PI, 2f64.powi(-23), 24), 24);
+    put(signed(eph.af0, 2f64.powi(-20), 11), 11);
+    put(signed(eph.af1, 2f64.powi(-38), 11), 11);
     while bits.len() < 192 {
         bits.push(0);
     }
@@ -452,6 +523,8 @@ pub struct NavMessage {
     iono: IonoParams,
     week: i32,
     almanac: Almanac,
+    /// When set, subframes 4/5 carry the QZSS almanac page (Data ID 3).
+    qzss_almanac: Option<Ephemeris>,
     cache: Option<Cache>,
 }
 
@@ -481,6 +554,28 @@ impl NavMessage {
             iono,
             week,
             almanac,
+            qzss_almanac: None,
+            cache: None,
+        }
+    }
+
+    /// Build a QZSS L1 C/A message stream.  The same ephemeris is used for
+    /// subframes 1-3 and for the QZSS almanac page (Data ID 3) in 4/5.
+    pub fn new_qzss(
+        eph: Ephemeris,
+        utc: UtcParams,
+        iono: IonoParams,
+        week: i32,
+        almanac: Almanac,
+    ) -> Self {
+        let qzss = eph.clone();
+        Self {
+            eph,
+            utc,
+            iono,
+            week,
+            almanac,
+            qzss_almanac: Some(qzss),
             cache: None,
         }
     }
@@ -520,9 +615,17 @@ impl NavMessage {
             let seq = ((frame_index + self.eph.prn as i64).rem_euclid(25) + 1) as u8;
             for k in 0..5u8 {
                 let subframe = k + 1;
-                let page = match subframe {
-                    4 | 5 => seq,
-                    _ => 1,
+                let page = if self.qzss_almanac.is_some() {
+                    if subframe == 4 || subframe == 5 {
+                        8
+                    } else {
+                        1
+                    }
+                } else {
+                    match subframe {
+                        4 | 5 => seq,
+                        _ => 1,
+                    }
                 };
                 let (sf, next) = build_subframe_prev_alm(
                     &self.eph,
@@ -535,6 +638,7 @@ impl NavMessage {
                     prev29,
                     prev30,
                     &self.almanac,
+                    self.qzss_almanac.as_ref(),
                 );
                 bits.extend_from_slice(&sf);
                 prev29 = next.0;
