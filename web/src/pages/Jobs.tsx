@@ -353,7 +353,7 @@ export default function Jobs() {
           loading={loading}
           size="middle"
           tableLayout="fixed"
-          scroll={{ x: 860 }}
+          scroll={{ x: 720 }}
           rowSelection={{
             selectedRowKeys: selected,
             onChange: (keys) => setSelected(keys as string[]),
@@ -383,7 +383,7 @@ export default function Jobs() {
               title: '状态',
               dataIndex: 'state',
               key: 'state',
-              width: 100,
+              width: 90,
               render: (state: string, row: Job) => {
                 const meta = STATE_META[state] ?? { label: state, color: 'default' }
                 const tag = <Tag color={meta.color}>{meta.label}</Tag>
@@ -394,20 +394,22 @@ export default function Jobs() {
               title: '创建时间',
               dataIndex: 'created_at',
               key: 'created_at',
-              width: 170,
+              width: 160,
+              responsive: ['xl'],
               render: (value: string) => <Text type="secondary">{formatTime(value)}</Text>,
             },
             {
               title: '大小',
               dataIndex: 'disk_bytes',
               key: 'disk_bytes',
-              width: 90,
+              width: 80,
+              responsive: ['md'],
               render: (value: number) => formatBytes(value),
             },
             {
               title: '操作',
               key: 'actions',
-              width: 170,
+              width: 130,
               render: (_: unknown, row: Job) => {
                 const running = row.state === 'running'
                 return (
