@@ -186,12 +186,92 @@ body,
 .console-side {
   width: 388px;
   flex: 0 0 388px;
-  overflow-y: auto;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding-right: 2px;
 }
+
+.console-signal-card {
+  flex: 0 0 auto;
+}
+
+.console-signal-card .constellation-picker {
+  margin-top: 8px;
+}
+
+.console-signal-card .constellation-tile {
+  padding: 6px 8px;
+  gap: 1px;
+}
+
+.console-signal-card .constellation-signals {
+  font-size: 10px;
+}
+
+.console-signal-card .signal-summary {
+  margin-top: 6px;
+}
+
+/* tabbed detail area: stays inside one screen, only its body scrolls */
+.side-tabs-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.side-tabs-card > .ant-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.side-tabs-card .ant-tabs {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.side-tabs-card .ant-tabs-nav {
+  margin-bottom: 6px;
+}
+
+.side-tabs-card .ant-tabs-tab {
+  padding: 6px 0;
+  font-size: 12.5px;
+}
+
+.side-tabs-card .ant-tabs-content-holder {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.side-tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 2px;
+}
+
+.side-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #eef1f5;
+}
+
+.console-dock {
+  flex: 0 0 auto;
+}
+
 
 .console-card {
   border-radius: 12px !important;
@@ -261,8 +341,8 @@ body,
 
 .preset-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
 }
 
 .preset-btn {
@@ -270,12 +350,12 @@ body,
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 7px 4px;
-  border-radius: 9px;
+  padding: 5px 2px;
+  border-radius: 8px;
   border: 1px solid #e8edf3;
   background: #fff;
   color: #3a4552;
-  font-size: 11.5px;
+  font-size: 10px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -294,7 +374,7 @@ body,
 }
 
 .preset-emoji {
-  font-size: 17px;
+  font-size: 14px;
   line-height: 1.1;
 }
 
@@ -556,9 +636,9 @@ body,
 
 .time-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-top: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 6px;
 }
 
 .time-grid > div {

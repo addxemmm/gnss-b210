@@ -18,6 +18,7 @@ import {
   Slider,
   Space,
   Switch,
+  Tabs,
   Tag,
   Tooltip,
   Typography,
@@ -325,6 +326,7 @@ export default function Console() {
   const [starting, setStarting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [defaultsOpen, setDefaultsOpen] = useState(false)
+  const [detailTab, setDetailTab] = useState<'point' | 'time' | 'tune'>('point')
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; lat: number; lon: number } | null>(
     null,
   )
@@ -1263,18 +1265,26 @@ export default function Console() {
       </div>
 
       <aside className="console-side">
-        <Card size="small" className="console-card" styles={{ body: { padding: 14 } }}>
+        <Card size="small" className="console-card console-signal-card" styles={{ body: { padding: 12 } }}>
           <Space align="center" style={{ width: '100%', justifyContent: 'space-between' }}>
-            <Space>
+            <Space size={6}>
               <ExperimentOutlined style={{ color: '#1677ff' }} />
               <Text strong>{mode === 'static' ? '静态定位模拟' : '路径运动模拟'}</Text>
             </Space>
-            <Tag color={signalImplemented ? 'blue' : 'orange'}>{signal}</Tag>
+            <Tooltip
+              title={
+                <div style={{ fontSize: 12, lineHeight: 1.6 }}>
+                  已实现：GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou
+                  B1I/B1C/B2a/B2b/B3I、GLONASS G1 C/A（单系统；L1C/B1C/B2a/B2b
+                  仅自检）；QZSS / NavIC 规划中。
+                </div>
+              }
+            >
+              <Tag color={signalImplemented ? 'blue' : 'orange'} style={{ marginInlineEnd: 0 }}>
+                {signal}
+              </Tag>
+            </Tooltip>
           </Space>
-          <Divider style={{ margin: '10px 0' }} />
-          <Text type="secondary" style={{ fontSize: 11.5 }}>
-            星座（一次只发一个）
-          </Text>
           <div className="constellation-picker">
             {signalGroups.map((g) => {
               const active = g.system === activeSystem
@@ -1305,7 +1315,7 @@ export default function Console() {
           <Select
             size="small"
             className="constellation-select"
-            style={{ width: '100%', marginTop: 8 }}
+            style={{ width: '100%', marginTop: 6 }}
             value={signal}
             onChange={changeSignal}
             options={(activeGroup?.signals ?? []).map((s) => {
@@ -1327,23 +1337,22 @@ export default function Console() {
             })}
           />
           <div className="signal-summary">
-            <Space size={6} wrap>
-              <Tag color={signalImplemented ? 'blue' : 'orange'}>{signal}</Tag>
-              <span>
-                {effFsUsed / 1e6} Msps · {signalInfo?.freq_mhz ?? 1575.42} MHz ·{' '}
-                {activeProfile?.modulation ?? signalInfo?.modulation ?? 'BPSK(1)'}
-              </span>
-            </Space>
+            <span>
+              {effFsUsed / 1e6} Msps · {signalInfo?.freq_mhz ?? 1575.42} MHz ·{' '}
+              {activeProfile?.modulation ?? signalInfo?.modulation ?? 'BPSK(1)'}
+            </span>
             <Text type="secondary" style={{ fontSize: 11.5 }}>
-              {effLoop ? '持续发射' : `${effDuration} s`} · C/N0 {effCn0} · gain {effGain} dB ·
-              衰减 {effAtten} dB
+              {effLoop ? '持续发射' : `${effDuration} s`} · C/N0 {effCn0} · gain {effGain} dB · 衰减{' '}
+              {effAtten} dB
             </Text>
           </div>
-          <div className="kv">
+          <div className="kv" style={{ marginTop: 4 }}>
             <span>星历</span>
-            <b>{defaultEph ? defaultEph.filename : '未上传'}</b>
+            <b title={defaultEph ? defaultEph.filename : '未上传'}>
+              {defaultEph ? defaultEph.filename : '未上传'}
+            </b>
           </div>
-          <Space style={{ width: '100%', justifyContent: 'space-between', marginTop: 6 }}>
+          <Space style={{ width: '100%', justifyContent: 'space-between', marginTop: 4 }}>
             <Button
               size="small"
               type="link"
@@ -1367,472 +1376,568 @@ export default function Console() {
               已自动套用：{profileApplied}
             </Text>
           )}
-          <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
-            已实现：GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B1C/B2a/B2b/B3I、GLONASS G1 C/A（单系统；L1C/B1C/B2a/B2b 仅自检）；QZSS / NavIC 规划中。
-          </Text>
         </Card>
 
-        <Card
-          size="small"
-          className="console-card console-time-card"
-          styles={{ body: { padding: 14 } }}
-        >
-          <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-            <Space>
-              <GlobalOutlined style={{ color: '#1677ff' }} />
-              <Text strong>仿真时间</Text>
-            </Space>
-            <Tag color="geekblue">写入导航电文</Tag>
-          </Space>
-          <Segmented
-            block
+        <Card size="small" className="console-card side-tabs-card" styles={{ body: { padding: '2px 12px 8px' } }}>
+          <Tabs
             size="small"
-            style={{ marginTop: 8 }}
-            value={startMode}
-            onChange={(v) => {
-              const next = v as 'now' | 'ephemeris' | 'custom'
-              setStartMode(next)
-              if (next === 'custom' && !customStart) {
-                setCustomStart(toLocalInput(new Date().toISOString(), tzOffset))
-              }
-            }}
-            options={[
-              { label: '当前时间', value: 'now' },
-              { label: '星历中点', value: 'ephemeris', disabled: !ephMid },
-              { label: '自定义', value: 'custom' },
-            ]}
-          />
-          {startMode === 'custom' && (
-            <Input
-              type="datetime-local"
-              step="1"
-              size="small"
-              style={{ width: '100%', marginTop: 8 }}
-              value={customStart}
-              onChange={(e) => setCustomStart(e.target.value)}
-            />
-          )}
-          <div className="time-grid">
-            <div>
-              <span>本地 {fmtOffsetLabel(tzOffset)}</span>
-              <b>{fmtOffset(timeScales?.utc ?? startIso, tzOffset)}</b>
-            </div>
-            <div>
-              <span>UTC</span>
-              <b>{fmtUtc(timeScales?.utc ?? startIso)}</b>
-            </div>
-            <div>
-              <span>GPS</span>
-              <b>
-                W{timeScales?.gps.week ?? '—'} · {timeScales ? fmtTow(timeScales.gps.tow) : '—'}
-              </b>
-            </div>
-            <div>
-              <span>Galileo</span>
-              <b>
-                W{timeScales?.galileo.week ?? '—'} ·{' '}
-                {timeScales ? fmtTow(timeScales.galileo.tow) : '—'}
-              </b>
-            </div>
-            <div>
-              <span>BeiDou</span>
-              <b>
-                W{timeScales?.bds.week ?? '—'} · {timeScales ? fmtTow(timeScales.bds.tow) : '—'}
-              </b>
-            </div>
-          </div>
-          <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
-            选择的时间会写入所选系统的导航电文；终端定位后会显示该仿真时间。GPS/Galileo 与 UTC
-            相差 {timeScales?.leap_seconds ?? 18} s，BDT 比 GPS 慢 14 s。
-          </Text>
-          {defaultEph?.first_epoch && defaultEph?.last_epoch && (
-            <Text
-              type={startWithinEph ? 'secondary' : 'danger'}
-              style={{ fontSize: 11.5, display: 'block', marginTop: 3 }}
-            >
-              星历有效期（{fmtOffsetLabel(tzOffset)}）：{fmtOffset(defaultEph.first_epoch, tzOffset)} ～{' '}
-              {fmtOffset(defaultEph.last_epoch, tzOffset)}
-              {!startWithinEph && '；超出范围时将用最新星历外推到目标时刻（导航电文中的时间可由接收机解出，外推轨道精度有限）'}
-            </Text>
-          )}
-          {startMode === 'custom' && !startIso && (
-            <Text type="danger" style={{ fontSize: 12 }}>
-              请选择有效的自定义时间
-            </Text>
-          )}
-        </Card>
+            activeKey={detailTab}
+            onChange={(k) => setDetailTab(k as 'point' | 'time' | 'tune')}
+            items={[
+              {
+                key: 'point',
+                label: mode === 'static' ? '📍 定位点' : '🛣️ 运动',
+                children: (
+                  <div className="side-tab-body">
+                    {mode === 'static' ? (
+                      <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                        <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                          <Text type="secondary" style={{ fontSize: 11.5 }}>
+                            点击地图选点，或直接输入
+                          </Text>
+                          <Button
+                            size="small"
+                            icon={<AimOutlined />}
+                            onClick={() => setStaticPoint({ ...DEFAULT_POINT })}
+                          >
+                            默认点
+                          </Button>
+                        </Space>
+                        <InputNumber
+                          size="small"
+                          addonBefore="纬度"
+                          min={-90}
+                          max={90}
+                          step={0.000001}
+                          value={point.lat}
+                          style={{ width: '100%' }}
+                          onChange={(v) => setStaticPoint({ ...point, lat: v ?? point.lat })}
+                        />
+                        <InputNumber
+                          size="small"
+                          addonBefore="经度"
+                          min={-180}
+                          max={180}
+                          step={0.000001}
+                          value={point.lon}
+                          style={{ width: '100%' }}
+                          onChange={(v) => setStaticPoint({ ...point, lon: v ?? point.lon })}
+                        />
+                        <InputNumber
+                          size="small"
+                          addonBefore="海拔"
+                          addonAfter="m"
+                          min={-500}
+                          max={20000}
+                          step={1}
+                          value={point.alt}
+                          style={{ width: '100%' }}
+                          onChange={(v) => setStaticPoint({ ...point, alt: v ?? point.alt })}
+                        />
+                        <Text type="secondary" style={{ fontSize: 11.5 }}>
+                          右键地图可直接启动；当前点已同步到下方发射栏。
+                        </Text>
+                      </Space>
+                    ) : (
+                      <>
+                        <div className="preset-grid">
+                          {presets.map((p) => {
+                            const meta = PRESET_META[p.id] ?? { label: p.name, emoji: '🚗' }
+                            return (
+                              <button
+                                key={p.id}
+                                className={`preset-btn ${preset === p.id ? 'active' : ''}`}
+                                onClick={() => setPreset(p.id)}
+                                title={`${meta.label} · ${p.target_speed_mps} m/s`}
+                              >
+                                <span className="preset-emoji">{meta.emoji}</span>
+                                <span>{meta.label}</span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                        <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
+                          当前预设目标速度{' '}
+                          {presets.find((p) => p.id === preset)?.target_speed_mps ?? '—'} m/s，加减速由后端自动规划。
+                        </Text>
 
-        <Card size="small" className="console-card" styles={{ body: { padding: 14 } }}>
-          <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-            <Text strong>{mode === 'static' ? '定位点' : '运动类型'}</Text>
-            {mode === 'static' && (
-              <Button
-                size="small"
-                icon={<AimOutlined />}
-                onClick={() => setStaticPoint({ ...DEFAULT_POINT })}
-              >
-                默认点
-              </Button>
-            )}
-          </Space>
+                        <Collapse
+                          ghost
+                          size="small"
+                          items={[
+                            {
+                              key: 'motion',
+                              label: (
+                                <Text type="secondary" style={{ fontSize: 11.5 }}>
+                                  高级运动参数（速度 / 加减速 / 终点停留）
+                                </Text>
+                              ),
+                              children: (
+                                <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                                  <Row gutter={8}>
+                                    <Col span={12}>
+                                      <Text type="secondary" style={{ fontSize: 11 }}>
+                                        目标速度 m/s
+                                        {motionSpeed != null
+                                          ? `（${(motionSpeed * 3.6).toFixed(0)} km/h）`
+                                          : ''}
+                                      </Text>
+                                      <InputNumber
+                                        size="small"
+                                        min={0.2}
+                                        max={100}
+                                        step={0.5}
+                                        style={{ width: '100%' }}
+                                        value={motionSpeed}
+                                        placeholder={`预设 ${presets.find((p) => p.id === preset)?.target_speed_mps ?? ''}`}
+                                        onChange={(v) => setMotionSpeed(v ?? null)}
+                                      />
+                                    </Col>
+                                    <Col span={12}>
+                                      <Text type="secondary" style={{ fontSize: 11 }}>
+                                        终点停留 s
+                                      </Text>
+                                      <InputNumber
+                                        size="small"
+                                        min={0}
+                                        max={3600}
+                                        step={5}
+                                        style={{ width: '100%' }}
+                                        value={stopAtEnd}
+                                        placeholder="0"
+                                        onChange={(v) => setStopAtEnd(v ?? null)}
+                                      />
+                                    </Col>
+                                  </Row>
+                                  <Row gutter={8}>
+                                    <Col span={12}>
+                                      <Text type="secondary" style={{ fontSize: 11 }}>
+                                        加速度 m/s²
+                                      </Text>
+                                      <InputNumber
+                                        size="small"
+                                        min={0.1}
+                                        max={10}
+                                        step={0.1}
+                                        style={{ width: '100%' }}
+                                        value={motionAccel}
+                                        placeholder={`预设 ${presets.find((p) => p.id === preset)?.accel_mps2 ?? ''}`}
+                                        onChange={(v) => setMotionAccel(v ?? null)}
+                                      />
+                                    </Col>
+                                    <Col span={12}>
+                                      <Text type="secondary" style={{ fontSize: 11 }}>
+                                        减速度 m/s²
+                                      </Text>
+                                      <InputNumber
+                                        size="small"
+                                        min={0.1}
+                                        max={10}
+                                        step={0.1}
+                                        style={{ width: '100%' }}
+                                        value={motionDecel}
+                                        placeholder={`预设 ${presets.find((p) => p.id === preset)?.decel_mps2 ?? ''}`}
+                                        onChange={(v) => setMotionDecel(v ?? null)}
+                                      />
+                                    </Col>
+                                  </Row>
+                                  <Button
+                                    size="small"
+                                    onClick={() => {
+                                      setMotionSpeed(null)
+                                      setMotionAccel(null)
+                                      setMotionDecel(null)
+                                      setStopAtEnd(null)
+                                    }}
+                                  >
+                                    按预设重置
+                                  </Button>
+                                </Space>
+                              ),
+                            },
+                          ]}
+                        />
 
-          {mode === 'static' ? (
-            <Space direction="vertical" size={8} style={{ width: '100%', marginTop: 10 }}>
-              <InputNumber
-                addonBefore="纬度"
-                min={-90}
-                max={90}
-                step={0.000001}
-                value={point.lat}
-                style={{ width: '100%' }}
-                onChange={(v) => setStaticPoint({ ...point, lat: v ?? point.lat })}
-              />
-              <InputNumber
-                addonBefore="经度"
-                min={-180}
-                max={180}
-                step={0.000001}
-                value={point.lon}
-                style={{ width: '100%' }}
-                onChange={(v) => setStaticPoint({ ...point, lon: v ?? point.lon })}
-              />
-              <InputNumber
-                addonBefore="海拔"
-                addonAfter="m"
-                min={-500}
-                max={20000}
-                step={1}
-                value={point.alt}
-                style={{ width: '100%' }}
-                onChange={(v) => setStaticPoint({ ...point, alt: v ?? point.alt })}
-              />
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                点击地图任意位置即可快速选点；右键可直接启动。
-              </Text>
-            </Space>
-          ) : (
-            <>
-              <div className="preset-grid" style={{ marginTop: 10 }}>
-                {presets.map((p) => {
-                  const meta = PRESET_META[p.id] ?? { label: p.name, emoji: '🚗' }
-                  return (
-                    <button
-                      key={p.id}
-                      className={`preset-btn ${preset === p.id ? 'active' : ''}`}
-                      onClick={() => setPreset(p.id)}
-                      title={`${meta.label} · ${p.target_speed_mps} m/s`}
-                    >
-                      <span className="preset-emoji">{meta.emoji}</span>
-                      <span>{meta.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-              <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
-                当前预设目标速度{' '}
-                {presets.find((p) => p.id === preset)?.target_speed_mps ?? '—'} m/s，加减速由后端自动规划。
-              </Text>
+                        <Divider style={{ margin: '8px 0 6px' }} />
+                        <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                          <Text strong>
+                            路径队列{segments.length > 0 ? ` · ${segments.length} 段` : ''}
+                          </Text>
+                          <Space size={4}>
+                            <Button
+                              size="small"
+                              icon={<FolderOpenOutlined />}
+                              onClick={() => {
+                                getRoutes().then(setRoutes).catch(() => setRoutes([]))
+                                setLoadRouteOpen(true)
+                              }}
+                            >
+                              已存
+                            </Button>
+                            <Button
+                              size="small"
+                              icon={<SaveOutlined />}
+                              disabled={!hasRoute}
+                              onClick={() => setSaveQueueOpen(true)}
+                            >
+                              保存
+                            </Button>
+                          </Space>
+                        </Space>
 
-              <Collapse
-                ghost
-                size="small"
-                style={{ marginTop: 4 }}
-                items={[
-                  {
-                    key: 'motion',
-                    label: (
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        高级运动参数（速度 / 加减速 / 终点停留）
+                        {segments.length === 0 ? (
+                          <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 6 }}>
+                            地图点两下自动规划，右键可设置起点/终点；规划好点「加入队列」可拼接多段路径。
+                          </Text>
+                        ) : (
+                          <div className="queue-list">
+                            {queue.map((seg, i) => (
+                              <div key={seg.id} className="queue-row">
+                                <Tag color={QUEUE_COLORS[i % QUEUE_COLORS.length]}>{i + 1}</Tag>
+                                <span className="queue-meta">
+                                  <b>{(seg.distance_m / 1000).toFixed(2)} km</b>
+                                  <br />
+                                  {seg.start.lat.toFixed(4)}, {seg.start.lon.toFixed(4)} →{' '}
+                                  {seg.end.lat.toFixed(4)}, {seg.end.lon.toFixed(4)}
+                                </span>
+                                <div className="queue-motion">
+                                  <InputNumber
+                                    size="small"
+                                    min={0.2}
+                                    max={100}
+                                    step={0.5}
+                                    style={{ width: 64 }}
+                                    value={seg.speed_mps}
+                                    placeholder="速度"
+                                    onChange={(v) =>
+                                      updateQueueSegment(seg.id, {
+                                        speed_mps: v == null ? undefined : Number(v),
+                                      })
+                                    }
+                                  />
+                                  <InputNumber
+                                    size="small"
+                                    min={0}
+                                    max={3600}
+                                    step={5}
+                                    style={{ width: 58 }}
+                                    value={seg.stop_s}
+                                    placeholder="停 s"
+                                    onChange={(v) =>
+                                      updateQueueSegment(seg.id, {
+                                        stop_s: v == null ? undefined : Number(v),
+                                      })
+                                    }
+                                  />
+                                </div>
+                                <Space size={0}>
+                                  <Button
+                                    type="text"
+                                    size="small"
+                                    icon={<ArrowUpOutlined />}
+                                    disabled={i === 0}
+                                    onClick={() => moveQueueSegment(i, -1)}
+                                  />
+                                  <Button
+                                    type="text"
+                                    size="small"
+                                    icon={<ArrowDownOutlined />}
+                                    disabled={i === queue.length - 1}
+                                    onClick={() => moveQueueSegment(i, 1)}
+                                  />
+                                  <Button
+                                    type="text"
+                                    size="small"
+                                    danger
+                                    icon={<DeleteOutlined />}
+                                    onClick={() => removeQueueSegment(seg.id)}
+                                  />
+                                </Space>
+                              </div>
+                            ))}
+                            {currentSegment && (
+                              <div className="queue-row queue-row-current">
+                                <Tag color="cyan">新</Tag>
+                                <span className="queue-meta">
+                                  <b>{(currentSegment.distance_m / 1000).toFixed(2)} km</b>
+                                  <br />
+                                  待加入队列
+                                </span>
+                                <Button
+                                  size="small"
+                                  type="primary"
+                                  ghost
+                                  icon={<PlusOutlined />}
+                                  onClick={addCurrentToQueue}
+                                >
+                                  加入
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {segments.length > 0 && (
+                          <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
+                            每段可单独设置速度（m/s）和停留（s）；留空使用运动预设。
+                          </Text>
+                        )}
+
+                        {queue.length > 0 && (
+                          <Button
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            style={{ marginTop: 6 }}
+                            onClick={clearQueue}
+                          >
+                            清空路径队列
+                          </Button>
+                        )}
+
+                        {queue.length === 0 && waypoints.length > 0 && (
+                          <div className="waypoint-list">
+                            {waypoints.map((w, i) => (
+                              <div key={`${w.lat}-${w.lon}-${i}`} className="waypoint-row">
+                                <Tag color="blue">{i + 1}</Tag>
+                                <span>
+                                  {w.lat.toFixed(5)}, {w.lon.toFixed(5)}
+                                </span>
+                                <Button
+                                  type="text"
+                                  size="small"
+                                  danger
+                                  icon={<DeleteOutlined />}
+                                  onClick={() => removeWaypoint(i)}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: 'time',
+                label: '🕒 仿真时间',
+                children: (
+                  <div className="side-tab-body">
+                    <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                      <Text type="secondary" style={{ fontSize: 11.5 }}>
+                        写入导航电文的时间
                       </Text>
-                    ),
-                    children: (
-                      <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                        <Row gutter={8}>
-                          <Col span={12}>
-                            <Text type="secondary" style={{ fontSize: 11 }}>
-                              目标速度 m/s{ motionSpeed != null ? `（${(motionSpeed * 3.6).toFixed(0)} km/h）` : ''}
-                            </Text>
-                            <InputNumber
-                              min={0.2}
-                              max={100}
-                              step={0.5}
-                              style={{ width: '100%' }}
-                              value={motionSpeed}
-                              placeholder={`预设 ${presets.find((p) => p.id === preset)?.target_speed_mps ?? ''}`}
-                              onChange={(v) => setMotionSpeed(v ?? null)}
-                            />
-                          </Col>
-                          <Col span={12}>
-                            <Text type="secondary" style={{ fontSize: 11 }}>
-                              终点停留 s
-                            </Text>
-                            <InputNumber
-                              min={0}
-                              max={3600}
-                              step={5}
-                              style={{ width: '100%' }}
-                              value={stopAtEnd}
-                              placeholder="0"
-                              onChange={(v) => setStopAtEnd(v ?? null)}
-                            />
-                          </Col>
-                        </Row>
-                        <Row gutter={8}>
-                          <Col span={12}>
-                            <Text type="secondary" style={{ fontSize: 11 }}>
-                              加速度 m/s²
-                            </Text>
-                            <InputNumber
-                              min={0.1}
-                              max={10}
-                              step={0.1}
-                              style={{ width: '100%' }}
-                              value={motionAccel}
-                              placeholder={`预设 ${presets.find((p) => p.id === preset)?.accel_mps2 ?? ''}`}
-                              onChange={(v) => setMotionAccel(v ?? null)}
-                            />
-                          </Col>
-                          <Col span={12}>
-                            <Text type="secondary" style={{ fontSize: 11 }}>
-                              减速度 m/s²
-                            </Text>
-                            <InputNumber
-                              min={0.1}
-                              max={10}
-                              step={0.1}
-                              style={{ width: '100%' }}
-                              value={motionDecel}
-                              placeholder={`预设 ${presets.find((p) => p.id === preset)?.decel_mps2 ?? ''}`}
-                              onChange={(v) => setMotionDecel(v ?? null)}
-                            />
-                          </Col>
-                        </Row>
-                        <Button
-                          size="small"
-                          onClick={() => {
-                            setMotionSpeed(null)
-                            setMotionAccel(null)
-                            setMotionDecel(null)
-                            setStopAtEnd(null)
-                          }}
-                        >
-                          按预设重置
-                        </Button>
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
-
-              <Divider style={{ margin: '10px 0 8px' }} />
-              <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-                <Text strong>
-                  路径队列{segments.length > 0 ? ` · ${segments.length} 段` : ''}
-                </Text>
-                <Space size={4}>
-                  <Button
-                    size="small"
-                    icon={<FolderOpenOutlined />}
-                    onClick={() => {
-                      getRoutes().then(setRoutes).catch(() => setRoutes([]))
-                      setLoadRouteOpen(true)
-                    }}
-                  >
-                    已存
-                  </Button>
-                  <Button
-                    size="small"
-                    icon={<SaveOutlined />}
-                    disabled={!hasRoute}
-                    onClick={() => setSaveQueueOpen(true)}
-                  >
-                    保存
-                  </Button>
-                </Space>
-              </Space>
-
-              {segments.length === 0 ? (
-                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
-                  地图点两下自动规划，右键可设置起点/终点；规划好点「加入队列」可拼接多段路径。
-                </Text>
-              ) : (
-                <div className="queue-list">
-                  {queue.map((seg, i) => (
-                    <div key={seg.id} className="queue-row">
-                      <Tag color={QUEUE_COLORS[i % QUEUE_COLORS.length]}>{i + 1}</Tag>
-                      <span className="queue-meta">
-                        <b>{(seg.distance_m / 1000).toFixed(2)} km</b>
-                        <br />
-                        {seg.start.lat.toFixed(4)}, {seg.start.lon.toFixed(4)} →{' '}
-                        {seg.end.lat.toFixed(4)}, {seg.end.lon.toFixed(4)}
-                      </span>
-                      <div className="queue-motion">
-                        <InputNumber
-                          size="small"
-                          min={0.2}
-                          max={100}
-                          step={0.5}
-                          style={{ width: 64 }}
-                          value={seg.speed_mps}
-                          placeholder="速度"
-                          onChange={(v) =>
-                            updateQueueSegment(seg.id, {
-                              speed_mps: v == null ? undefined : Number(v),
-                            })
-                          }
-                        />
-                        <InputNumber
-                          size="small"
-                          min={0}
-                          max={3600}
-                          step={5}
-                          style={{ width: 58 }}
-                          value={seg.stop_s}
-                          placeholder="停 s"
-                          onChange={(v) =>
-                            updateQueueSegment(seg.id, {
-                              stop_s: v == null ? undefined : Number(v),
-                            })
-                          }
-                        />
+                      <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+                        终端定位会显示该时间
+                      </Tag>
+                    </Space>
+                    <Segmented
+                      block
+                      size="small"
+                      style={{ marginTop: 6 }}
+                      value={startMode}
+                      onChange={(v) => {
+                        const next = v as 'now' | 'ephemeris' | 'custom'
+                        setStartMode(next)
+                        if (next === 'custom' && !customStart) {
+                          setCustomStart(toLocalInput(new Date().toISOString(), tzOffset))
+                        }
+                      }}
+                      options={[
+                        { label: '当前时间', value: 'now' },
+                        { label: '星历中点', value: 'ephemeris', disabled: !ephMid },
+                        { label: '自定义', value: 'custom' },
+                      ]}
+                    />
+                    {startMode === 'custom' && (
+                      <Input
+                        type="datetime-local"
+                        step="1"
+                        size="small"
+                        style={{ width: '100%', marginTop: 6 }}
+                        value={customStart}
+                        onChange={(e) => setCustomStart(e.target.value)}
+                      />
+                    )}
+                    <div className="time-grid">
+                      <div>
+                        <span>本地 {fmtOffsetLabel(tzOffset)}</span>
+                        <b>{fmtOffset(timeScales?.utc ?? startIso, tzOffset)}</b>
                       </div>
-                      <Space size={0}>
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<ArrowUpOutlined />}
-                          disabled={i === 0}
-                          onClick={() => moveQueueSegment(i, -1)}
-                        />
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<ArrowDownOutlined />}
-                          disabled={i === queue.length - 1}
-                          onClick={() => moveQueueSegment(i, 1)}
-                        />
-                        <Button
-                          type="text"
-                          size="small"
-                          danger
-                          icon={<DeleteOutlined />}
-                          onClick={() => removeQueueSegment(seg.id)}
-                        />
-                      </Space>
+                      <div>
+                        <span>UTC</span>
+                        <b>{fmtUtc(timeScales?.utc ?? startIso)}</b>
+                      </div>
+                      <div>
+                        <span>GPS</span>
+                        <b>
+                          W{timeScales?.gps.week ?? '—'} ·{' '}
+                          {timeScales ? fmtTow(timeScales.gps.tow) : '—'}
+                        </b>
+                      </div>
+                      <div>
+                        <span>Galileo</span>
+                        <b>
+                          W{timeScales?.galileo.week ?? '—'} ·{' '}
+                          {timeScales ? fmtTow(timeScales.galileo.tow) : '—'}
+                        </b>
+                      </div>
+                      <div>
+                        <span>BeiDou</span>
+                        <b>
+                          W{timeScales?.bds.week ?? '—'} ·{' '}
+                          {timeScales ? fmtTow(timeScales.bds.tow) : '—'}
+                        </b>
+                      </div>
                     </div>
-                  ))}
-                  {currentSegment && (
-                    <div className="queue-row queue-row-current">
-                      <Tag color="cyan">新</Tag>
-                      <span className="queue-meta">
-                        <b>{(currentSegment.distance_m / 1000).toFixed(2)} km</b>
-                        <br />
-                        待加入队列
-                      </span>
-                      <Button
-                        size="small"
-                        type="primary"
-                        ghost
-                        icon={<PlusOutlined />}
-                        onClick={addCurrentToQueue}
+                    <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 6 }}>
+                      GPS/Galileo 与 UTC 相差 {timeScales?.leap_seconds ?? 18} s，BDT 比 GPS 慢 14 s。
+                    </Text>
+                    {defaultEph?.first_epoch && defaultEph?.last_epoch && (
+                      <Text
+                        type={startWithinEph ? 'secondary' : 'danger'}
+                        style={{ fontSize: 11, display: 'block', marginTop: 3 }}
                       >
-                        加入
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {segments.length > 0 && (
-                <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginTop: 4 }}>
-                  每段可单独设置速度（m/s）和停留（s）；留空使用运动预设，停留 &gt; 0 会在该段终点停车。
-                </Text>
-              )}
-
-              {queue.length > 0 && (
-                <Button
-                  size="small"
-                  danger
-                  icon={<DeleteOutlined />}
-                  style={{ marginTop: 6 }}
-                  onClick={clearQueue}
-                >
-                  清空路径队列
-                </Button>
-              )}
-
-              {queue.length === 0 && waypoints.length > 0 && (
-                <div className="waypoint-list">
-                  {waypoints.map((w, i) => (
-                    <div key={`${w.lat}-${w.lon}-${i}`} className="waypoint-row">
-                      <Tag color="blue">{i + 1}</Tag>
-                      <span>
-                        {w.lat.toFixed(5)}, {w.lon.toFixed(5)}
-                      </span>
-                      <Button
-                        type="text"
-                        size="small"
-                        danger
-                        icon={<DeleteOutlined />}
-                        onClick={() => removeWaypoint(i)}
+                        星历有效期（{fmtOffsetLabel(tzOffset)}）：{' '}
+                        {fmtOffset(defaultEph.first_epoch, tzOffset)} ～{' '}
+                        {fmtOffset(defaultEph.last_epoch, tzOffset)}
+                        {!startWithinEph &&
+                          '；超出范围时用最新星历外推到目标时刻，外推轨道精度有限'}
+                      </Text>
+                    )}
+                    {startMode === 'custom' && !startIso && (
+                      <Text type="danger" style={{ fontSize: 12 }}>
+                        请选择有效的自定义时间
+                      </Text>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: 'tune',
+                label: '🎚 微调',
+                children: (
+                  <div className="side-tab-body">
+                    <div>
+                      <Text type="secondary">C/N0（{effCn0} dB-Hz）</Text>
+                      <Slider
+                        min={25}
+                        max={55}
+                        value={effCn0}
+                        onChange={(v) => setCn0(v)}
+                        tooltip={{ formatter: (v) => `${v} dB-Hz` }}
                       />
                     </div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
+                    <div>
+                      <Text type="secondary">发射增益（{effGain} dB，B210 范围 0–89.75）</Text>
+                      <Slider
+                        min={0}
+                        max={89.75}
+                        step={0.25}
+                        value={effGain}
+                        onChange={(v) => setGain(v)}
+                      />
+                    </div>
+                    <div>
+                      <Text type="secondary">
+                        数字衰减（{effAtten} dB；先用 0，手机饱和/过近时再增加）
+                      </Text>
+                      <Slider min={0} max={80} value={effAtten} onChange={(v) => setAtten(v)} />
+                    </div>
+                    <Button
+                      block
+                      size="small"
+                      onClick={() => applyProfile(signal, true)}
+                      disabled={!activeProfile}
+                    >
+                      恢复 {signal} 推荐参数
+                    </Button>
+                    <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 6 }}>
+                      这些值只影响本次任务；长期默认值在「快速默认」里改。
+                    </Text>
+                    {status?.warnings?.length ? (
+                      <div className="side-warnings">
+                        {status.warnings.map((w) => (
+                          <Text key={w} type="secondary" style={{ fontSize: 11.5 }}>
+                            ⚠ {w}
+                          </Text>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ),
+              },
+            ]}
+          />
         </Card>
 
-        <Card size="small" className="console-card console-launch" styles={{ body: { padding: 14 } }}>
-          <Space direction="vertical" size={10} style={{ width: '100%' }}>
-            <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-              <Space>
-                <Text strong>持续发射</Text>
-                <Tag color={effLoop ? 'green' : 'default'}>{effLoop ? '直到停止' : '定时'}</Tag>
-              </Space>
-              <Switch checked={effLoop} onChange={setLoop} size="small" />
-            </Space>
-            {effLoop ? (
-              <div className="live-note">
+        <Card size="small" className="console-card console-launch console-dock" styles={{ body: { padding: 12 } }}>
+          <Space direction="vertical" size={8} style={{ width: '100%' }}>
+            <Row gutter={8} align="middle" wrap={false}>
+              <Col flex="auto">
+                <Space size={6}>
+                  <Tooltip
+                    title={
+                      effLoop
+                        ? mode === 'route' && routeDuration
+                          ? `路线开始先原地保持约 ${Math.round(effRouteHold)} s（便于手机冷启动锁定），随后运动约 ${Math.round(routeDuration)} s；到终点后原地保持，继续发射，直到点「停止」。`
+                          : '每 180 s 流式生成一段并接续发射，GPS 时间连续；点「停止」结束。'
+                        : '关闭后按设定的发射时长生成并发射一次。'
+                    }
+                  >
+                    <Text strong style={{ cursor: 'help' }}>
+                      持续发射
+                    </Text>
+                  </Tooltip>
+                  <Tag color={effLoop ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
+                    {effLoop ? '直到停止' : '定时'}
+                  </Tag>
+                </Space>
+              </Col>
+              <Col>
+                <Switch checked={effLoop} onChange={setLoop} size="small" />
+              </Col>
+              <Col>
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  {mode === 'route' && routeDuration
-                    ? `路线开始先原地保持约 ${Math.round(effRouteHold)} s（便于手机冷启动锁定），随后运动约 ${Math.round(routeDuration)} s；到终点后原地保持，继续发射，直到点「停止」。`
-                    : `每 180 s 流式生成一段并接续发射，GPS 时间连续；点「停止」结束。`}
+                  立即发射
                 </Text>
-              </div>
-            ) : (
-              <>
-                <Text strong>发射时长</Text>
+              </Col>
+              <Col>
+                <Switch checked={txAfterGenerate} onChange={setTxAfterGenerate} size="small" />
+              </Col>
+            </Row>
+
+            {!effLoop && (
+              <Space style={{ width: '100%', justifyContent: 'space-between' }} size={6}>
+                <Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                  时长
+                </Text>
                 <Segmented
                   block
+                  size="small"
+                  style={{ flex: 1 }}
                   value={effDuration}
                   onChange={(v) => setDuration(Number(v))}
                   options={DURATIONS.map((d) => ({ label: `${d}s`, value: d }))}
                 />
-                {mode === 'route' && routeDuration ? (
-                  <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      按路线/运动方式约需 {Math.round(routeDuration)} s
-                    </Text>
-                    <Button
-                      size="small"
-                      onClick={() =>
-                        setDuration(
-                          Math.min(600, Math.max(10, Math.ceil(routeDuration / 10) * 10)),
-                        )
-                      }
-                    >
-                      设为路线时长
-                    </Button>
-                  </Space>
-                ) : null}
-              </>
+              </Space>
             )}
-            <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-              <Text type="secondary">生成后立即发射</Text>
-              <Switch checked={txAfterGenerate} onChange={setTxAfterGenerate} size="small" />
-            </Space>
+            {!effLoop && mode === 'route' && routeDuration ? (
+              <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                <Text type="secondary" style={{ fontSize: 11.5 }}>
+                  按路线/运动方式约需 {Math.round(routeDuration)} s
+                </Text>
+                <Button
+                  size="small"
+                  onClick={() =>
+                    setDuration(Math.min(600, Math.max(10, Math.ceil(routeDuration / 10) * 10)))
+                  }
+                >
+                  设为路线时长
+                </Button>
+              </Space>
+            ) : null}
 
             {running ? (
               <>
@@ -1840,14 +1945,16 @@ export default function Console() {
                   <Space>
                     {sessionState === 'transmitting' && <span className="live-dot" />}
                     <Text strong>{st.text}</Text>
-                    <Text type="secondary">{session?.message}</Text>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {session?.message}
+                    </Text>
                   </Space>
                 </div>
                 {sessionState === 'transmitting' ? (
                   isLive ? (
                     <>
                       <Progress percent={100} showInfo={false} status="active" strokeColor="#52c41a" />
-                      <Text type="secondary" style={{ fontSize: 12 }}>
+                      <Text type="secondary" style={{ fontSize: 11.5 }}>
                         持续发射 {txElapsed.toFixed(1)} s · 已生成 {session?.chunks_generated ?? 0} 段
                         {session?.sim_start
                           ? ` · 仿真 ${fmtOffset(session.sim_start, tzOffset)} ${fmtOffsetLabel(tzOffset)}`
@@ -1861,7 +1968,7 @@ export default function Console() {
                   ) : (
                     <>
                       <Progress percent={txPct} status="active" strokeColor="#52c41a" />
-                      <Text type="secondary" style={{ fontSize: 12 }}>
+                      <Text type="secondary" style={{ fontSize: 11.5 }}>
                         已发射 {txElapsed.toFixed(1)} s / {txDuration} s
                         {genElapsed > 0 ? ` · 生成用时 ${genElapsed.toFixed(0)} s` : ''}
                       </Text>
@@ -1870,7 +1977,7 @@ export default function Console() {
                 ) : (
                   <>
                     <Progress percent={progressPct} status="active" />
-                    <Text type="secondary" style={{ fontSize: 12 }}>
+                    <Text type="secondary" style={{ fontSize: 11.5 }}>
                       生成 IQ{genElapsed > 0 ? ` · 已用 ${genElapsed.toFixed(0)} s` : ''}
                       （生成完成后才开始发射）
                     </Text>
@@ -1890,8 +1997,7 @@ export default function Console() {
                 loading={starting}
                 onClick={() => startSim()}
                 disabled={
-                  (mode === 'route' && !hasRoute) ||
-                  (startMode === 'custom' && !startIso)
+                  (mode === 'route' && !hasRoute) || (startMode === 'custom' && !startIso)
                 }
               >
                 {effLoop ? '开始持续模拟' : '开始模拟'}
@@ -1905,7 +2011,7 @@ export default function Console() {
                     <Text strong>{session.message}</Text>
                     <Tag color={st.color}>{st.text}</Tag>
                   </Space>
-                  <Text type="secondary" style={{ fontSize: 12 }}>
+                  <Text type="secondary" style={{ fontSize: 11.5 }}>
                     {session.live
                       ? `持续任务 · 共 ${session.chunks_generated ?? 0} 段`
                       : `任务 ${session.job_id}`}{' '}
@@ -1921,80 +2027,6 @@ export default function Console() {
             {notice && <Text type="warning">{notice}</Text>}
           </Space>
         </Card>
-
-        <Card size="small" className="console-card" styles={{ body: { padding: 14 } }}>
-          <Collapse
-            ghost
-            size="small"
-            items={[
-              {
-                key: 'adv',
-                label: (
-                  <Space>
-                    <ControlOutlined />
-                    <span>本次任务微调</span>
-                  </Space>
-                ),
-                children: (
-                  <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                    <div>
-                      <Text type="secondary">C/N0（{effCn0} dB-Hz）</Text>
-                      <Slider
-                        min={25}
-                        max={55}
-                        value={effCn0}
-                        onChange={(v) => setCn0(v)}
-                        tooltip={{ formatter: (v) => `${v} dB-Hz` }}
-                      />
-                    </div>
-                    <div>
-                      <Text type="secondary">发射增益（{effGain} dB，B210 范围 0–89.75）</Text>
-                      <Slider min={0} max={89.75} step={0.25} value={effGain} onChange={(v) => setGain(v)} />
-                    </div>
-                    <div>
-                      <Text type="secondary">
-                        数字衰减（{effAtten} dB；先用 0，手机饱和/过近时再增加）
-                      </Text>
-                      <Slider min={0} max={80} value={effAtten} onChange={(v) => setAtten(v)} />
-                    </div>
-                    <Button
-                      block
-                      size="small"
-                      onClick={() => applyProfile(signal, true)}
-                      disabled={!activeProfile}
-                    >
-                      恢复 {signal} 推荐参数
-                    </Button>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      这些值只影响本次任务；长期默认值在「默认参数」里改。
-                    </Text>
-                  </Space>
-                ),
-              },
-            ]}
-          />
-        </Card>
-
-        <Card size="small" className="console-card console-tip" styles={{ body: { padding: 14 } }}>
-          <Space direction="vertical" size={4}>
-            <Text strong>三步完成</Text>
-            <Text type="secondary">1. 选静态点或在地图上画路径</Text>
-            <Text type="secondary">2. 选运动类型 / 持续方式 / GNSS 方式</Text>
-            <Text type="secondary">3. 点「开始持续模拟」，后台边生成边发射</Text>
-          </Space>
-        </Card>
-
-        {status?.warnings?.length ? (
-          <Card size="small" className="console-card" styles={{ body: { padding: 14 } }}>
-            <Space direction="vertical" size={4}>
-              {status.warnings.map((w) => (
-                <Text key={w} type="secondary" style={{ fontSize: 12 }}>
-                  ⚠ {w}
-                </Text>
-              ))}
-            </Space>
-          </Card>
-        ) : null}
       </aside>
 
       <Modal
