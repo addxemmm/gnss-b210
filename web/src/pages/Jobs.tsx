@@ -343,6 +343,7 @@ export default function Jobs() {
           dataSource={filtered}
           loading={loading}
           size="middle"
+          scroll={{ x: 1040 }}
           rowSelection={{
             selectedRowKeys: selected,
             onChange: (keys) => setSelected(keys as string[]),
@@ -352,10 +353,17 @@ export default function Jobs() {
             {
               title: '任务',
               key: 'name',
+              width: 230,
               render: (_: unknown, row: Job) => (
-                <Space direction="vertical" size={0}>
-                  <Text strong>{row.name}</Text>
-                  <Text type="secondary" style={{ fontSize: 11 }}>
+                <Space direction="vertical" size={0} style={{ maxWidth: 210 }}>
+                  <Text strong ellipsis={{ tooltip: row.name }} style={{ maxWidth: 200 }}>
+                    {row.name}
+                  </Text>
+                  <Text
+                    type="secondary"
+                    ellipsis={{ tooltip: row.id }}
+                    style={{ fontSize: 11, maxWidth: 200 }}
+                  >
                     {row.id}
                   </Text>
                 </Space>
@@ -365,35 +373,32 @@ export default function Jobs() {
               title: '状态',
               dataIndex: 'state',
               key: 'state',
-              width: 110,
+              width: 100,
               render: (state: string, row: Job) => {
                 const meta = STATE_META[state] ?? { label: state, color: 'default' }
                 const tag = <Tag color={meta.color}>{meta.label}</Tag>
-                return row.error ? (
-                  <Tooltip title={row.error}>{tag}</Tooltip>
-                ) : (
-                  tag
-                )
+                return row.error ? <Tooltip title={row.error}>{tag}</Tooltip> : tag
               },
             },
             {
               title: '创建时间',
               dataIndex: 'created_at',
               key: 'created_at',
-              width: 180,
+              width: 170,
               render: (value: string) => <Text type="secondary">{formatTime(value)}</Text>,
             },
             {
               title: '大小',
               dataIndex: 'disk_bytes',
               key: 'disk_bytes',
-              width: 100,
+              width: 90,
               render: (value: number) => formatBytes(value),
             },
             {
               title: '产物',
               dataIndex: 'artifacts',
               key: 'artifacts',
+              width: 220,
               render: (artifacts: string[], row: Job) => (
                 <Space size={4} wrap>
                   {artifacts
@@ -408,9 +413,7 @@ export default function Jobs() {
                         {name}
                       </a>
                     ))}
-                  {artifacts.includes('rf.iq') && (
-                    <Tag color="geekblue">rf.iq</Tag>
-                  )}
+                  {artifacts.includes('rf.iq') && <Tag color="geekblue">rf.iq</Tag>}
                   {!artifacts.length && <Text type="secondary">—</Text>}
                 </Space>
               ),
@@ -418,7 +421,7 @@ export default function Jobs() {
             {
               title: '操作',
               key: 'actions',
-              width: 290,
+              width: 230,
               render: (_: unknown, row: Job) => (
                 <Space size={4} wrap>
                   <Button
@@ -445,12 +448,12 @@ export default function Jobs() {
                   >
                     停止
                   </Button>
-                  <Button size="small" icon={<FileTextOutlined />} onClick={() => openLogs(row)}>
-                    日志
-                  </Button>
-                  <Button size="small" icon={<EditOutlined />} onClick={() => startRename(row)}>
-                    重命名
-                  </Button>
+                  <Tooltip title="查看日志">
+                    <Button size="small" icon={<FileTextOutlined />} onClick={() => openLogs(row)} />
+                  </Tooltip>
+                  <Tooltip title="重命名">
+                    <Button size="small" icon={<EditOutlined />} onClick={() => startRename(row)} />
+                  </Tooltip>
                   <Popconfirm
                     title={`删除「${row.name}」？`}
                     description={`将释放 ${formatBytes(row.disk_bytes)}，无法恢复。`}
@@ -459,9 +462,9 @@ export default function Jobs() {
                     cancelText="取消"
                     onConfirm={() => removeOne(row)}
                   >
-                    <Button size="small" danger icon={<DeleteOutlined />}>
-                      删除
-                    </Button>
+                    <Tooltip title="删除任务和 IQ">
+                      <Button size="small" danger icon={<DeleteOutlined />} />
+                    </Tooltip>
                   </Popconfirm>
                 </Space>
               ),
