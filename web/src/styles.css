@@ -446,19 +446,19 @@ body,
   border-style: dashed !important;
 }
 
-.signal-picker {
+.constellation-picker {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
   margin-top: 6px;
 }
 
-.signal-tile {
+.constellation-tile {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1px;
-  padding: 8px 9px;
+  gap: 2px;
+  padding: 9px 10px;
   border: 1px solid #e8edf3;
   border-radius: 10px;
   background: #fff;
@@ -468,15 +468,42 @@ body,
   transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
 }
 
-.signal-tile:hover {
+.constellation-tile:hover {
   border-color: #91caff;
   background: #f7fbff;
 }
 
-.signal-tile.active {
+.constellation-tile.active {
   border-color: #1677ff;
   background: linear-gradient(180deg, #eef7ff, #ffffff);
   box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.12);
+}
+
+.constellation-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.constellation-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #1f2937;
+  line-height: 1.2;
+}
+
+.constellation-signals {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: #8c96a3;
+}
+
+.constellation-option-meta {
+  font-size: 11px;
+  color: #8c96a3;
 }
 
 .signal-dot {
@@ -484,7 +511,7 @@ body,
   height: 7px;
   border-radius: 50%;
   background: #1677ff;
-  margin-bottom: 2px;
+  flex: 0 0 auto;
 }
 
 .signal-dot.galileo {
@@ -495,21 +522,8 @@ body,
   background: #13c2c2;
 }
 
-.signal-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: #1f2937;
-}
-
-.signal-sub {
-  font-size: 10.5px;
-  color: #6b7683;
-}
-
-.signal-meta {
-  font-size: 10px;
-  color: #8c96a3;
-  white-space: nowrap;
+.signal-dot.glonass {
+  background: #fa8c16;
 }
 
 .signal-summary {

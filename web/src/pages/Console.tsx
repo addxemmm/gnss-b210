@@ -69,6 +69,7 @@ import {
   stopQuickSim,
   type GeoResult,
   type GnssCapabilities,
+  type GnssSignal,
   type MotionPreset,
   type QuickDefaults,
   type QuickSession,
@@ -119,6 +120,14 @@ const DURATIONS = [30, 60, 90, 180, 300]
 const DEFAULT_POINT = { lat: -1.2864, lon: 36.8172, alt: 1795 } // Nairobi
 const IMPLEMENTED_SIGNAL = 'GPS L1 C/A'
 const QUEUE_COLORS = ['#1677ff', '#13c2c2', '#722ed1', '#eb2f96', '#fa8c16', '#52c41a']
+
+/** Display order/labels for the constellation-first signal picker. */
+const CONSTELLATION_META: Record<string, { label: string; order: number; dot: string }> = {
+  GPS: { label: 'GPS', order: 0, dot: 'gps' },
+  Galileo: { label: 'Galileo', order: 1, dot: 'galileo' },
+  BeiDou: { label: 'BeiDou 北斗', order: 2, dot: 'beidou' },
+  GLONASS: { label: 'GLONASS', order: 3, dot: 'glonass' },
+}
 
 function outsideChina(lat: number, lon: number): boolean {
   return lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271
@@ -614,6 +623,37 @@ export default function Console() {
     () => (caps?.signals ?? []).filter((s) => s.status === 'implemented'),
     [caps],
   )
+
+  // Group implemented signals by constellation so the picker shows one big
+  // title per system plus a dropdown for that system's sub-protocols.
+  const signalGroups = useMemo(() => {
+    const map = new Map<string, GnssSignal[]>()
+    for (const s of implementedSignals) {
+      const list = map.get(s.system)
+      if (list) list.push(s)
+      else map.set(s.system, [s])
+    }
+    return [...map.entries()]
+      .sort(
+        (a, b) =>
+          (CONSTELLATION_META[a[0]]?.order ?? 99) - (CONSTELLATION_META[b[0]]?.order ?? 99),
+      )
+      .map(([system, signals]) => ({
+        system,
+        label: CONSTELLATION_META[system]?.label ?? system,
+        dot: CONSTELLATION_META[system]?.dot ?? system.toLowerCase(),
+        signals,
+      }))
+  }, [implementedSignals])
+
+  const activeSystem = useMemo(
+    () =>
+      implementedSignals.find((s) => `${s.system} ${s.signal}` === signal)?.system ??
+      signalGroups[0]?.system ??
+      'GPS',
+    [implementedSignals, signal, signalGroups],
+  )
+  const activeGroup = signalGroups.find((g) => g.system === activeSystem)
 
   const planRoute = async (pts: Waypoint[]) => {
     if (pts.length < 2) {
@@ -1233,31 +1273,59 @@ export default function Console() {
           </Space>
           <Divider style={{ margin: '10px 0' }} />
           <Text type="secondary" style={{ fontSize: 11.5 }}>
-            GNSS 系统（一次只发一个）
+            星座（一次只发一个）
           </Text>
-          <div className="signal-picker">
-            {implementedSignals.map((s) => {
-              const key = `${s.system} ${s.signal}`
-              const p = profiles[key]
-              const active = signal === key
+          <div className="constellation-picker">
+            {signalGroups.map((g) => {
+              const active = g.system === activeSystem
+              const current = active ? signal.slice(g.system.length + 1) : ''
               return (
                 <button
-                  key={key}
-                  className={`signal-tile ${active ? 'active' : ''}`}
-                  onClick={() => changeSignal(key)}
-                  title={p?.note ?? key}
+                  key={g.system}
+                  type="button"
+                  className={`constellation-tile ${active ? 'active' : ''}`}
+                  onClick={() => {
+                    if (!active && g.signals[0]) {
+                      changeSignal(`${g.system} ${g.signals[0].signal}`)
+                    }
+                  }}
+                  title={active ? signal : `切换到 ${g.label}`}
                 >
-                  <span className={`signal-dot ${s.system.toLowerCase()}`} />
-                  <span className="signal-title">{s.system}</span>
-                  <span className="signal-sub">{s.signal}</span>
-                  <span className="signal-meta">
-                    {p ? `${(p.fs / 1e6).toFixed(3).replace(/\.?0+$/, '')} Msps` : `${s.freq_mhz} MHz`}
-                    {p ? ` · ${p.gain} dB` : ''}
+                  <span className="constellation-head">
+                    <span className={`signal-dot ${g.dot}`} />
+                    <span className="constellation-name">{g.label}</span>
+                  </span>
+                  <span className="constellation-signals">
+                    {active ? current : `${g.signals.length} 个信号`}
                   </span>
                 </button>
               )
             })}
           </div>
+          <Select
+            size="small"
+            className="constellation-select"
+            style={{ width: '100%', marginTop: 8 }}
+            value={signal}
+            onChange={changeSignal}
+            options={(activeGroup?.signals ?? []).map((s) => {
+              const key = `${s.system} ${s.signal}`
+              const p = profiles[key]
+              return {
+                value: key,
+                label: (
+                  <Space size={6}>
+                    <b>{s.signal}</b>
+                    <span className="constellation-option-meta">
+                      {p
+                        ? `${(p.fs / 1e6).toFixed(3).replace(/\.?0+$/, '')} Msps · ${p.gain} dB`
+                        : `${s.freq_mhz} MHz`}
+                    </span>
+                  </Space>
+                ),
+              }
+            })}
+          />
           <div className="signal-summary">
             <Space size={6} wrap>
               <Tag color={signalImplemented ? 'blue' : 'orange'}>{signal}</Tag>
