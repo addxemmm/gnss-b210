@@ -246,7 +246,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
         "bds_max_sat": 10,
         "mcr_hz": 40_000_000,
         "modulation": "BPSK(1)",
-        "note": "RINEX J 记录；QZSS PRN 193-202 复用 GPS C/A 码；与 GPS L1 同频",
+        "note": "RINEX J 记录；QZSS 专用 C/A 码（PRN 193-202）；与 GPS L1 同频",
     },
 }
 

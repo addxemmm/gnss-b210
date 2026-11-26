@@ -17,7 +17,7 @@ use gnss_core::beidou::{
     BDT_SECOND_OFFSET,
 };
 use gnss_core::beidou_codes::{b1i_code, b3i_code, B3I_CHIPS, B3I_CHIP_RATE};
-use gnss_core::ca::{ca_code, CA_CHIPS, CA_CHIP_RATE};
+use gnss_core::ca::{ca_code, ca_code_qzss, CA_CHIPS, CA_CHIP_RATE};
 use gnss_core::cnav::{CnavMessage, CNAV_L2C_TIMING};
 use gnss_core::cnav2::Cnav2Message;
 use gnss_core::fnav::FnavMessage;
@@ -324,11 +324,7 @@ pub fn build_qzss_channels(
 
     let mut channels = Vec::with_capacity(setups.len());
     for setup in setups {
-        let code_prn = setup
-            .prn
-            .checked_sub(192)
-            .ok_or_else(|| anyhow::anyhow!("QZSS PRN must be 193..=202"))?;
-        let code = ca_code(code_prn)
+        let code = ca_code_qzss(setup.prn)
             .map_err(|e| anyhow::anyhow!("QZSS C/A code generation failed: {e}"))?;
         let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
         let amplitude = (2.0 * cn0_linear / sample_rate).sqrt();

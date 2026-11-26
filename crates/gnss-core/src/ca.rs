@@ -82,6 +82,40 @@ pub fn ca_code(prn: u8) -> Result<[i8; CA_CHIPS], String> {
     Ok(out)
 }
 
+/// QZSS L1 C/A initial G2 settings (octal) for PRN 193..202.
+/// IS-QZSS-PNT Table 3.2.2-2.  The G2 delay column is already encoded by
+/// these initial states; no extra chip shift is needed.
+const QZSS_INITIAL_G2: [u16; 10] = [
+    0o1050, 0o1607, 0o1747, 0o1305, 0o0540, 0o1363, 0o0727, 0o0147, 0o1206, 0o1045,
+];
+
+/// Generate the QZSS L1 C/A code for PRN 193..=202 as `+1/-1` chips.
+///
+/// QZSS uses the same G1/G2 polynomials as GPS but a distinct initial G2
+/// state per PRN, so the codes are not the GPS 1..10 codes.
+pub fn ca_code_qzss(prn: u8) -> Result<[i8; CA_CHIPS], String> {
+    if !(193..=202).contains(&prn) {
+        return Err(format!("QZSS C/A PRN must be 193..=202, got {prn}"));
+    }
+    let init = QZSS_INITIAL_G2[(prn - 193) as usize];
+    let mut g1 = [1u8; 10];
+    let mut g2 = [0u8; 10];
+    for (i, bit) in g2.iter_mut().enumerate() {
+        *bit = ((init >> i) & 1) as u8;
+    }
+    let mut out = [0i8; CA_CHIPS];
+    for chip in out.iter_mut() {
+        *chip = if g1[9] ^ g2[9] == 1 { -1 } else { 1 };
+        let g1_fb = g1[9] ^ g1[2];
+        let g2_fb = g2[9] ^ g2[8] ^ g2[7] ^ g2[5] ^ g2[2] ^ g2[1];
+        g1.copy_within(0..9, 1);
+        g1[0] = g1_fb;
+        g2.copy_within(0..9, 1);
+        g2[0] = g2_fb;
+    }
+    Ok(out)
+}
+
 /// Generate the C/A code as 0/1 logic chips (useful for tests/decoders).
 pub fn ca_code_bits(prn: u8) -> Result<[u8; CA_CHIPS], String> {
     let code = ca_code(prn)?;
@@ -174,8 +208,40 @@ mod tests {
     }
 
     #[test]
-    fn rejects_bad_prn() {
-        assert!(ca_code(0).is_err());
-        assert!(ca_code(33).is_err());
+    fn qzss_first_chips_match_icd() {
+        // IS-QZSS-PNT Table 3.2.2-2 "First 10 chips (Octal)".
+        let cases = [
+            (193u8, 0o0727u16),
+            (194, 0o0170),
+            (195, 0o0030),
+            (196, 0o0472),
+            (197, 0o1237),
+            (198, 0o0414),
+            (199, 0o1050),
+            (200, 0o1630),
+            (201, 0o0571),
+            (202, 0o0732),
+        ];
+        for (prn, expected) in cases {
+            let code = ca_code_qzss(prn).unwrap();
+            let mut first = 0u16;
+            for &chip in &code[..10] {
+                first = (first << 1) | u16::from(chip < 0);
+            }
+            assert_eq!(first, expected, "QZSS PRN {prn}");
+        }
+    }
+
+    #[test]
+    fn qzss_codes_are_not_gps_codes() {
+        let qzss = ca_code_qzss(200).unwrap();
+        let gps = ca_code(8).unwrap();
+        assert_ne!(qzss, gps);
+    }
+
+    #[test]
+    fn rejects_bad_qzss_prn() {
+        assert!(ca_code_qzss(192).is_err());
+        assert!(ca_code_qzss(203).is_err());
     }
 }

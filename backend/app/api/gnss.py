@@ -68,7 +68,7 @@ SIGNALS = [
      "note": "SBAS"},
     {"system": "QZSS", "signal": "L1 C/A", "band": "L1", "freq_mhz": 1575.42,
      "modulation": "BPSK(1)", "min_fs_msps": 2.046, "status": "implemented",
-     "note": "RINEX J 记录；QZSS PRN 193-202 复用 GPS C/A 码；与 GPS L1 同频"},
+     "note": "RINEX J 记录；QZSS 专用 C/A 码（PRN 193-202）；与 GPS L1 同频"},
     {"system": "QZSS", "signal": "L2/L5", "band": "L2/L5", "freq_mhz": 1227.60,
      "modulation": "BPSK(1)/BPSK(10)", "min_fs_msps": 2.046, "status": "planned",
      "note": "QZSS L2C/L5"},
