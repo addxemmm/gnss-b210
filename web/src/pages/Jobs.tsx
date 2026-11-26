@@ -23,6 +23,7 @@ import {
   DeleteOutlined,
   EditOutlined,
   FileTextOutlined,
+  MoreOutlined,
   PauseCircleOutlined,
   PlayCircleOutlined,
   ReloadOutlined,
@@ -343,7 +344,7 @@ export default function Jobs() {
           dataSource={filtered}
           loading={loading}
           size="middle"
-          scroll={{ x: 1040 }}
+          scroll={{ x: 960 }}
           rowSelection={{
             selectedRowKeys: selected,
             onChange: (keys) => setSelected(keys as string[]),
@@ -353,7 +354,7 @@ export default function Jobs() {
             {
               title: '任务',
               key: 'name',
-              width: 230,
+              width: 210,
               render: (_: unknown, row: Job) => (
                 <Space direction="vertical" size={0} style={{ maxWidth: 210 }}>
                   <Text strong ellipsis={{ tooltip: row.name }} style={{ maxWidth: 200 }}>
@@ -398,7 +399,7 @@ export default function Jobs() {
               title: '产物',
               dataIndex: 'artifacts',
               key: 'artifacts',
-              width: 220,
+              width: 180,
               render: (artifacts: string[], row: Job) => (
                 <Space size={4} wrap>
                   {artifacts
@@ -421,53 +422,59 @@ export default function Jobs() {
             {
               title: '操作',
               key: 'actions',
-              width: 230,
-              render: (_: unknown, row: Job) => (
-                <Space size={4} wrap>
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<PlayCircleOutlined />}
-                    disabled={row.state === 'running'}
-                    onClick={async () => {
-                      await startJob(row.id)
-                      await load()
-                    }}
-                  >
-                    启动
-                  </Button>
-                  <Button
-                    size="small"
-                    danger
-                    icon={<PauseCircleOutlined />}
-                    disabled={row.state !== 'running'}
-                    onClick={async () => {
-                      await stopJob(row.id)
-                      await load()
-                    }}
-                  >
-                    停止
-                  </Button>
-                  <Tooltip title="查看日志">
-                    <Button size="small" icon={<FileTextOutlined />} onClick={() => openLogs(row)} />
-                  </Tooltip>
-                  <Tooltip title="重命名">
-                    <Button size="small" icon={<EditOutlined />} onClick={() => startRename(row)} />
-                  </Tooltip>
-                  <Popconfirm
-                    title={`删除「${row.name}」？`}
-                    description={`将释放 ${formatBytes(row.disk_bytes)}，无法恢复。`}
-                    okText="删除"
-                    okButtonProps={{ danger: true }}
-                    cancelText="取消"
-                    onConfirm={() => removeOne(row)}
-                  >
-                    <Tooltip title="删除任务和 IQ">
-                      <Button size="small" danger icon={<DeleteOutlined />} />
-                    </Tooltip>
-                  </Popconfirm>
-                </Space>
-              ),
+              width: 170,
+              render: (_: unknown, row: Job) => {
+                const running = row.state === 'running'
+                return (
+                  <Space size={4}>
+                    <Button
+                      size="small"
+                      type={running ? 'default' : 'primary'}
+                      danger={running}
+                      icon={running ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+                      onClick={async () => {
+                        if (running) await stopJob(row.id)
+                        else await startJob(row.id)
+                        await load()
+                      }}
+                    >
+                      {running ? '停止' : '启动'}
+                    </Button>
+                    <Dropdown
+                      trigger={['click']}
+                      menu={{
+                        items: [
+                          { key: 'logs', label: '查看日志', icon: <FileTextOutlined /> },
+                          { key: 'rename', label: '重命名', icon: <EditOutlined /> },
+                          { type: 'divider' },
+                          {
+                            key: 'delete',
+                            label: '删除任务和 IQ',
+                            icon: <DeleteOutlined />,
+                            danger: true,
+                          },
+                        ],
+                        onClick: ({ key }) => {
+                          if (key === 'logs') openLogs(row)
+                          else if (key === 'rename') startRename(row)
+                          else if (key === 'delete') {
+                            Modal.confirm({
+                              title: `删除「${row.name}」？`,
+                              content: `将释放 ${formatBytes(row.disk_bytes)}，无法恢复。`,
+                              okText: '删除',
+                              okButtonProps: { danger: true },
+                              cancelText: '取消',
+                              onOk: () => removeOne(row),
+                            })
+                          }
+                        },
+                      }}
+                    >
+                      <Button size="small" icon={<MoreOutlined />} />
+                    </Dropdown>
+                  </Space>
+                )
+              },
             },
           ]}
         />
