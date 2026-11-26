@@ -66,9 +66,12 @@ SIGNALS = [
     {"system": "SBAS", "signal": "L1/L5", "band": "L1/L5", "freq_mhz": 1575.42,
      "modulation": "BPSK(1)/BPSK(10)", "min_fs_msps": 2.046, "status": "planned",
      "note": "SBAS"},
-    {"system": "QZSS", "signal": "L1/L2/L5", "band": "L1/L2/L5", "freq_mhz": 1575.42,
-     "modulation": "同 GPS", "min_fs_msps": 2.046, "status": "planned",
-     "note": "QZSS"},
+    {"system": "QZSS", "signal": "L1 C/A", "band": "L1", "freq_mhz": 1575.42,
+     "modulation": "BPSK(1)", "min_fs_msps": 2.046, "status": "implemented",
+     "note": "RINEX J 记录；QZSS PRN 193-202 复用 GPS C/A 码；与 GPS L1 同频"},
+    {"system": "QZSS", "signal": "L2/L5", "band": "L2/L5", "freq_mhz": 1227.60,
+     "modulation": "BPSK(1)/BPSK(10)", "min_fs_msps": 2.046, "status": "planned",
+     "note": "QZSS L2C/L5"},
     {"system": "NavIC", "signal": "L5/S", "band": "L5/S", "freq_mhz": 1176.45,
      "modulation": "BPSK(1)/BPSK(5)", "min_fs_msps": 2.046, "status": "planned",
      "note": "NavIC"},
@@ -83,7 +86,7 @@ def capabilities() -> dict:
         "systems": systems,
         "implemented": implemented,
         "signals": SIGNALS,
-        "note": "已实现 GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B1C/B2a/B2b/B3I、GLONASS G1 C/A（一次只发单系统；L1C/B1C/B2a/B2b 仅自检）；其余为路线图状态。",
+        "note": "已实现 GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B1C/B2a/B2b/B3I、GLONASS G1 C/A、QZSS L1 C/A（一次只发单系统；L1C/B1C/B2a/B2b 仅自检）；其余为路线图状态。",
     }
 
 

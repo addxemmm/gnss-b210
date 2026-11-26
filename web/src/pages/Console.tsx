@@ -128,6 +128,7 @@ const CONSTELLATION_META: Record<string, { label: string; order: number; dot: st
   Galileo: { label: 'Galileo', order: 1, dot: 'galileo' },
   BeiDou: { label: 'BeiDou 北斗', order: 2, dot: 'beidou' },
   GLONASS: { label: 'GLONASS', order: 3, dot: 'glonass' },
+  QZSS: { label: 'QZSS', order: 4, dot: 'qzss' },
 }
 
 function outsideChina(lat: number, lon: number): boolean {

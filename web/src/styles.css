@@ -621,6 +621,10 @@ body,
   background: #fa8c16;
 }
 
+.signal-dot.qzss {
+  background: #faad14;
+}
+
 .signal-summary {
   display: flex;
   flex-direction: column;

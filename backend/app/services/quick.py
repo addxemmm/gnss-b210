@@ -49,6 +49,7 @@ SIGNAL_RF: dict[str, tuple[float, float]] = {
     "BeiDou B2b": (1_207_140_000.0, 20_460_000.0),
     "BeiDou B3I": (1_268_520_000.0, 20_460_000.0),
     "GLONASS G1 C/A": (1_602_000_000.0, 10_000_000.0),
+    "QZSS L1 C/A": (1_575_420_000.0, 2_500_000.0),
 }
 
 
@@ -71,6 +72,7 @@ def _signal_defaults(signal: str) -> dict[str, object]:
         "gps_l2c": signal == "GPS L2C",
         "l1c": signal == "GPS L1C",
         "glonass": "GLONASS" in signal,
+        "qzss": "QZSS" in signal,
         "carrier": carrier,
         "min_fs": min_fs,
     }
@@ -349,6 +351,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     gps_l2c = bool(sig["gps_l2c"])
     gps_l1c = bool(sig["l1c"])
     glonass = bool(sig["glonass"])
+    qzss = bool(sig["qzss"])
     carrier = float(sig["carrier"])
     min_fs = float(sig["min_fs"])
     fs = max(float(req.get("fs") or doc["fs"]), min_fs)
@@ -405,12 +408,13 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "gps_l2c": gps_l2c,
         "gps_l1c": gps_l1c,
         "glonass": glonass,
+        "qzss": qzss,
         "beidou": beidou,
         "beidou_b2a": b2a,
         "beidou_b1c": b1c,
         "beidou_b2b": b2b,
         "beidou_b3i": b3i,
-        "no_gps": signal.startswith(("Galileo", "BeiDou", "GLONASS")),
+        "no_gps": signal.startswith(("Galileo", "BeiDou", "GLONASS", "QZSS")),
         "atten_db": atten,
         "quick": True,
         "mode": req["mode"],
@@ -685,6 +689,8 @@ def _generate_live_chunk(
         cmd += ["--gps-l1c"]
     if params.get("glonass"):
         cmd += ["--glonass"]
+    if params.get("qzss"):
+        cmd += ["--qzss"]
     if params.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("beidou_b2a"):

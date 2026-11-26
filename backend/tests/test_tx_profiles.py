@@ -155,6 +155,8 @@ def test_signal_maps_to_consistent_constellation_flags(signal: str) -> None:
         assert len(active) <= 1, f"{signal}: expected at most one GPS flag, got {active}"
     elif signal.startswith("GLONASS"):
         assert active == {"glonass"}, f"{signal}: {active}"
+    elif signal.startswith("QZSS"):
+        assert active == {"qzss"}, f"{signal}: {active}"
 
     expected = {
         "GPS L5": "gps_l5",
@@ -168,6 +170,7 @@ def test_signal_maps_to_consistent_constellation_flags(signal: str) -> None:
         "BeiDou B2a": "b2a",
         "BeiDou B2b": "b2b",
         "GLONASS G1 C/A": "glonass",
+        "QZSS L1 C/A": "qzss",
     }
     if signal in expected:
         assert expected[signal] in active, (

@@ -233,6 +233,21 @@ SIGNAL_PROFILES: dict[str, dict] = {
         "modulation": "BPSK(0.5)",
         "note": "FDMA k=-7..+6，1602 MHz 中心；GNAV 1-5；GNSS-SDR 1G 验证",
     },
+    "QZSS L1 C/A": {
+        "fs": 2_500_000.0,
+        "cn0": 45.0,
+        "gain": 85.0,
+        "atten_db": 0.0,
+        "duration_s": 90.0,
+        "loop": True,
+        "route_hold_s": 120.0,
+        "max_sat": 10,
+        "gal_max_sat": 8,
+        "bds_max_sat": 10,
+        "mcr_hz": 40_000_000,
+        "modulation": "BPSK(1)",
+        "note": "RINEX J 记录；QZSS PRN 193-202 复用 GPS C/A 码；与 GPS L1 同频",
+    },
 }
 
 
@@ -324,6 +339,7 @@ _SIGNAL_CARRIER: dict[str, float] = {
     "BeiDou B2b": 1_207_140_000.0,
     "BeiDou B3I": 1_268_520_000.0,
     "GLONASS G1 C/A": 1_602_000_000.0,
+    "QZSS L1 C/A": 1_575_420_000.0,
 }
 
 

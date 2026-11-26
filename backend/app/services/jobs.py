@@ -300,6 +300,7 @@ _SIGNAL_FLAGS: dict[str, dict[str, bool]] = {
     "BeiDou B1C": {"beidou_b1c": True, "no_gps": True},
     "BeiDou B2b": {"beidou_b2b": True, "no_gps": True},
     "GLONASS G1 C/A": {"glonass": True, "no_gps": True},
+    "QZSS L1 C/A": {"qzss": True, "no_gps": True},
 }
 
 
@@ -347,6 +348,8 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         cmd += ["--gps-l1c"]
     if p.get("glonass"):
         cmd += ["--glonass"]
+    if p.get("qzss"):
+        cmd += ["--qzss"]
     if p.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(p.get("bds_max_sat", 12)))]
     if p.get("beidou_b2a"):

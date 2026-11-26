@@ -19,7 +19,8 @@ use crate::plan::{
     build_beidou_b1c_channels, build_beidou_b2a_channels, build_beidou_b2b_channels,
     build_beidou_channels, build_channels, build_galileo_channels, build_galileo_e5a_channels,
     build_galileo_e5b_channels, build_glonass_channels, build_gps_l1c_channels,
-    build_gps_l2c_channels, build_gps_l5_channels, select_channels, truth_rows,
+    build_gps_l2c_channels, build_gps_l5_channels, build_qzss_channels, select_channels,
+    truth_rows,
 };
 use crate::trajectory::RxPath;
 
@@ -53,6 +54,8 @@ pub struct SimConfig {
     pub gps_l1c: bool,
     /// Transmit GLONASS G1 C/A (FDMA, 1602 MHz centre) instead of GPS L1 C/A.
     pub glonass: bool,
+    /// Transmit QZSS L1 C/A (GPS-compatible code, QZSS ephemeris).
+    pub qzss: bool,
     /// Suppress GPS L1 C/A (used for Galileo-only scenarios).
     pub no_gps: bool,
     /// Broadcast/generate zero Galileo clock and group delay (diagnostic).
@@ -193,6 +196,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         || cfg.beidou_b2b
         || cfg.gps_l1c
         || cfg.glonass
+        || cfg.qzss
     {
         Vec::new()
     } else {
@@ -328,6 +332,43 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         bail!(
             "GLONASS G1 cannot be combined with GPS L2C/L5/L1C, Galileo or BeiDou; simulate one system at a time"
         );
+    }
+    if cfg.qzss
+        && (cfg.gps_l5
+            || cfg.gps_l2c
+            || cfg.gps_l1c
+            || cfg.galileo
+            || cfg.galileo_e5a
+            || cfg.galileo_e5b
+            || cfg.beidou
+            || cfg.beidou_b3i
+            || cfg.beidou_b2a
+            || cfg.beidou_b1c
+            || cfg.beidou_b2b
+            || cfg.glonass)
+    {
+        bail!("QZSS L1 C/A cannot be combined with other signals; simulate one signal at a time");
+    }
+    if cfg.qzss {
+        progress("adding QZSS L1 C/A channels", 0.05);
+        let qzss = build_qzss_channels(
+            &cfg.nav,
+            cfg.start,
+            &cfg.rx,
+            cfg.duration,
+            cfg.sample_rate,
+            cfg.leap_seconds,
+            cfg.elevation_mask_deg,
+            cfg.max_satellites,
+            cfg.cn0_dbhz,
+        )?;
+        if qzss.is_empty() {
+            bail!(
+                "no healthy QZSS satellites above {:.1} deg elevation at the start time",
+                cfg.elevation_mask_deg
+            );
+        }
+        channels.extend(qzss);
     }
     if cfg.gps_l1c {
         progress("adding GPS L1C channels", 0.05);
@@ -608,6 +649,8 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         ("GPS", "L2C")
     } else if cfg.gps_l1c {
         ("GPS", "L1C")
+    } else if cfg.qzss {
+        ("QZSS", "L1 C/A")
     } else if cfg.galileo_e5a {
         ("Galileo", "E5a")
     } else if cfg.galileo_e5b {
@@ -689,6 +732,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "gps_l2c": cfg.gps_l2c,
             "gps_l1c": cfg.gps_l1c,
             "glonass": cfg.glonass,
+            "qzss": cfg.qzss,
             "galileo_max_satellites": cfg.galileo_max_satellites,
             "beidou": cfg.beidou,
             "beidou_b3i": cfg.beidou_b3i,
@@ -1128,6 +1172,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             gps_l2c: false,
             gps_l1c: false,
             glonass: false,
+            qzss: false,
             no_gps: false,
             gal_simple_clock: false,
             galileo_max_satellites: 0,

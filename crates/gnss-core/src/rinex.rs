@@ -247,6 +247,8 @@ pub struct RinexNav {
     pub galileo: Vec<GalileoEph>,
     pub beidou: Vec<BeidouEph>,
     pub glonass: Vec<GlonassEph>,
+    /// QZSS L1 C/A broadcast ephemerides (RINEX `J` records, PRN 1-10).
+    pub qzss: Vec<Ephemeris>,
     pub gal_iono: GalileoIono,
     pub iono: IonoParams,
     pub utc_a0: Option<f64>,
@@ -273,6 +275,24 @@ impl RinexNav {
             .into_iter()
             .filter_map(|prn| {
                 self.ephemerides
+                    .iter()
+                    .filter(|e| e.prn == prn)
+                    .min_by(|a, b| {
+                        (a.toe_abs() - target_abs)
+                            .abs()
+                            .total_cmp(&(b.toe_abs() - target_abs).abs())
+                    })
+                    .map(|e| e.retimed_to(target))
+            })
+            .collect();
+
+        let mut qzss_prns: Vec<u8> = self.qzss.iter().map(|e| e.prn).collect();
+        qzss_prns.sort_unstable();
+        qzss_prns.dedup();
+        nav.qzss = qzss_prns
+            .into_iter()
+            .filter_map(|prn| {
+                self.qzss
                     .iter()
                     .filter(|e| e.prn == prn)
                     .min_by(|a, b| {
@@ -361,6 +381,7 @@ impl RinexNav {
             galileo: Vec::new(),
             beidou: Vec::new(),
             glonass: Vec::new(),
+            qzss: Vec::new(),
             gal_iono: GalileoIono::default(),
             iono: IonoParams::default(),
             utc_a0: None,
@@ -447,6 +468,18 @@ impl RinexNav {
                             bad_records += 1;
                         }
                     }
+                } else if sys == b'J' {
+                    match parse_record_v3(&lines[i..i + record_lines]) {
+                        Ok(Some(eph)) => nav.qzss.push(eph),
+                        Ok(None) => bad_records += 1,
+                        Err(msg) => {
+                            if bad_records < 3 {
+                                nav.warnings
+                                    .push(format!("record at line {}: {msg}", i + 1));
+                            }
+                            bad_records += 1;
+                        }
+                    }
                 }
                 i += record_lines;
                 continue;
@@ -472,9 +505,10 @@ impl RinexNav {
             && nav.galileo.is_empty()
             && nav.beidou.is_empty()
             && nav.glonass.is_empty()
+            && nav.qzss.is_empty()
         {
             return Err(
-                "RINEX file contains no usable GPS, Galileo, BeiDou or GLONASS ephemerides"
+                "RINEX file contains no usable GPS, Galileo, BeiDou, GLONASS or QZSS ephemerides"
                     .to_string(),
             );
         }
@@ -549,6 +583,26 @@ impl RinexNav {
         let mut best: Option<(&Ephemeris, f64)> = None;
         for eph in self.ephemerides.iter().filter(|e| e.prn == prn) {
             if eph.health != 0 {
+                continue;
+            }
+            let dt = (eph.toe_abs() - target).abs();
+            if dt > 5.0 * 3600.0 {
+                continue;
+            }
+            if best.is_none_or(|(_, best_dt)| dt < best_dt) {
+                best = Some((eph, dt));
+            }
+        }
+        best.map(|(e, _)| e)
+    }
+
+    /// Select the QZSS ephemeris for `prn` (RINEX 1-10) closest to `t`.
+    pub fn best_qzss(&self, prn: u8, t: &GpsTime) -> Option<&Ephemeris> {
+        let target = t.absolute();
+        let mut best: Option<(&Ephemeris, f64)> = None;
+        for eph in self.qzss.iter().filter(|e| e.prn == prn) {
+            // QZSS RINEX health is a signal bitmask; bit 0 is L1 C/A.
+            if eph.health & 0x01 != 0 {
                 continue;
             }
             let dt = (eph.toe_abs() - target).abs();

@@ -43,6 +43,7 @@ const SIGNAL_SYSTEM_LABEL: Record<string, string> = {
   Galileo: 'Galileo',
   BeiDou: 'BeiDou 北斗',
   GLONASS: 'GLONASS',
+  QZSS: 'QZSS',
 }
 
 export default function Gnss() {

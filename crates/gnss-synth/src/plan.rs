@@ -49,6 +49,7 @@ use crate::trajectory::RxPath;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GnssSystem {
     Gps,
+    Qzss,
     Galileo,
     Beidou,
     Glonass,
@@ -58,6 +59,7 @@ impl GnssSystem {
     pub fn as_str(self) -> &'static str {
         match self {
             GnssSystem::Gps => "GPS",
+            GnssSystem::Qzss => "QZSS",
             GnssSystem::Galileo => "Galileo",
             GnssSystem::Beidou => "BeiDou",
             GnssSystem::Glonass => "GLONASS",
@@ -231,6 +233,138 @@ pub fn select_channels(
     candidates.sort_by(|a, b| b.el.partial_cmp(&a.el).unwrap_or(std::cmp::Ordering::Equal));
     candidates.truncate(max_satellites);
     Ok(candidates)
+}
+
+/// Select visible, healthy QZSS L1 C/A satellites at the scenario start.
+///
+/// QZSS PRN 193..202 reuse the GPS C/A codes 1..10.  The navigation message
+/// keeps PRN 1..10 in its 6-bit field (as specified for QZSS); the reported
+/// truth PRN uses the 193..202 range so it matches receiver output.
+pub fn select_qzss(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Result<Vec<ChannelSetup>> {
+    if max_satellites == 0 {
+        bail!("--qzss-max-sat must be at least 1");
+    }
+    let max_satellites = max_satellites.min(10);
+    let (lat, lon, alt) = path.lla_at(0.0);
+    let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+    let mut candidates = Vec::new();
+    for code_prn in 1..=10u8 {
+        let Some(eph) = nav.best_qzss(code_prn, &start) else {
+            continue;
+        };
+        let mut eph = eph.clone();
+        // L1 C/A is healthy (bit 0 clear); the LNAV health word is a single bit.
+        eph.health = 0;
+        let g = solve_geometry(&eph, rx, start.absolute(), (lat, lon));
+        if g.el < elevation_mask_deg {
+            continue;
+        }
+        candidates.push(ChannelSetup {
+            prn: 192 + code_prn,
+            eph,
+            az: g.az,
+            el: g.el,
+            range: g.range,
+            range_rate: g.range_rate,
+            doppler: doppler_from_delay_rate_at(gnss_core::rinex::F_L1, g.delay_rate),
+            cn0_dbhz,
+        });
+    }
+    if candidates.is_empty() {
+        bail!(
+            "no healthy QZSS satellites above {:.1} deg elevation at the start time",
+            elevation_mask_deg
+        );
+    }
+    candidates.sort_by(|a, b| b.el.partial_cmp(&a.el).unwrap_or(std::cmp::Ordering::Equal));
+    candidates.truncate(max_satellites);
+    Ok(candidates)
+}
+
+/// Build QZSS L1 C/A channels (same code/LNAV as GPS, QZSS ephemeris).
+#[allow(clippy::too_many_arguments)]
+pub fn build_qzss_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Result<Vec<Channel>> {
+    let setups = select_qzss(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    )?;
+    let utc = UtcParams::from_header(
+        nav.utc_a0,
+        nav.utc_a1,
+        nav.utc_tot,
+        nav.utc_wn_t,
+        leap_seconds,
+    );
+    let iono = nav.iono;
+    let almanac = Almanac::default();
+    let samples_per_ms = (sample_rate / 1000.0).round() as usize;
+    let total_samples = (duration * sample_rate).round() as u64;
+    let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
+
+    let mut channels = Vec::with_capacity(setups.len());
+    for setup in setups {
+        let code_prn = setup
+            .prn
+            .checked_sub(192)
+            .ok_or_else(|| anyhow::anyhow!("QZSS PRN must be 193..=202"))?;
+        let code = ca_code(code_prn)
+            .map_err(|e| anyhow::anyhow!("QZSS C/A code generation failed: {e}"))?;
+        let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
+        let amplitude = (2.0 * cn0_linear / sample_rate).sqrt();
+        let nav_msg = NavMessage::new_with_almanac(
+            setup.eph.clone(),
+            utc,
+            iono,
+            setup.eph.week,
+            almanac.clone(),
+        );
+        let mut channel = Channel {
+            setup,
+            system: GnssSystem::Qzss,
+            signal: "L1 C/A",
+            gal_eph: None,
+            nav: NavSource::Gps(nav_msg),
+            code: code.to_vec(),
+            code_len: CA_CHIPS,
+            chip_rate: CA_CHIP_RATE,
+            carrier_hz: gnss_core::rinex::F_L1,
+            carrier_phase_offset: 0.0,
+            baseband_offset_hz: 0.0,
+            glonass_eph: None,
+            is_pilot: false,
+            data_chip_parity: None,
+            subcarrier: Subcarrier::None,
+            amplitude,
+            steps: Vec::with_capacity(n_ms),
+        };
+        if let NavSource::Gps(nav) = &mut channel.nav {
+            let _ = nav.bit_at(start.absolute() - 30.0);
+        }
+        plan_channel(&mut channel, start, path, n_ms);
+        channels.push(channel);
+    }
+    Ok(channels)
 }
 
 /// Select visible, healthy Galileo satellites at the scenario start.

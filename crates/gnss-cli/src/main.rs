@@ -104,6 +104,10 @@ struct Args {
     #[arg(long)]
     glonass: bool,
 
+    /// Transmit QZSS L1 C/A (GPS-compatible C/A code, QZSS ephemeris)
+    #[arg(long)]
+    qzss: bool,
+
     /// Suppress GPS L1 C/A (Galileo-only or BeiDou-only scenario)
     #[arg(long)]
     no_gps: bool,
@@ -213,6 +217,22 @@ fn validate_selection(args: &Args) -> Result<()> {
     if args.beidou_b3i && !args.beidou {
         bail!("--beidou-b3i requires --beidou");
     }
+    if args.qzss
+        && (args.gps_l5
+            || args.gps_l2c
+            || args.gps_l1c
+            || args.galileo
+            || args.galileo_e5a
+            || args.galileo_e5b
+            || args.beidou
+            || args.beidou_b3i
+            || args.beidou_b2a
+            || args.beidou_b1c
+            || args.beidou_b2b
+            || args.glonass)
+    {
+        bail!("--qzss cannot be combined with other signals; simulate one signal at a time");
+    }
     if args.beidou_b2a
         && (args.beidou
             || args.beidou_b1c
@@ -274,6 +294,8 @@ fn primary_frequency(args: &Args) -> f64 {
         gnss_core::gps_l2c_codes::L2C_CARRIER
     } else if args.gps_l1c {
         gnss_core::l1c_codes::L1C_CARRIER
+    } else if args.qzss {
+        gnss_core::rinex::F_L1
     } else if args.galileo_e5a {
         gnss_core::galileo::E5A_CARRIER
     } else if args.galileo_e5b {
@@ -342,6 +364,9 @@ fn main() -> Result<()> {
     }
     if args.gps_l1c && (rf_freq - primary_freq).abs() > 1.0 {
         bail!("--freq {rf_freq} Hz does not match the GPS L1C carrier {primary_freq} Hz");
+    }
+    if args.qzss && (rf_freq - primary_freq).abs() > 1.0 {
+        bail!("--freq {rf_freq} Hz does not match the QZSS L1 carrier {primary_freq} Hz");
     }
     if args.glonass && (rf_freq - primary_freq).abs() > 1.0 {
         bail!(
@@ -449,6 +474,7 @@ fn main() -> Result<()> {
         gps_l2c: args.gps_l2c,
         gps_l1c: args.gps_l1c,
         glonass: args.glonass,
+        qzss: args.qzss,
         no_gps: args.no_gps,
         gal_simple_clock: args.gal_simple_clock,
         galileo_max_satellites: args.gal_max_sat,
@@ -496,6 +522,8 @@ fn main() -> Result<()> {
         "GPS L2C"
     } else if args.gps_l1c {
         "GPS L1C"
+    } else if args.qzss {
+        "QZSS L1 C/A"
     } else if args.galileo_e5a {
         "Galileo E5a"
     } else if args.galileo_e5b {
