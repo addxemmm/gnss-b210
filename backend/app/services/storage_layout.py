@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import time
 from datetime import UTC, datetime
@@ -39,8 +40,89 @@ FIXED_MOVES: tuple[tuple[str, str], ...] = (
 )
 
 
+# Old relative prefix -> new location.  Longest prefixes must win, otherwise
+# "jobs" would also rewrite "jobs/out".
+PREFIX_MOVES: tuple[tuple[str, str], ...] = (
+    ("data/val", "tmp/legacy/data-val"),
+    ("data/out", "archive/legacy/data-out"),
+    ("data/config", "config"),
+    ("data/in", "inputs"),
+    ("data/eph", "library/ephemeris"),
+    ("data/routes", "library/routes"),
+    ("data/trajectories", "library/trajectories"),
+    ("data/scenes", "library/scenes"),
+    ("data/motion", "library/motion"),
+    ("jobs/out", "archive/legacy/jobs-out"),
+    ("jobs", "runs"),
+)
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _prefix_pairs(root: Path) -> list[tuple[str, str]]:
+    pairs = [(str(root / old), str(root / new)) for old, new in PREFIX_MOVES]
+    return sorted(pairs, key=lambda item: len(item[0]), reverse=True)
+
+
+def _rewrite_value(value: Any, pairs: list[tuple[str, str]]) -> Any:
+    if isinstance(value, str):
+        for old, new in pairs:
+            if value == old:
+                return new
+            for sep in (os.sep, "/", "\\"):
+                if value.startswith(old + sep):
+                    return new + value[len(old) :]
+        return value
+    if isinstance(value, dict):
+        return {key: _rewrite_value(item, pairs) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_rewrite_value(item, pairs) for item in value]
+    return value
+
+
+def repair_paths(
+    root: Path | None = None,
+    *,
+    dry_run: bool = True,
+    layout_version: int | None = None,
+) -> dict[str, Any]:
+    """Rewrite absolute paths inside JSON metadata after a move.
+
+    Ephemeris/trajectory ``meta.json`` and ``job.json`` store absolute paths.
+    Moving the directories without updating them leaves the UI and the
+    generator pointing at ``data/...``; this fixes them in place.
+    """
+    layout = store(root)
+    if layout_version is not None:
+        layout.version = layout_version
+    pairs = _prefix_pairs(layout.root)
+    changed: list[str] = []
+    scanned = 0
+    for base in (layout.library, layout.config, layout.runs):
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.json")):
+            scanned += 1
+            try:
+                doc = read_json(path)
+            except (OSError, ValueError):
+                continue
+            updated = _rewrite_value(doc, pairs)
+            if updated == doc:
+                continue
+            changed.append(str(path))
+            if not dry_run:
+                try:
+                    atomic_write_json(path, updated)
+                except OSError:
+                    continue
+    return {
+        "dry_run": dry_run,
+        "scanned": scanned,
+        "changed": changed,
+    }
 
 
 def _active_reasons(layout: Layout) -> list[str]:
@@ -141,6 +223,7 @@ def apply(
 
     done: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
+    repaired: dict[str, Any] = {"changed": []}
 
     def move(src: Path, dst: Path) -> None:
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -191,11 +274,15 @@ def apply(
             except OSError:
                 pass
 
+        # Metadata still embeds absolute old paths; rewrite them in place.
+        repaired = repair_paths(layout.root, dry_run=False, layout_version=2)
+
         manifest = {
             "schema": 1,
             "created_at": _now(),
             "root": str(layout.root),
             "moves": done,
+            "repaired": repaired["changed"],
             "errors": errors,
         }
         manifest_path = layout.root / "archive" / "legacy" / f"migration-{int(time.time())}.json"
@@ -217,6 +304,7 @@ def apply(
         "blocked": [],
         "moves": moves if dry_run else done,
         "conflicts": conflicts,
+        "repaired": repaired["changed"],
         "errors": errors,
     }
 
@@ -235,6 +323,9 @@ def _print(doc: dict[str, Any]) -> None:
         print(f"  {item['src']} -> {item['dst']}")
     for err in doc.get("errors") or []:
         print(f"  失败: {err['src']}: {err['error']}")
+    repaired = doc.get("repaired") or []
+    if repaired:
+        print(f"已修复 {len(repaired)} 个 JSON 里的旧路径")
     if doc.get("migrated"):
         print("完成，已写入 .storage-layout=2")
 
@@ -244,11 +335,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="真正执行（默认只预览）")
     parser.add_argument("--merge", action="store_true", help="合并到已存在的目标目录")
     parser.add_argument("--force", action="store_true", help="忽略运行中的任务/会话")
+    parser.add_argument(
+        "--fix-paths",
+        action="store_true",
+        help="只修复 JSON 元数据里的旧绝对路径（可重复执行）",
+    )
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     parser.add_argument("--root", default=None, help="覆盖 GNSS_ROOT")
     args = parser.parse_args(argv)
 
     root = Path(args.root).expanduser() if args.root else None
+    if args.fix_paths:
+        fixed = repair_paths(root, dry_run=not args.apply)
+        if args.json:
+            print(json.dumps(fixed, ensure_ascii=False, indent=2))
+        else:
+            mode = "执行" if args.apply else "预览"
+            print(f"路径修复{mode}: {len(fixed['changed'])}/{fixed['scanned']} 个 JSON")
+            for path in fixed["changed"]:
+                print(f"  {path}")
+        return 0
     doc = apply(
         root,
         dry_run=not args.apply,

@@ -18,12 +18,29 @@ def _legacy_root(tmp_path: Path) -> Path:
     (tmp_path / "data" / "config").mkdir(parents=True)
     (tmp_path / "data" / "eph" / "eph_aaaaaaaaaa").mkdir(parents=True)
     (tmp_path / "data" / "eph" / "eph_aaaaaaaaaa" / "nav.rnx").write_text("nav")
+    (tmp_path / "data" / "eph" / "eph_aaaaaaaaaa" / "meta.json").write_text(
+        json.dumps(
+            {
+                "id": "eph_aaaaaaaaaa",
+                "path": str(tmp_path / "data" / "eph" / "eph_aaaaaaaaaa" / "nav.rnx"),
+            }
+        )
+    )
     (tmp_path / "data" / "routes").mkdir(parents=True)
     (tmp_path / "data" / "routes" / "r_1.json").write_text("{}")
     (tmp_path / "jobs" / "j_0000000001" / "out").mkdir(parents=True)
     (tmp_path / "jobs" / "j_0000000001" / "out" / "rf.iq").write_bytes(b"\0" * 1024)
     (tmp_path / "jobs" / "j_0000000001" / "job.json").write_text(
-        json.dumps({"id": "j_0000000001", "state": "finished", "created_at": "2026-01-01T00:00:00Z"})
+        json.dumps(
+            {
+                "id": "j_0000000001",
+                "state": "finished",
+                "created_at": "2026-01-01T00:00:00Z",
+                "params": {
+                    "rinex": str(tmp_path / "data" / "eph" / "eph_aaaaaaaaaa" / "nav.rnx")
+                },
+            }
+        )
     )
     (tmp_path / "jobs" / "out").mkdir()
     (tmp_path / "jobs" / "out" / "rf.iq").write_bytes(b"\0" * 512)
@@ -75,8 +92,18 @@ def test_migration_moves_and_marks(tmp_path: Path) -> None:
     assert (tmp_path / MARKER).exists()
     assert (tmp_path / "config").is_dir()
     assert (tmp_path / "library" / "ephemeris" / "eph_aaaaaaaaaa" / "nav.rnx").exists()
+    meta = json.loads(
+        (tmp_path / "library" / "ephemeris" / "eph_aaaaaaaaaa" / "meta.json").read_text()
+    )
+    assert meta["path"] == str(
+        tmp_path / "library" / "ephemeris" / "eph_aaaaaaaaaa" / "nav.rnx"
+    )
     assert (tmp_path / "library" / "routes" / "r_1.json").exists()
     assert (tmp_path / "runs" / "j_0000000001" / "out" / "rf.iq").exists()
+    job = json.loads((tmp_path / "runs" / "j_0000000001" / "job.json").read_text())
+    assert job["params"]["rinex"] == str(
+        tmp_path / "library" / "ephemeris" / "eph_aaaaaaaaaa" / "nav.rnx"
+    )
     assert (tmp_path / "archive" / "legacy" / "jobs-out" / "rf.iq").exists()
     assert (tmp_path / "tmp" / "legacy" / "gnss_live_20260101_000000").is_dir()
     assert not (tmp_path / "data").exists()
@@ -84,6 +111,22 @@ def test_migration_moves_and_marks(tmp_path: Path) -> None:
     again = storage_layout.apply(tmp_path, dry_run=False)
     assert again["migrated"] is False
     assert again["reason"] == "already on layout v2"
+
+
+def test_repair_paths_is_idempotent(v2_root: Path) -> None:
+    layout = store(v2_root)
+    meta = layout.ephemeris / "eph_x" / "meta.json"
+    meta.parent.mkdir()
+    old = str(v2_root / "data" / "eph" / "eph_x" / "nav.rnx")
+    meta.write_text(json.dumps({"path": old}))
+
+    doc = storage_layout.repair_paths(v2_root, dry_run=False)
+    assert str(meta) in doc["changed"]
+    assert json.loads(meta.read_text())["path"] == str(
+        layout.ephemeris / "eph_x" / "nav.rnx"
+    )
+    again = storage_layout.repair_paths(v2_root, dry_run=False)
+    assert again["changed"] == []
 
 
 def test_migration_refuses_running_job(tmp_path: Path) -> None:
