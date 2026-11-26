@@ -23,6 +23,7 @@ import {
   DeleteOutlined,
   EditOutlined,
   FileTextOutlined,
+  FolderOpenOutlined,
   MoreOutlined,
   PauseCircleOutlined,
   PlayCircleOutlined,
@@ -93,6 +94,8 @@ export default function Jobs() {
   const [renameValue, setRenameValue] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [cleaning, setCleaning] = useState(false)
+  const [artifactsJob, setArtifactsJob] = useState<Job | null>(null)
+  const [artifactsOpen, setArtifactsOpen] = useState(false)
 
   const load = async (silent = false) => {
     if (!silent) setLoading(true)
@@ -149,6 +152,11 @@ export default function Jobs() {
     } catch (e) {
       setLogs(String(e))
     }
+  }
+
+  const openArtifacts = (job: Job) => {
+    setArtifactsJob(job)
+    setArtifactsOpen(true)
   }
 
   const refreshLogs = async () => {
@@ -345,7 +353,7 @@ export default function Jobs() {
           loading={loading}
           size="middle"
           tableLayout="fixed"
-          scroll={{ x: 880 }}
+          scroll={{ x: 860 }}
           rowSelection={{
             selectedRowKeys: selected,
             onChange: (keys) => setSelected(keys as string[]),
@@ -355,39 +363,19 @@ export default function Jobs() {
             {
               title: '任务',
               key: 'name',
-              width: 300,
+              width: 260,
               render: (_: unknown, row: Job) => (
-                <Space direction="vertical" size={0} style={{ maxWidth: 280 }}>
-                  <Text strong ellipsis={{ tooltip: row.name }} style={{ maxWidth: 270 }}>
+                <Space direction="vertical" size={0} style={{ maxWidth: 240 }}>
+                  <Text strong ellipsis={{ tooltip: row.name }} style={{ maxWidth: 230 }}>
                     {row.name}
                   </Text>
                   <Text
                     type="secondary"
                     ellipsis={{ tooltip: row.id }}
-                    style={{ fontSize: 11, maxWidth: 270 }}
+                    style={{ fontSize: 11, maxWidth: 230 }}
                   >
                     {row.id}
                   </Text>
-                  <Space size={6} wrap style={{ marginTop: 2 }}>
-                    {row.artifacts
-                      .filter((name) => name !== 'rf.iq')
-                      .map((name) => (
-                        <a
-                          key={name}
-                          href={`/api/v1/jobs/${row.id}/artifacts/${name}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{ fontSize: 11 }}
-                        >
-                          {name}
-                        </a>
-                      ))}
-                    {row.artifacts.includes('rf.iq') && (
-                      <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
-                        rf.iq
-                      </Tag>
-                    )}
-                  </Space>
                 </Space>
               ),
             },
@@ -441,6 +429,7 @@ export default function Jobs() {
                       trigger={['click']}
                       menu={{
                         items: [
+                          { key: 'artifacts', label: '查看产物', icon: <FolderOpenOutlined /> },
                           { key: 'logs', label: '查看日志', icon: <FileTextOutlined /> },
                           { key: 'rename', label: '重命名', icon: <EditOutlined /> },
                           { type: 'divider' },
@@ -452,7 +441,8 @@ export default function Jobs() {
                           },
                         ],
                         onClick: ({ key }) => {
-                          if (key === 'logs') openLogs(row)
+                          if (key === 'artifacts') openArtifacts(row)
+                          else if (key === 'logs') openLogs(row)
                           else if (key === 'rename') startRename(row)
                           else if (key === 'delete') {
                             Modal.confirm({
@@ -510,6 +500,40 @@ export default function Jobs() {
           maxLength={120}
           onPressEnter={submitRename}
         />
+      </Modal>
+
+      <Modal
+        open={artifactsOpen}
+        title={artifactsJob ? `产物 · ${artifactsJob.name}` : '产物'}
+        width={560}
+        onCancel={() => setArtifactsOpen(false)}
+        footer={
+          <Button type="primary" onClick={() => setArtifactsOpen(false)}>
+            关闭
+          </Button>
+        }
+      >
+        <Space direction="vertical" size={8}>
+          {(artifactsJob?.artifacts ?? []).map((name) => (
+            <span key={name}>
+              <a
+                href={`/api/v1/jobs/${artifactsJob?.id}/artifacts/${name}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {name}
+              </a>
+              {name === 'rf.iq' && (
+                <Text type="secondary" style={{ marginLeft: 8, fontSize: 11 }}>
+                  原始 IQ，占用 {formatBytes(artifactsJob?.disk_bytes)}
+                </Text>
+              )}
+            </span>
+          ))}
+          {!artifactsJob?.artifacts.length && (
+            <Text type="secondary">该任务还没有产物（可能尚未启动）。</Text>
+          )}
+        </Space>
       </Modal>
     </Space>
   )
