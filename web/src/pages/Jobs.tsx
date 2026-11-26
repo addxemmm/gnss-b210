@@ -353,7 +353,7 @@ export default function Jobs() {
           loading={loading}
           size="middle"
           tableLayout="fixed"
-          scroll={{ x: 720 }}
+          scroll={{ x: 600 }}
           rowSelection={{
             selectedRowKeys: selected,
             onChange: (keys) => setSelected(keys as string[]),
@@ -363,7 +363,7 @@ export default function Jobs() {
             {
               title: '任务',
               key: 'name',
-              width: 260,
+              width: 240,
               render: (_: unknown, row: Job) => (
                 <Space direction="vertical" size={0} style={{ maxWidth: 240 }}>
                   <Text strong ellipsis={{ tooltip: row.name }} style={{ maxWidth: 230 }}>
