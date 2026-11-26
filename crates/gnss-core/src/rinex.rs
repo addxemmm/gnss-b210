@@ -294,7 +294,7 @@ impl RinexNav {
             .filter_map(|prn| {
                 self.qzss
                     .iter()
-                    .filter(|e| e.prn == prn)
+                    .filter(|e| e.prn == prn && e.health & 0x01 == 0)
                     .min_by(|a, b| {
                         (a.toe_abs() - target_abs)
                             .abs()
