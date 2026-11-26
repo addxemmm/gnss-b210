@@ -393,7 +393,7 @@ E5b 直接用 `E` 记录，都不需要新解析。
 
 ```bash
 cd /home/emba/workspace/gnss/app
-RINEX=/home/emba/workspace/gnss/data/eph/eph_eb590a9d9e/nav.rnx
+RINEX=/home/emba/workspace/gnss/library/ephemeris/eph_eb590a9d9e/nav.rnx
 ./target/release/gnss-sim --rinex "$RINEX" --start 2026-11-25T09:00:00Z \
   --duration 60 --fs 20460000 --galileo-e5b --no-gps --gal-max-sat 8 \
   --lat 39.3357178 --lon -98.9008041 --alt 1795 \

@@ -101,7 +101,7 @@ git add -A; git commit -m "feat: ..."; git push deploy main
 ssh gnss-b210 "cd ~/workspace/gnss/app && ./scripts/restart.sh"
 ```
 
-大文件（IQ/FPGA/日志）不进 Git；用 `scp`/SFTP 走 `data/in`。
+大文件（IQ/FPGA/日志）不进 Git；用 `scp`/SFTP 走 `inputs/`。
 
 ## 4. 进程管理：systemd（默认）
 
@@ -214,7 +214,7 @@ TX 若必须容器化：
     environment: [UHD_IMAGES_DIR=/images]
     volumes:
       - ./fpga:/images:ro
-      - ./data/in:/data:ro
+      - ./inputs:/data:ro
     ulimits: { memlock: -1 }
 ```
 

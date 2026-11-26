@@ -75,7 +75,7 @@ ICD/GNSS-SDR 的位置一致（`decoded()` 测试与 GNSS-SDR 遥测 dump 交叉
 cd /home/emba/workspace/gnss/app
 
 ./target/release/gnss-sim \
-  --rinex /home/emba/workspace/gnss/data/eph/eph_3a7775a968/nav.rnx \
+  --rinex /home/emba/workspace/gnss/library/ephemeris/eph_3a7775a968/nav.rnx \
   --start 2026-11-24T04:25:00Z \
   --duration 180 \
   --fs 4092000 \

@@ -171,8 +171,8 @@ files at the Nairobi test site (both verified with this harness):
 
 ```bash
 cd /home/emba/workspace/gnss/app
-GPS_RINEX=/home/emba/workspace/gnss/data/eph/eph_eb590a9d9e/nav.rnx
-BDS_RINEX=/home/emba/workspace/gnss/data/eph/eph_3e7c2676ff/nav.rnx
+GPS_RINEX=/home/emba/workspace/gnss/library/ephemeris/eph_eb590a9d9e/nav.rnx
+BDS_RINEX=/home/emba/workspace/gnss/library/ephemeris/eph_3e7c2676ff/nav.rnx
 
 ./target/release/gnss-sim --rinex "$GPS_RINEX" --start 2026-11-24T04:00:00Z \
   --duration 90 --fs 2500000 --lat 39.3357178 --lon -98.9008041 --alt 1795 \
