@@ -303,6 +303,7 @@ export default function Jobs() {
             </Button>
             <Dropdown
               disabled={finishedCount === 0 || cleaning}
+              trigger={['click']}
               menu={{
                 items: [
                   {
