@@ -74,6 +74,46 @@ def test_signal_rf_and_profiles_cover_the_same_signals() -> None:
     assert set(quick.SIGNAL_RF) == set(defaults.SIGNAL_PROFILES)
 
 
+def test_quick_api_admits_every_configured_signal() -> None:
+    """The /quick/start guard must not lag behind the synthesizer.
+
+    Regression: a hand-written whitelist in ``api/quick.py`` still only listed
+    GPS L1 C/A, Galileo E1/E5a/E5b and BeiDou B1I/B3I, so selecting L2C, L5,
+    L1C, B1C, B2a, B2b or GLONASS failed with HTTP 400 before the generator ever
+    ran.
+    """
+    from app.api import quick as quick_api
+
+    assert set(quick_api.SUPPORTED_SIGNALS) == set(quick.SIGNAL_RF)
+    assert set(quick_api.SUPPORTED_SIGNALS) == set(defaults.SIGNAL_PROFILES)
+
+
+@pytest.mark.parametrize("signal", sorted(defaults.SIGNAL_PROFILES))
+def test_quick_start_route_accepts_profile_signal(
+    signal: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.api import quick as quick_api
+
+    monkeypatch.setattr(
+        quick_api.quick,
+        "start",
+        lambda req: {"started": True, "signal": req["signal"]},
+    )
+    req = quick_api.QuickStart(signal=signal, lat=-1.2864, lon=36.8172, alt=1795)
+    assert quick_api.start(req) == {"started": True, "signal": signal}
+
+
+def test_quick_start_route_rejects_unknown_signal() -> None:
+    from fastapi import HTTPException
+
+    from app.api import quick as quick_api
+
+    req = quick_api.QuickStart(signal="GPS L9", lat=0.0, lon=0.0)
+    with pytest.raises(HTTPException) as excinfo:
+        quick_api.start(req)
+    assert excinfo.value.status_code == 400
+
+
 @pytest.mark.parametrize("signal", sorted(quick.SIGNAL_RF))
 def test_signal_rf_matches_the_profile_rate(signal: str) -> None:
     carrier, min_fs = quick.SIGNAL_RF[signal]

@@ -24,6 +24,7 @@ class TxRequest(BaseModel):
 
 class JobParams(BaseModel):
     name: str = "demo"
+    signal: str = "GPS L1 C/A"
     rinex: str
     start: str
     duration_s: float = Field(default=30, gt=0, le=600)
@@ -34,7 +35,23 @@ class JobParams(BaseModel):
     alt: float = 10
     cn0: float = Field(default=45, ge=20, le=60)
     elev_mask: float = Field(default=5, ge=0, le=90)
+    max_sat: int = Field(default=12, ge=1, le=64)
+    gal_max_sat: int = Field(default=8, ge=0, le=64)
+    bds_max_sat: int = Field(default=10, ge=0, le=64)
+    gain: float = Field(default=85.0, ge=0, le=89.75)
+    atten_db: float = Field(default=0.0, ge=0, le=90)
     trajectory: str | None = None
+
+
+class JobPatch(BaseModel):
+    name: str
+
+
+class BulkDelete(BaseModel):
+    ids: list[str] | None = None
+    states: list[str] | None = None
+    keep_latest: int | None = Field(default=None, ge=0, le=10_000)
+    older_than_hours: float | None = Field(default=None, gt=0)
 
 
 @router.post("")
@@ -53,6 +70,34 @@ def get_one(job_id: str) -> dict:
     if not job:
         raise HTTPException(status_code=404, detail="not found")
     return job
+
+
+@router.patch("/{job_id}")
+def update(job_id: str, req: JobPatch) -> dict:
+    try:
+        return jobs.update_job(job_id, {"name": req.name})
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/{job_id}")
+def delete(job_id: str) -> dict:
+    try:
+        return jobs.delete_job(job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="not found") from exc
+
+
+@router.post("/bulk-delete")
+def bulk_delete(req: BulkDelete) -> dict:
+    return jobs.bulk_delete_jobs(
+        ids=req.ids,
+        states=req.states,
+        keep_latest=req.keep_latest,
+        older_than_hours=req.older_than_hours,
+    )
 
 
 @router.post("/{job_id}/start")

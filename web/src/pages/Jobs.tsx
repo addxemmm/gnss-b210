@@ -1,20 +1,39 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Button,
   Card,
+  Col,
+  Dropdown,
+  Input,
   Modal,
   Popconfirm,
+  Row,
+  Select,
   Space,
+  Statistic,
   Table,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd'
-import { PauseCircleOutlined, PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import {
+  ClearOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  FileTextOutlined,
+  PauseCircleOutlined,
+  PlayCircleOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+} from '@ant-design/icons'
+import {
+  bulkDeleteJobs,
+  deleteJob,
   getJobLogs,
   getJobs,
+  renameJob,
   startJob,
   stopJob,
   type Job,
@@ -22,12 +41,41 @@ import {
 
 const { Text } = Typography
 
-const color: Record<string, string> = {
-  queued: 'default',
-  running: 'processing',
-  finished: 'success',
-  failed: 'error',
-  stopped: 'warning',
+const STATE_META: Record<string, { label: string; color: string }> = {
+  queued: { label: '排队中', color: 'default' },
+  running: { label: '运行中', color: 'processing' },
+  finished: { label: '已完成', color: 'success' },
+  failed: { label: '失败', color: 'error' },
+  stopped: { label: '已停止', color: 'warning' },
+}
+
+const STATE_OPTIONS = [
+  { value: 'all', label: '全部状态' },
+  { value: 'running', label: '运行中' },
+  { value: 'queued', label: '排队中' },
+  { value: 'finished', label: '已完成' },
+  { value: 'failed', label: '失败' },
+  { value: 'stopped', label: '已停止' },
+]
+
+function formatBytes(n?: number): string {
+  if (!n || n <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = n
+  let index = 0
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024
+    index += 1
+  }
+  const digits = index === 0 || value >= 100 ? 0 : 1
+  return `${value.toFixed(digits)} ${units[index]}`
+}
+
+function formatTime(value?: string | null): string {
+  if (!value) return '-'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', { hour12: false })
 }
 
 export default function Jobs() {
@@ -36,26 +84,61 @@ export default function Jobs() {
   const [logs, setLogs] = useState('')
   const [logOpen, setLogOpen] = useState(false)
   const [active, setActive] = useState<Job | null>(null)
-  const [txOpen, setTxOpen] = useState(false)
-  const [txOutput, setTxOutput] = useState('')
-  const [txLoading, setTxLoading] = useState(false)
+  const [selected, setSelected] = useState<string[]>([])
+  const [filter, setFilter] = useState('all')
+  const [search, setSearch] = useState('')
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [renameTarget, setRenameTarget] = useState<Job | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [renaming, setRenaming] = useState(false)
+  const [cleaning, setCleaning] = useState(false)
 
-  const load = async () => {
-    setLoading(true)
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
-      setItems(await getJobs())
+      const next = await getJobs()
+      setItems(next)
+      setSelected((prev) => prev.filter((id) => next.some((job) => job.id === id)))
     } catch (e) {
-      message.error(String(e))
+      if (!silent) message.error(String(e))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
   useEffect(() => {
     load()
-    const t = setInterval(load, 2000)
-    return () => clearInterval(t)
+    const timer = setInterval(() => load(true), 3000)
+    return () => clearInterval(timer)
   }, [])
+
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    return items.filter((job) => {
+      if (filter !== 'all' && job.state !== filter) return false
+      if (!needle) return true
+      return (
+        job.name.toLowerCase().includes(needle) ||
+        job.id.toLowerCase().includes(needle)
+      )
+    })
+  }, [items, filter, search])
+
+  const totalBytes = useMemo(
+    () => items.reduce((sum, job) => sum + (job.disk_bytes ?? 0), 0),
+    [items],
+  )
+  const counts = useMemo(() => {
+    const result: Record<string, number> = {
+      running: 0,
+      queued: 0,
+      finished: 0,
+      failed: 0,
+      stopped: 0,
+    }
+    for (const job of items) result[job.state] = (result[job.state] ?? 0) + 1
+    return result
+  }, [items])
 
   const openLogs = async (job: Job) => {
     setActive(job)
@@ -71,99 +154,273 @@ export default function Jobs() {
     if (active) setLogs(await getJobLogs(active.id))
   }
 
-  const dryRunTx = async (job: Job) => {
-    setTxLoading(true)
+  const removeOne = async (job: Job) => {
     try {
-      const r = await fetch(`/api/v1/jobs/${job.id}/tx`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'dry_run', gain: 0, duration_s: 5 }),
-      })
-      const data = await r.json()
-      setTxOutput(data.output ?? JSON.stringify(data, null, 2))
-      setTxOpen(true)
+      const result = await deleteJob(job.id)
+      message.success(`已删除「${job.name}」，释放 ${formatBytes(result.freed_bytes)}`)
+      await load()
     } catch (e) {
-      setTxOutput(String(e))
-      setTxOpen(true)
-    } finally {
-      setTxLoading(false)
+      message.error(String(e))
     }
   }
 
-  const realTx = async (job: Job) => {
-    setTxLoading(true)
+  const removeSelected = async () => {
+    if (!selected.length) return
+    setCleaning(true)
     try {
-      const r = await fetch(`/api/v1/jobs/${job.id}/tx`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'tx', gain: 0, confirm: true, duration_s: 5 }),
-      })
-      const data = await r.json()
-      setTxOutput(data.output ?? JSON.stringify(data, null, 2))
-      setTxOpen(true)
-      if (!r.ok) message.error(String(data.detail ?? 'TX failed'))
-      else message.success('真实发射完成（5 s）')
+      const result = await bulkDeleteJobs({ ids: selected })
+      message.success(
+        `已删除 ${result.deleted} 个任务，释放 ${formatBytes(result.freed_bytes)}`,
+      )
+      setSelected([])
+      await load()
     } catch (e) {
-      setTxOutput(String(e))
-      setTxOpen(true)
+      message.error(String(e))
     } finally {
-      setTxLoading(false)
+      setCleaning(false)
     }
   }
+
+  const cleanupFinished = async (states: string[]) => {
+    setCleaning(true)
+    try {
+      const result = await bulkDeleteJobs({ states })
+      message.success(
+        `已清理 ${result.deleted} 个任务，释放 ${formatBytes(result.freed_bytes)}`,
+      )
+      await load()
+    } catch (e) {
+      message.error(String(e))
+    } finally {
+      setCleaning(false)
+    }
+  }
+
+  const startRename = (job: Job) => {
+    setRenameTarget(job)
+    setRenameValue(job.name)
+    setRenameOpen(true)
+  }
+
+  const submitRename = async () => {
+    if (!renameTarget) return
+    const name = renameValue.trim()
+    if (!name) {
+      message.warning('任务名不能为空')
+      return
+    }
+    setRenaming(true)
+    try {
+      await renameJob(renameTarget.id, name)
+      message.success('已重命名')
+      setRenameOpen(false)
+      await load()
+    } catch (e) {
+      message.error(String(e))
+    } finally {
+      setRenaming(false)
+    }
+  }
+
+  const finishedCount = counts.finished + counts.failed + counts.stopped
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Alert
-        type="warning"
+        type="info"
         showIcon
-        message="Demo 阶段只生成 IQ/truth；发射由独立的 gnss-tx 完成，默认 dry-run。"
+        message="任务管理只负责生成/停止/查看/删除 IQ 任务；发射在「任务台」一键完成，避免手动误发。"
       />
+
+      <Row gutter={[16, 16]}>
+        <Col xs={12} md={6}>
+          <Card size="small" className="jobs-stat-card">
+            <Statistic title="任务总数" value={items.length} suffix="个" />
+          </Card>
+        </Col>
+        <Col xs={12} md={6}>
+          <Card size="small" className="jobs-stat-card">
+            <Statistic
+              title="运行中"
+              value={counts.running}
+              valueStyle={{ color: '#1677ff' }}
+              suffix="个"
+            />
+          </Card>
+        </Col>
+        <Col xs={12} md={6}>
+          <Card size="small" className="jobs-stat-card">
+            <Statistic
+              title="已完成 / 失败"
+              value={`${counts.finished} / ${counts.failed + counts.stopped}`}
+            />
+          </Card>
+        </Col>
+        <Col xs={12} md={6}>
+          <Card size="small" className="jobs-stat-card">
+            <Statistic
+              title="磁盘占用"
+              value={formatBytes(totalBytes)}
+              valueStyle={{ color: totalBytes > 50 * 1024 ** 3 ? '#fa541c' : undefined }}
+            />
+          </Card>
+        </Col>
+      </Row>
+
       <Card
-        title="任务"
+        title={
+          <Space size={8}>
+            <span>任务列表</span>
+            <Tag color="blue">
+              {filtered.length} / {items.length}
+            </Tag>
+          </Space>
+        }
         extra={
-          <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>
-            刷新
-          </Button>
+          <Space wrap>
+            <Button icon={<ReloadOutlined />} onClick={() => load()} loading={loading}>
+              刷新
+            </Button>
+            <Dropdown
+              disabled={finishedCount === 0 || cleaning}
+              menu={{
+                items: [
+                  {
+                    key: 'ended',
+                    label: `清理已完成/失败/停止（${finishedCount}）`,
+                    icon: <ClearOutlined />,
+                  },
+                  { key: 'failed', label: `只清理失败/停止（${counts.failed + counts.stopped}）` },
+                ],
+                onClick: ({ key }) => {
+                  if (key === 'ended') cleanupFinished(['finished', 'failed', 'stopped'])
+                  else cleanupFinished(['failed', 'stopped'])
+                },
+              }}
+            >
+              <Button icon={<ClearOutlined />} loading={cleaning}>
+                批量清理
+              </Button>
+            </Dropdown>
+            <Popconfirm
+              title={`删除选中的 ${selected.length} 个任务？`}
+              description="将同时删除对应的 IQ/truth/日志文件，无法恢复。"
+              okText="删除"
+              okButtonProps={{ danger: true }}
+              cancelText="取消"
+              disabled={!selected.length}
+              onConfirm={removeSelected}
+            >
+              <Button danger icon={<DeleteOutlined />} disabled={!selected.length}>
+                删除选中
+              </Button>
+            </Popconfirm>
+          </Space>
         }
       >
+        <Space style={{ marginBottom: 12 }} wrap>
+          <Input
+            allowClear
+            prefix={<SearchOutlined />}
+            placeholder="搜索任务名或 ID"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ width: 260 }}
+          />
+          <Select
+            value={filter}
+            onChange={setFilter}
+            options={STATE_OPTIONS}
+            style={{ width: 140 }}
+          />
+          <Text type="secondary">
+            正在运行 {counts.running} 个 · 总占用 {formatBytes(totalBytes)}
+          </Text>
+        </Space>
+
         <Table
           rowKey="id"
-          dataSource={items}
-          pagination={false}
+          dataSource={filtered}
+          loading={loading}
+          size="middle"
+          rowSelection={{
+            selectedRowKeys: selected,
+            onChange: (keys) => setSelected(keys as string[]),
+          }}
+          pagination={{ pageSize: 10, showSizeChanger: true, showTotal: (n) => `共 ${n} 个任务` }}
           columns={[
-            { title: '任务', dataIndex: 'name', key: 'name' },
-            { title: 'ID', dataIndex: 'id', key: 'id' },
+            {
+              title: '任务',
+              key: 'name',
+              render: (_: unknown, row: Job) => (
+                <Space direction="vertical" size={0}>
+                  <Text strong>{row.name}</Text>
+                  <Text type="secondary" style={{ fontSize: 11 }}>
+                    {row.id}
+                  </Text>
+                </Space>
+              ),
+            },
             {
               title: '状态',
               dataIndex: 'state',
               key: 'state',
-              render: (s: string) => <Tag color={color[s] ?? 'default'}>{s}</Tag>,
+              width: 110,
+              render: (state: string, row: Job) => {
+                const meta = STATE_META[state] ?? { label: state, color: 'default' }
+                const tag = <Tag color={meta.color}>{meta.label}</Tag>
+                return row.error ? (
+                  <Tooltip title={row.error}>{tag}</Tooltip>
+                ) : (
+                  tag
+                )
+              },
             },
             {
-              title: '创建',
+              title: '创建时间',
               dataIndex: 'created_at',
               key: 'created_at',
-              render: (v: string) => <Text type="secondary">{v}</Text>,
+              width: 180,
+              render: (value: string) => <Text type="secondary">{formatTime(value)}</Text>,
+            },
+            {
+              title: '大小',
+              dataIndex: 'disk_bytes',
+              key: 'disk_bytes',
+              width: 100,
+              render: (value: number) => formatBytes(value),
             },
             {
               title: '产物',
               dataIndex: 'artifacts',
               key: 'artifacts',
-              render: (a: string[], row: Job) => (
-                <Space wrap>
-                  {a.map((n) => (
-                    <a key={n} href={`/api/v1/jobs/${row.id}/artifacts/${n}`} target="_blank" rel="noreferrer">
-                      {n}
-                    </a>
-                  ))}
+              render: (artifacts: string[], row: Job) => (
+                <Space size={4} wrap>
+                  {artifacts
+                    .filter((name) => name !== 'rf.iq')
+                    .map((name) => (
+                      <a
+                        key={name}
+                        href={`/api/v1/jobs/${row.id}/artifacts/${name}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {name}
+                      </a>
+                    ))}
+                  {artifacts.includes('rf.iq') && (
+                    <Tag color="geekblue">rf.iq</Tag>
+                  )}
+                  {!artifacts.length && <Text type="secondary">—</Text>}
                 </Space>
               ),
             },
             {
               title: '操作',
               key: 'actions',
+              width: 290,
               render: (_: unknown, row: Job) => (
-                <Space>
+                <Space size={4} wrap>
                   <Button
                     size="small"
                     type="primary"
@@ -188,21 +445,22 @@ export default function Jobs() {
                   >
                     停止
                   </Button>
-                  <Button size="small" onClick={() => openLogs(row)}>
+                  <Button size="small" icon={<FileTextOutlined />} onClick={() => openLogs(row)}>
                     日志
                   </Button>
-                  <Button size="small" loading={txLoading} onClick={() => dryRunTx(row)}>
-                    发射 dry-run
+                  <Button size="small" icon={<EditOutlined />} onClick={() => startRename(row)}>
+                    重命名
                   </Button>
                   <Popconfirm
-                    title="真实发射 5 秒？"
-                    description="确认 TX 已接衰减/假负载/屏蔽箱，不是天线空口。"
-                    okText="确认发射"
+                    title={`删除「${row.name}」？`}
+                    description={`将释放 ${formatBytes(row.disk_bytes)}，无法恢复。`}
+                    okText="删除"
+                    okButtonProps={{ danger: true }}
                     cancelText="取消"
-                    onConfirm={() => realTx(row)}
+                    onConfirm={() => removeOne(row)}
                   >
-                    <Button size="small" danger>
-                      真实发射
+                    <Button size="small" danger icon={<DeleteOutlined />}>
+                      删除
                     </Button>
                   </Popconfirm>
                 </Space>
@@ -214,7 +472,7 @@ export default function Jobs() {
 
       <Modal
         open={logOpen}
-        title={active ? `日志 ${active.id}` : '日志'}
+        title={active ? `日志 · ${active.name}` : '日志'}
         width={900}
         onCancel={() => setLogOpen(false)}
         footer={[
@@ -230,17 +488,21 @@ export default function Jobs() {
       </Modal>
 
       <Modal
-        open={txOpen}
-        title="gnss-tx dry-run 输出"
-        width={900}
-        onCancel={() => setTxOpen(false)}
-        footer={[
-          <Button key="close" type="primary" onClick={() => setTxOpen(false)}>
-            关闭
-          </Button>,
-        ]}
+        open={renameOpen}
+        title="重命名任务"
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={renaming}
+        onOk={submitRename}
+        onCancel={() => setRenameOpen(false)}
       >
-        <pre style={{ maxHeight: 520, overflow: 'auto', fontSize: 12 }}>{txOutput || '（空）'}</pre>
+        <Input
+          value={renameValue}
+          onChange={(e) => setRenameValue(e.target.value)}
+          placeholder="任务名"
+          maxLength={120}
+          onPressEnter={submitRename}
+        />
       </Modal>
     </Space>
   )

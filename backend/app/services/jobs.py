@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import threading
 import uuid
@@ -35,6 +36,9 @@ def _write(job: dict[str, Any]) -> None:
 
 def _append_event(job_id: str, event: dict[str, Any]) -> None:
     d = job_dir(job_id)
+    if not d.exists():
+        # The job was deleted; do not resurrect its directory.
+        return
     d.mkdir(parents=True, exist_ok=True)
     with (d / "events.ndjson").open("a", encoding="utf-8") as f:
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
@@ -47,12 +51,107 @@ def list_jobs() -> list[dict[str, Any]]:
     for p in sorted(jobs_dir().glob("*/job.json")):
         doc = read_json(p)
         if doc:
+            doc["disk_bytes"] = job_dir_size(str(doc.get("id", "")))
             items.append(doc)
     return sorted(items, key=lambda x: x.get("created_at", ""), reverse=True)
 
 
 def get_job(job_id: str) -> dict[str, Any] | None:
-    return read_json(job_dir(job_id) / "job.json")
+    job = read_json(job_dir(job_id) / "job.json")
+    if job:
+        job["disk_bytes"] = job_dir_size(job_id)
+    return job
+
+
+def job_dir_size(job_id: str) -> int:
+    """Total bytes stored for one job (IQ, truth, logs, metadata)."""
+    if not job_id:
+        return 0
+    d = job_dir(job_id)
+    if not d.exists():
+        return 0
+    total = 0
+    for p in d.rglob("*"):
+        if p.is_file():
+            try:
+                total += p.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def update_job(job_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+    """Rename a job (the only mutable field exposed by the API)."""
+    job = read_json(job_dir(job_id) / "job.json")
+    if not job:
+        raise KeyError("job not found")
+    name = patch.get("name")
+    if name is not None:
+        cleaned = str(name).strip()
+        if not cleaned:
+            raise ValueError("name must not be empty")
+        job["name"] = cleaned[:120]
+    job["updated_at"] = _now()
+    _write(job)
+    job["disk_bytes"] = job_dir_size(job_id)
+    return job
+
+
+def delete_job(job_id: str) -> dict[str, Any]:
+    """Stop a running job and remove its complete directory."""
+    job = read_json(job_dir(job_id) / "job.json")
+    if not job:
+        raise KeyError("job not found")
+    freed = job_dir_size(job_id)
+    stop_job(job_id)
+    shutil.rmtree(job_dir(job_id), ignore_errors=True)
+    return {"id": job_id, "deleted": True, "freed_bytes": freed}
+
+
+def bulk_delete_jobs(
+    *,
+    ids: list[str] | None = None,
+    states: list[str] | None = None,
+    keep_latest: int | None = None,
+    older_than_hours: float | None = None,
+) -> dict[str, Any]:
+    """Delete many jobs by explicit id or by state/age filters."""
+    selected = list_jobs()
+    if ids:
+        wanted = set(ids)
+        selected = [job for job in selected if job["id"] in wanted]
+    if states:
+        allowed = set(states)
+        selected = [job for job in selected if job.get("state") in allowed]
+    if older_than_hours is not None:
+        cutoff = datetime.now(timezone.utc).timestamp() - float(older_than_hours) * 3600.0
+        kept: list[dict[str, Any]] = []
+        for job in selected:
+            try:
+                created = datetime.fromisoformat(str(job.get("created_at"))).timestamp()
+            except (TypeError, ValueError):
+                created = 0.0
+            if created <= cutoff:
+                kept.append(job)
+        selected = kept
+    if keep_latest is not None and keep_latest > 0:
+        selected = selected[int(keep_latest) :]
+    deleted: list[str] = []
+    freed = 0
+    failures: list[dict[str, str]] = []
+    for job in selected:
+        try:
+            result = delete_job(job["id"])
+            deleted.append(job["id"])
+            freed += int(result.get("freed_bytes", 0))
+        except (KeyError, OSError) as exc:
+            failures.append({"id": job["id"], "error": str(exc)})
+    return {
+        "deleted": len(deleted),
+        "ids": deleted,
+        "freed_bytes": freed,
+        "failures": failures,
+    }
 
 
 def create_job(params: dict[str, Any]) -> dict[str, Any]:
@@ -84,8 +183,34 @@ def _sim_bin() -> Path:
     return settings.root / "app" / "target" / "release" / "gnss-sim"
 
 
+_SIGNAL_FLAGS: dict[str, dict[str, bool]] = {
+    "GPS L1 C/A": {},
+    "GPS L1C": {"gps_l1c": True},
+    "GPS L2C": {"gps_l2c": True},
+    "GPS L5": {"gps_l5": True},
+    "Galileo E1": {"galileo": True, "no_gps": True},
+    "Galileo E5a": {"galileo_e5a": True, "no_gps": True},
+    "Galileo E5b": {"galileo_e5b": True, "no_gps": True},
+    "BeiDou B1I": {"beidou": True, "no_gps": True},
+    "BeiDou B3I": {"beidou": True, "beidou_b3i": True, "no_gps": True},
+    "BeiDou B2a": {"beidou_b2a": True, "no_gps": True},
+    "BeiDou B1C": {"beidou_b1c": True, "no_gps": True},
+    "BeiDou B2b": {"beidou_b2b": True, "no_gps": True},
+    "GLONASS G1 C/A": {"glonass": True, "no_gps": True},
+}
+
+
+def _signal_params(params: dict[str, Any]) -> dict[str, Any]:
+    """Merge the selected signal's CLI flags into a job's parameters."""
+    signal = str(params.get("signal") or "")
+    flags = _SIGNAL_FLAGS.get(signal)
+    if not flags:
+        return params
+    return {**params, **flags}
+
+
 def _build_cmd(job: dict[str, Any]) -> list[str]:
-    p = job["params"]
+    p = _signal_params(job["params"])
     out = job_dir(job["id"]) / "out"
     out.mkdir(parents=True, exist_ok=True)
     cmd = [
@@ -162,7 +287,11 @@ def _reader(job_id: str, proc: subprocess.Popen[str]) -> None:
     rc = proc.wait()
     with _lock:
         _procs.pop(job_id, None)
-    job = get_job(job_id) or {}
+    job = get_job(job_id)
+    if not job:
+        # The job was deleted while it was running; nothing left to update.
+        cleanup.after_job()
+        return
     job["exit_code"] = rc
     job["ended_at"] = _now()
     job["state"] = "finished" if rc == 0 else "failed"

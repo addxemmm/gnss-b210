@@ -506,6 +506,21 @@ body,
   color: #8c96a3;
 }
 
+.jobs-stat-card {
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 80%);
+  border-color: #e8edf3;
+}
+
+.jobs-stat-card .ant-statistic-title {
+  font-size: 12px;
+  color: #6b7683;
+}
+
+.jobs-stat-card .ant-statistic-content {
+  font-size: 22px;
+  font-weight: 700;
+}
+
 .signal-dot {
   width: 7px;
   height: 7px;

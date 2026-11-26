@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from ..services import defaults
 
 router = APIRouter(prefix="/api/v1/gnss", tags=["gnss"])
 
@@ -82,3 +85,40 @@ def capabilities() -> dict:
         "signals": SIGNALS,
         "note": "已实现 GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B1C/B2a/B2b/B3I、GLONASS G1 C/A（一次只发单系统；L1C/B1C/B2a/B2b 仅自检）；其余为路线图状态。",
     }
+
+
+class SignalProfilePatch(BaseModel):
+    fs: float | None = Field(default=None, gt=0, le=61_440_000)
+    cn0: float | None = Field(default=None, ge=0, le=100)
+    gain: float | None = Field(default=None, ge=0, le=100)
+    atten_db: float | None = Field(default=None, ge=0, le=90)
+    duration_s: float | None = Field(default=None, gt=0, le=3600)
+    loop: bool | None = None
+    route_hold_s: float | None = Field(default=None, ge=0, le=3600)
+    max_sat: int | None = Field(default=None, ge=1, le=64)
+    gal_max_sat: int | None = Field(default=None, ge=0, le=64)
+    bds_max_sat: int | None = Field(default=None, ge=0, le=64)
+    mcr_hz: int | None = Field(default=None, ge=10_000_000, le=61_440_000)
+    modulation: str | None = None
+    note: str | None = None
+
+
+@router.get("/profiles")
+def profiles() -> dict:
+    return {"items": defaults.load_signal_profiles()}
+
+
+@router.put("/profiles/{signal:path}")
+def update_profile(signal: str, req: SignalProfilePatch) -> dict:
+    try:
+        return defaults.update_signal_profile(signal, req.model_dump(exclude_unset=True))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"unknown signal: {signal}") from exc
+
+
+@router.delete("/profiles/{signal:path}")
+def reset_profile(signal: str) -> dict:
+    try:
+        return defaults.reset_signal_profile(signal)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"unknown signal: {signal}") from exc

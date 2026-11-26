@@ -62,14 +62,11 @@ def status() -> dict:
     return quick.status()
 
 
-SUPPORTED_SIGNALS = {
-    "GPS L1 C/A",
-    "Galileo E1",
-    "Galileo E5a",
-    "Galileo E5b",
-    "BeiDou B1I",
-    "BeiDou B3I",
-}
+# Signals the quick path can compile.  Keep this in sync with the synthesizer by
+# deriving it from the signal profiles; a hand-written copy drifted once already
+# and rejected L2C/L5/L1C/B1C/B2a/B2b/GLONASS with HTTP 400 even though the core
+# supported them.
+SUPPORTED_SIGNALS = frozenset(defaults.SIGNAL_PROFILES)
 
 
 @router.post("/start")
@@ -78,8 +75,9 @@ def start(req: QuickStart) -> dict:
         raise HTTPException(
             status_code=400,
             detail=(
-                f"信号 {req.signal} 尚未实现，当前支持 GPS L1 C/A、"
-                "Galileo E1/E5a/E5b 与 BeiDou B1I/B3I（单系统）"
+                f"未知信号 {req.signal}；可用信号："
+                + "、".join(defaults.SIGNAL_PROFILES)
+                + "（一次只发单系统）"
             ),
         )
     if req.tx and not settings.allow_tx:

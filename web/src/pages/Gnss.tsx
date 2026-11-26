@@ -12,20 +12,25 @@ import {
   Space,
   Table,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd'
-import { PlayCircleOutlined } from '@ant-design/icons'
+import { PlayCircleOutlined, ReloadOutlined, SaveOutlined } from '@ant-design/icons'
 import { useAppStore } from '../store/appStore'
 import {
   createJob,
   getEphemeris,
   getGnssCapabilities,
+  getQuickDefaults,
   getTrajectories,
+  resetSignalProfile,
   startJob,
+  updateSignalProfile,
   type EphemerisMeta,
   type GnssCapabilities,
   type GnssSignal,
+  type SignalProfile,
   type TrajectoryMeta,
 } from '../lib/api'
 
@@ -44,9 +49,15 @@ export default function Gnss() {
   const [eph, setEph] = useState<EphemerisMeta[]>([])
   const [trajectories, setTrajectories] = useState<TrajectoryMeta[]>([])
   const [caps, setCaps] = useState<GnssCapabilities | null>(null)
+  const [profiles, setProfiles] = useState<Record<string, SignalProfile>>({})
+  const [profileSaving, setProfileSaving] = useState(false)
+  const [profileResetting, setProfileResetting] = useState(false)
   const [form] = Form.useForm()
   const [loading, setLoading] = useState(false)
   const staticPoint = useAppStore((s) => s.staticPoint)
+  const selectedSignal =
+    (Form.useWatch('signal', form) as string | undefined) ?? 'GPS L1 C/A'
+  const activeProfile = profiles[selectedSignal]
 
   useEffect(() => {
     getEphemeris()
@@ -57,7 +68,29 @@ export default function Gnss() {
       .catch(() => setEph([]))
     getTrajectories().then(setTrajectories).catch(() => setTrajectories([]))
     getGnssCapabilities().then(setCaps).catch(() => setCaps(null))
+    getQuickDefaults()
+      .then((doc) => setProfiles(doc.signal_profiles ?? {}))
+      .catch(() => setProfiles({}))
   }, [form])
+
+  // When the constellation/sub-protocol changes, load that signal's saved
+  // defaults into the editable fields (fs/freq/CN0/gain/attenuation/duration).
+  useEffect(() => {
+    const profile = profiles[selectedSignal]
+    const info = caps?.signals.find((s) => `${s.system} ${s.signal}` === selectedSignal)
+    if (!profile) return
+    form.setFieldsValue({
+      fs: profile.fs,
+      cn0: profile.cn0,
+      duration: profile.duration_s,
+      gain: profile.gain,
+      atten_db: profile.atten_db,
+      max_sat: profile.max_sat,
+      gal_max_sat: profile.gal_max_sat,
+      bds_max_sat: profile.bds_max_sat,
+      ...(info ? { freq: info.freq_mhz * 1e6 } : {}),
+    })
+  }, [selectedSignal, profiles, caps, form])
 
   useEffect(() => {
     if (staticPoint) {
@@ -92,12 +125,50 @@ export default function Gnss() {
       }))
   }, [caps])
 
+  const saveProfile = async () => {
+    const v = form.getFieldsValue(true)
+    setProfileSaving(true)
+    try {
+      const updated = await updateSignalProfile(selectedSignal, {
+        fs: v.fs,
+        cn0: v.cn0,
+        gain: v.gain,
+        atten_db: v.atten_db,
+        duration_s: v.duration,
+        max_sat: v.max_sat,
+        gal_max_sat: v.gal_max_sat,
+        bds_max_sat: v.bds_max_sat,
+      })
+      setProfiles((prev) => ({ ...prev, [selectedSignal]: updated }))
+      message.success(`已保存 ${selectedSignal} 的默认参数`)
+    } catch (e) {
+      message.error(String(e))
+    } finally {
+      setProfileSaving(false)
+    }
+  }
+
+  const resetProfile = async () => {
+    setProfileResetting(true)
+    try {
+      const restored = await resetSignalProfile(selectedSignal)
+      setProfiles((prev) => ({ ...prev, [selectedSignal]: restored }))
+      message.success(`已恢复 ${selectedSignal} 的内置默认参数`)
+    } catch (e) {
+      message.error(String(e))
+    } finally {
+      setProfileResetting(false)
+    }
+  }
+
   const submit = async () => {
     const v = await form.validateFields()
+    const extra = form.getFieldsValue(true)
     setLoading(true)
     try {
       const job = await createJob({
         name: v.name,
+        signal: v.signal,
         rinex: v.rinex,
         start: v.start,
         duration_s: v.duration,
@@ -108,6 +179,11 @@ export default function Gnss() {
         alt: v.alt,
         cn0: v.cn0,
         elev_mask: v.elev_mask,
+        max_sat: extra.max_sat,
+        gal_max_sat: extra.gal_max_sat,
+        bds_max_sat: extra.bds_max_sat,
+        gain: v.gain,
+        atten_db: v.atten_db,
         trajectory: v.trajectory ?? null,
       })
       await startJob(job.id)
@@ -124,7 +200,7 @@ export default function Gnss() {
       <Alert
         type="info"
         showIcon
-        message="Demo 范围：GPS L1 C/A、5 Msps、单频；信号由自研 Rust 核心生成，B210 回放由自研 C++ 发射器完成。"
+        message="选择星座/信号后会自动带出该信号的默认参数；可修改增益、衰减、采样率、CN0 等并保存为该信号的默认值。"
       />
       {staticPoint && (
         <Alert
@@ -139,6 +215,7 @@ export default function Gnss() {
           layout="vertical"
           initialValues={{
             name: 'gps-l1-demo',
+            signal: 'GPS L1 C/A',
             start: '2022-01-01T00:00:00Z',
             duration: 30,
             fs: 5000000,
@@ -148,6 +225,8 @@ export default function Gnss() {
             alt: 1795,
             cn0: 45,
             elev_mask: 5,
+            gain: 85,
+            atten_db: 0,
           }}
         >
           <Row gutter={16}>
@@ -240,11 +319,61 @@ export default function Gnss() {
               </Form.Item>
             </Col>
           </Row>
+          <Row gutter={16} align="bottom">
+            <Col xs={12} md={6} xl={4}>
+              <Form.Item
+                name="gain"
+                label="发射增益 dB"
+                tooltip="B210 发射增益；任务台会自动套用该信号的默认值"
+              >
+                <InputNumber min={0} max={89.75} step={0.25} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={12} md={6} xl={4}>
+              <Form.Item
+                name="atten_db"
+                label="数字衰减 dB"
+                tooltip="生成时施加的数字回退，避免近距离接收机前端饱和"
+              >
+                <InputNumber min={0} max={90} step={0.5} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12} xl={12}>
+              <Form.Item label="信号默认参数">
+                <Space wrap>
+                  <Button
+                    icon={<SaveOutlined />}
+                    loading={profileSaving}
+                    onClick={saveProfile}
+                  >
+                    保存为 {selectedSignal} 默认
+                  </Button>
+                  <Button
+                    icon={<ReloadOutlined />}
+                    loading={profileResetting}
+                    onClick={resetProfile}
+                  >
+                    恢复内置默认
+                  </Button>
+                  <Tooltip title="保存后任务台会自动套用该信号的采样率、增益、衰减、CN0 等参数">
+                    <Text type="secondary" style={{ fontSize: 11.5 }}>
+                      任务台自动套用
+                    </Text>
+                  </Tooltip>
+                </Space>
+              </Form.Item>
+            </Col>
+          </Row>
+          {activeProfile && (
+            <Text type="secondary" style={{ fontSize: 11.5, display: 'block', marginBottom: 10 }}>
+              {activeProfile.modulation} · {activeProfile.note}
+            </Text>
+          )}
           <Button type="primary" icon={<PlayCircleOutlined />} loading={loading} onClick={submit}>
             生成 IQ 任务
           </Button>
           <Text type="secondary" style={{ marginLeft: 12 }}>
-            生成后到“任务 / 发射”启动/查看日志；发射默认 dry-run。
+            生成后到「任务 / 发射」查看进度；发射请在「任务台」一键完成。
           </Text>
         </Form>
       </Card>

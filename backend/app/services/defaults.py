@@ -237,12 +237,82 @@ SIGNAL_PROFILES: dict[str, dict] = {
 
 
 def profile_for(signal: str) -> dict:
-    return SIGNAL_PROFILES.get(signal, SIGNAL_PROFILES["GPS L1 C/A"])
+    profiles = load_signal_profiles()
+    return profiles.get(signal, profiles["GPS L1 C/A"])
+
+
+# Keys an operator may override from the GNSS configuration page.  Structural
+# fields such as ``modulation`` are also editable so the note can be updated.
+PROFILE_EDITABLE = {
+    "fs",
+    "cn0",
+    "gain",
+    "atten_db",
+    "duration_s",
+    "loop",
+    "route_hold_s",
+    "max_sat",
+    "gal_max_sat",
+    "bds_max_sat",
+    "mcr_hz",
+    "modulation",
+    "note",
+}
+
+
+def signal_profiles_path() -> Path:
+    return settings.data / "config" / "signal_profiles.json"
+
+
+def load_signal_profiles() -> dict[str, dict]:
+    """Built-in profiles merged with per-operator overrides on disk."""
+    merged = {name: dict(values) for name, values in SIGNAL_PROFILES.items()}
+    overrides = read_json(signal_profiles_path(), {}) or {}
+    if isinstance(overrides, dict):
+        for signal, patch in overrides.items():
+            if signal in merged and isinstance(patch, dict):
+                merged[signal].update(
+                    {key: value for key, value in patch.items() if key in PROFILE_EDITABLE}
+                )
+    return merged
+
+
+def update_signal_profile(signal: str, patch: dict) -> dict:
+    """Persist an operator override for one signal profile."""
+    if signal not in SIGNAL_PROFILES:
+        raise KeyError(signal)
+    clean = {
+        key: value
+        for key, value in patch.items()
+        if key in PROFILE_EDITABLE and value is not None
+    }
+    overrides = read_json(signal_profiles_path(), {}) or {}
+    if not isinstance(overrides, dict):
+        overrides = {}
+    current = overrides.get(signal)
+    if not isinstance(current, dict):
+        current = {}
+    current.update(clean)
+    overrides[signal] = current
+    atomic_write_json(signal_profiles_path(), overrides)
+    return load_signal_profiles()[signal]
+
+
+def reset_signal_profile(signal: str) -> dict:
+    """Drop the operator override and return the built-in profile."""
+    if signal not in SIGNAL_PROFILES:
+        raise KeyError(signal)
+    overrides = read_json(signal_profiles_path(), {}) or {}
+    if isinstance(overrides, dict) and signal in overrides:
+        overrides.pop(signal, None)
+        atomic_write_json(signal_profiles_path(), overrides)
+    return load_signal_profiles()[signal]
 
 
 # RF carrier per console signal, used to keep the advanced GNSS page in sync.
 _SIGNAL_CARRIER: dict[str, float] = {
     "GPS L1 C/A": 1_575_420_000.0,
+    "GPS L1C": 1_575_420_000.0,
     "GPS L2C": 1_227_600_000.0,
     "GPS L5": 1_176_450_000.0,
     "Galileo E1": 1_575_420_000.0,
@@ -363,6 +433,6 @@ def resolved() -> dict:
         "defaults": doc,
         "ephemeris": meta,
         "start": resolve_start(meta),
-        "signal_profiles": SIGNAL_PROFILES,
+        "signal_profiles": load_signal_profiles(),
         "available_ephemeris": [_ensure_span(item) for item in eph_service.list_ephemeris()],
     }

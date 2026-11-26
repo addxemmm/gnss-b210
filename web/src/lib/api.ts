@@ -71,6 +71,7 @@ export type Job = {
   params: Record<string, unknown>
   artifacts: string[]
   progress: number
+  disk_bytes?: number
 }
 
 async function json<T>(r: Response): Promise<T> {
@@ -134,6 +135,61 @@ export async function stopJob(id: string): Promise<Job> {
 export async function getJobLogs(id: string, tail = 300): Promise<string> {
   const r = await json<{ log: string }>(await fetch(`/api/v1/jobs/${id}/logs?tail=${tail}`))
   return r.log
+}
+
+export async function deleteJob(id: string): Promise<{ id: string; freed_bytes: number }> {
+  return json(await fetch(`/api/v1/jobs/${id}`, { method: 'DELETE' }))
+}
+
+export async function renameJob(id: string, name: string): Promise<Job> {
+  return json(
+    await fetch(`/api/v1/jobs/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    }),
+  )
+}
+
+export type BulkDeleteResult = {
+  deleted: number
+  ids: string[]
+  freed_bytes: number
+  failures: Array<{ id: string; error: string }>
+}
+
+export async function bulkDeleteJobs(body: {
+  ids?: string[]
+  states?: string[]
+  keep_latest?: number
+  older_than_hours?: number
+}): Promise<BulkDeleteResult> {
+  return json(
+    await fetch('/api/v1/jobs/bulk-delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  )
+}
+
+export async function updateSignalProfile(
+  signal: string,
+  patch: Partial<SignalProfile>,
+): Promise<SignalProfile> {
+  return json(
+    await fetch(`/api/v1/gnss/profiles/${encodeURIComponent(signal)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    }),
+  )
+}
+
+export async function resetSignalProfile(signal: string): Promise<SignalProfile> {
+  return json(
+    await fetch(`/api/v1/gnss/profiles/${encodeURIComponent(signal)}`, { method: 'DELETE' }),
+  )
 }
 
 export type RouteItem = {
