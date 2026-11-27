@@ -118,6 +118,31 @@ FollowDir::FollowDir(std::string dir, const std::atomic<bool>& stop)
     }
 }
 
+FollowDir::~FollowDir() {
+    if (in_.is_open()) {
+        in_.close();
+        in_.clear();
+    }
+    if (!current_.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(current_, ec);
+        current_.clear();
+    }
+    join_unlink_threads();
+}
+
+void FollowDir::join_unlink_threads() noexcept {
+    for (std::thread& thread : unlink_threads_) {
+        if (thread.joinable()) {
+            try {
+                thread.join();
+            } catch (...) {
+            }
+        }
+    }
+    unlink_threads_.clear();
+}
+
 std::size_t FollowDir::read(std::complex<std::int16_t>* dst, std::size_t max_samples) {
     if (max_samples == 0) {
         return 0;
@@ -166,14 +191,18 @@ std::size_t FollowDir::read(std::complex<std::int16_t>* dst, std::size_t max_sam
         in_.clear();
         if (!current_.empty()) {
             // Unlinking a multi-GB tmpfs file can block for milliseconds and
-            // starve the USRP.  Let a detached thread free it while we open the
-            // next chunk immediately.
+            // starve the USRP.  Offload removal to a tracked background thread
+            // while we open the next chunk immediately, reaping older threads
+            // periodically so long sessions stay bounded.
             const std::string retired = current_;
             current_.clear();
-            std::thread([retired]() {
+            if (unlink_threads_.size() >= 8) {
+                join_unlink_threads();
+            }
+            unlink_threads_.emplace_back([retired]() {
                 std::error_code ec;
                 std::filesystem::remove(retired, ec);
-            }).detach();
+            });
         }
         ++next_seq_;
     }

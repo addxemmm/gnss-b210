@@ -30,6 +30,10 @@ use crate::time::{
 pub const GLONASS_L1_FREQ_HZ: f64 = 1_602_000_000.0;
 /// GLONASS L1 FDMA channel spacing (Hz).
 pub const GLONASS_L1_DFREQ_HZ: f64 = 562_500.0;
+/// Nominal GLONASS G2 (L2) FDMA centre frequency (Hz), corresponding to k = 0.
+pub const GLONASS_L2_FREQ_HZ: f64 = 1_246_000_000.0;
+/// GLONASS G2 (L2) FDMA channel spacing (Hz).
+pub const GLONASS_L2_DFREQ_HZ: f64 = 437_500.0;
 /// GLONASS time is UTC + 3 h (seconds).
 pub const GLONASS_UTC_OFFSET_S: f64 = 3.0 * 3600.0;
 
@@ -45,6 +49,11 @@ const PZ90_OMEGA: f64 = 7.292_115e-5;
 /// GLONASS L1 carrier frequency for a frequency-channel number `k` (-7..=6).
 pub fn glonass_carrier_hz(freq: i8) -> f64 {
     GLONASS_L1_FREQ_HZ + GLONASS_L1_DFREQ_HZ * freq as f64
+}
+
+/// GLONASS G2 (L2) carrier frequency for a frequency-channel number `k` (-7..=6).
+pub fn glonass_l2_carrier_hz(freq: i8) -> f64 {
+    GLONASS_L2_FREQ_HZ + GLONASS_L2_DFREQ_HZ * freq as f64
 }
 
 /// Broadcast GLONASS ephemeris (RINEX `R` record).
@@ -439,6 +448,14 @@ mod tests {
         assert!((glonass_carrier_hz(1) - 1_602_562_500.0).abs() < 1e-6);
         assert!((glonass_carrier_hz(-7) - 1_598_062_500.0).abs() < 1e-6);
         assert!((glonass_carrier_hz(6) - 1_605_375_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn l2_carrier_spacing_is_437_5_khz() {
+        assert!((glonass_l2_carrier_hz(0) - 1_246_000_000.0).abs() < 1e-6);
+        assert!((glonass_l2_carrier_hz(1) - 1_246_437_500.0).abs() < 1e-6);
+        assert!((glonass_l2_carrier_hz(-7) - 1_242_937_500.0).abs() < 1e-6);
+        assert!((glonass_l2_carrier_hz(6) - 1_248_625_000.0).abs() < 1e-6);
     }
 
     #[test]

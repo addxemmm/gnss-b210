@@ -1,6 +1,8 @@
 // UHD B210 TX device setup and streaming loop.
 #pragma once
 
+#include "sdr_sink.hpp"
+
 #include <atomic>
 #include <complex>
 #include <cstddef>
@@ -12,28 +14,20 @@
 
 namespace gnss_tx {
 
-struct Options;
-class SampleSource;
-
-struct TxStats {
-    std::uint64_t samples_sent = 0;
-    std::uint64_t underflows = 0;
-    std::uint64_t async_errors = 0;
-    std::uint64_t send_timeouts = 0;
-    bool interrupted = false;
-    bool completed = false;
-};
-
-class TxEngine {
+class UhdB210Sink final : public SdrSink {
 public:
-    explicit TxEngine(const Options& opts);
+    explicit UhdB210Sink(const Options& opts);
 
-    // Opens the USRP, applies the requested settings and creates the TX stream.
-    void configure();
+    const char* driver_name() const override { return "uhd"; }
+    SdrDriverCapabilities capabilities() const override;
+
+    // Opens the USRP, verifies hardware serial, applies the requested settings
+    // and creates the TX stream.
+    void configure() override;
 
     // Sends target_samples samples from src. Stops early when stop is set.
     TxStats run(SampleSource& src, std::uint64_t target_samples,
-                const std::atomic<bool>& stop);
+                const std::atomic<bool>& stop) override;
 
 private:
     const Options& opts_;

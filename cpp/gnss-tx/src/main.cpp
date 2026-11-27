@@ -1,4 +1,4 @@
-// gnss-tx: stream an IQ16 file to a USRP B210.
+// gnss-tx: stream an IQ16 file to an SDR (active driver: UHD / USRP B210).
 //
 // Default is dry-run: the input and all parameters are validated, but the
 // device is not opened and no RF is emitted. Actual transmission requires
@@ -6,7 +6,7 @@
 
 #include "iq_file.hpp"
 #include "options.hpp"
-#include "tx_engine.hpp"
+#include "sdr_sink.hpp"
 
 #include <atomic>
 #include <cmath>
@@ -56,7 +56,9 @@ void print_common_plan(const gnss_tx::Options& opts, const gnss_tx::IqFileInfo& 
               << gnss_tx::format_sps(opts.rate) << "\n";
 
     std::cout << "parameters:\n";
+    std::cout << "  driver:    " << opts.driver << "\n";
     std::cout << "  args:      " << opts.args << "\n";
+    std::cout << "  channel:   TX" << opts.channel << "\n";
     std::cout << "  rate:      " << gnss_tx::format_sps(opts.rate) << "\n";
     std::cout << "  freq:      " << gnss_tx::format_hz(opts.freq) << "\n";
     std::cout << "  gain:      " << std::fixed << std::setprecision(2) << opts.gain
@@ -88,7 +90,9 @@ void print_follow_plan(const gnss_tx::Options& opts, std::uint64_t requested_sam
     std::cout << "  chunks:    chunk_000001.iq, chunk_000002.iq, ... (deleted after playback)\n";
 
     std::cout << "parameters:\n";
+    std::cout << "  driver:    " << opts.driver << "\n";
     std::cout << "  args:      " << opts.args << "\n";
+    std::cout << "  channel:   TX" << opts.channel << "\n";
     std::cout << "  rate:      " << gnss_tx::format_sps(opts.rate) << "\n";
     std::cout << "  freq:      " << gnss_tx::format_hz(opts.freq) << "\n";
     std::cout << "  gain:      " << std::fixed << std::setprecision(2) << opts.gain
@@ -110,6 +114,9 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, on_signal);
 #ifdef SIGTERM
     std::signal(SIGTERM, on_signal);
+#endif
+#ifdef SIGHUP
+    std::signal(SIGHUP, on_signal);
 #endif
 
     Options opts;
@@ -176,7 +183,8 @@ int main(int argc, char** argv) {
 
     std::cout << "gnss-tx: "
               << (follow ? "live chunk directory" : "IQ16 file replay")
-              << " -> USRP B210 (UHD)\n";
+              << " -> " << (opts.driver == "uhd" ? "USRP B210 (uhd)" : opts.driver)
+              << " [TX" << opts.channel << "]\n";
     std::cout << "mode: "
               << (opts.tx ? "tx requested (gated)" : "dry-run (device will NOT be opened)")
               << "\n";
@@ -219,9 +227,9 @@ int main(int argc, char** argv) {
     std::cout << "gate:      GNSS_ALLOW_TX=1 OK, serial " << serial << " OK\n";
 
     try {
-        TxEngine engine(opts);
-        engine.configure();
-        const TxStats stats = engine.run(*source, target_samples, g_stop);
+        std::unique_ptr<SdrSink> sink = create_sdr_sink(opts);
+        sink->configure();
+        const TxStats stats = sink->run(*source, target_samples, g_stop);
         return stats.interrupted ? 130 : 0;
     } catch (const std::exception& error) {
         std::cerr << "TX failed: " << error.what() << "\n";

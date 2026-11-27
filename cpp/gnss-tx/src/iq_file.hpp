@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <fstream>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace gnss_tx {
 
@@ -53,17 +55,24 @@ private:
 class FollowDir : public SampleSource {
 public:
     FollowDir(std::string dir, const std::atomic<bool>& stop);
+    ~FollowDir() override;
+
+    FollowDir(const FollowDir&) = delete;
+    FollowDir& operator=(const FollowDir&) = delete;
 
     const std::string& dir() const { return dir_; }
 
     std::size_t read(std::complex<std::int16_t>* dst, std::size_t max_samples) override;
 
 private:
+    void join_unlink_threads() noexcept;
+
     std::string dir_;
     const std::atomic<bool>& stop_;
     std::ifstream in_;
     std::string current_;
     std::uint64_t next_seq_ = 1;
+    std::vector<std::thread> unlink_threads_;
 };
 
 }  // namespace gnss_tx

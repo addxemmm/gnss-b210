@@ -257,10 +257,16 @@ def _protected() -> set[str]:
         active = quick.active_ids()
     except ImportError:
         active = {}
-    for key in ("job_id", "stream_dir"):
-        value = active.get(key) if active else None
-        if value:
-            protected.add(str(Path(value).resolve()))
+    runs_dir = store().runs
+    job_id = active.get("job_id") if active else None
+    if job_id:
+        p = Path(str(job_id))
+        if not p.is_absolute():
+            p = runs_dir / p
+        protected.add(str(p.resolve()))
+    stream_dir = active.get("stream_dir") if active else None
+    if stream_dir:
+        protected.add(str(Path(str(stream_dir)).resolve()))
     for entry in _job_entries():
         if entry["state"] in {"queued", "running"}:
             protected.add(str(Path(entry["path"]).resolve()))

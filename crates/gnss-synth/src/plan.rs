@@ -13,8 +13,8 @@ use gnss_core::bcnav1::Bcnav1Message;
 use gnss_core::bcnav2::Bcnav2Message;
 use gnss_core::bcnav3::{Bcnav3Message, BdtUtc};
 use gnss_core::beidou::{
-    is_geo_sv, BeidouEph, D1Almanac, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE, B3I_CARRIER,
-    BDT_SECOND_OFFSET,
+    is_geo_sv, BeidouEph, D1Almanac, D1Message, B1I_CARRIER, B1I_CHIPS, B1I_CHIP_RATE, B2I_CARRIER,
+    B3I_CARRIER, BDT_SECOND_OFFSET,
 };
 use gnss_core::beidou_codes::{b1i_code, b3i_code, B3I_CHIPS, B3I_CHIP_RATE};
 use gnss_core::ca::{ca_code, ca_code_qzss, CA_CHIPS, CA_CHIP_RATE};
@@ -29,7 +29,8 @@ use gnss_core::galileo_codes::{
     e1_code, e1c_secondary, e5a_code, e5a_pilot_secondary, e5b_code, e5b_pilot_secondary,
 };
 use gnss_core::glonass::{
-    glonass_carrier_hz, solve_glonass_geometry, GlonassEph, GLONASS_L1_FREQ_HZ,
+    glonass_carrier_hz, glonass_l2_carrier_hz, solve_glonass_geometry, GlonassEph,
+    GLONASS_L1_FREQ_HZ, GLONASS_L2_FREQ_HZ,
 };
 use gnss_core::glonass_codes::{glonass_code, GLONASS_CHIPS, GLONASS_CHIP_RATE};
 use gnss_core::gnav::GlonassNav;
@@ -424,6 +425,50 @@ pub fn select_beidou(
     max_satellites: usize,
     cn0_dbhz: f64,
 ) -> Vec<(ChannelSetup, BeidouEph)> {
+    select_beidou_with_priority(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+        B1I_CARRIER,
+        false,
+    )
+}
+
+/// Select visible, healthy BeiDou MEO/IGSO satellites for B2I, preferring BDS-2 SV 6..=18.
+pub fn select_beidou_b2i(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<(ChannelSetup, BeidouEph)> {
+    select_beidou_with_priority(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+        B2I_CARRIER,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn select_beidou_with_priority(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+    carrier_hz: f64,
+    prefer_bds2: bool,
+) -> Vec<(ChannelSetup, BeidouEph)> {
     let (lat, lon, alt) = path.lla_at(0.0);
     let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
     let mut candidates = Vec::new();
@@ -447,13 +492,20 @@ pub fn select_beidou(
                 el: g.el,
                 range: g.range,
                 range_rate: g.range_rate,
-                doppler: doppler_from_delay_rate_at(B1I_CARRIER, g.delay_rate),
+                doppler: doppler_from_delay_rate_at(carrier_hz, g.delay_rate),
                 cn0_dbhz,
             },
             b_eph.clone(),
         ));
     }
     candidates.sort_by(|a, b| {
+        if prefer_bds2 {
+            let a_prio = u8::from(!(6..=18).contains(&a.0.prn));
+            let b_prio = u8::from(!(6..=18).contains(&b.0.prn));
+            if a_prio != b_prio {
+                return a_prio.cmp(&b_prio);
+            }
+        }
         b.0.el
             .partial_cmp(&a.0.el)
             .unwrap_or(std::cmp::Ordering::Equal)
@@ -1326,8 +1378,72 @@ pub fn build_beidou_channels(
         max_satellites,
         cn0_dbhz,
     );
+    let (carrier, signal) = if b3i {
+        (B3I_CARRIER, "B3I")
+    } else {
+        (B1I_CARRIER, "B1I")
+    };
+    build_beidou_d1_channels(
+        setups,
+        nav,
+        start,
+        path,
+        duration,
+        sample_rate,
+        carrier,
+        signal,
+        b3i,
+    )
+}
+
+/// Build BeiDou B2I channels (1207.14 MHz, reusing the B1I 2046-chip code and
+/// D1/NH20 navigation message, preferring BDS-2 SV 6..=18).
+#[allow(clippy::too_many_arguments)]
+pub fn build_beidou_b2i_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<Channel> {
+    let setups = select_beidou_b2i(
+        nav,
+        start,
+        path,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+    );
+    build_beidou_d1_channels(
+        setups,
+        nav,
+        start,
+        path,
+        duration,
+        sample_rate,
+        B2I_CARRIER,
+        "B2I",
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_beidou_d1_channels(
+    setups: Vec<(ChannelSetup, BeidouEph)>,
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    carrier: f64,
+    signal: &'static str,
+    b3i: bool,
+) -> Vec<Channel> {
     // Almanac pages for all SV IDs, not only the selected transmitters: a
-    // cold receiver uses them to decide which B1I PRNs to search.  The D1
+    // cold receiver uses them to decide which B1I/B2I PRNs to search.  The D1
     // 72-page cycle carries SV 1..24 in subframe 4 and SV 25..63 through the
     // subframe-5 pages, so one entry per SV ID up to 63 is needed.
     let almanac: Vec<D1Almanac> = (1..=63u8)
@@ -1343,30 +1459,16 @@ pub fn build_beidou_channels(
     let mut channels = Vec::with_capacity(setups.len());
     for (setup, eph) in setups {
         let d1 = D1Message::new(&eph).with_almanac(almanac.clone(), almanac_week);
-        let (code, code_len, chip_rate, carrier, signal, nav) = if b3i {
+        let (code, code_len, chip_rate, nav) = if b3i {
             let Some(code) = b3i_code(eph.svid) else {
                 continue;
             };
-            (
-                code,
-                B3I_CHIPS,
-                B3I_CHIP_RATE,
-                B3I_CARRIER,
-                "B3I",
-                NavSource::BeidouData(d1),
-            )
+            (code, B3I_CHIPS, B3I_CHIP_RATE, NavSource::BeidouData(d1))
         } else {
             let Some(code) = b1i_code(eph.svid) else {
                 continue;
             };
-            (
-                code,
-                B1I_CHIPS,
-                B1I_CHIP_RATE,
-                B1I_CARRIER,
-                "B1I",
-                NavSource::BeidouData(d1),
-            )
+            (code, B1I_CHIPS, B1I_CHIP_RATE, NavSource::BeidouData(d1))
         };
         let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
         let amplitude = (2.0 * cn0_linear / sample_rate).sqrt();
@@ -1412,6 +1514,61 @@ pub fn build_glonass_channels(
     max_satellites: usize,
     cn0_dbhz: f64,
 ) -> Vec<Channel> {
+    build_glonass_band_channels(
+        nav,
+        start,
+        path,
+        duration,
+        sample_rate,
+        leap_seconds,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+        false,
+    )
+}
+
+/// Build GLONASS G2 C/A channels (1246 MHz centre, df = 0.4375 MHz, reusing
+/// the G1 511-chip code and GNAV).
+#[allow(clippy::too_many_arguments)]
+pub fn build_glonass_g2_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+) -> Vec<Channel> {
+    build_glonass_band_channels(
+        nav,
+        start,
+        path,
+        duration,
+        sample_rate,
+        leap_seconds,
+        elevation_mask_deg,
+        max_satellites,
+        cn0_dbhz,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_glonass_band_channels(
+    nav: &RinexNav,
+    start: GpsTime,
+    path: &RxPath,
+    duration: f64,
+    sample_rate: f64,
+    leap_seconds: i32,
+    elevation_mask_deg: f64,
+    max_satellites: usize,
+    cn0_dbhz: f64,
+    g2: bool,
+) -> Vec<Channel> {
     let setups = select_glonass(
         nav,
         start,
@@ -1424,21 +1581,29 @@ pub fn build_glonass_channels(
     let total_samples = (duration * sample_rate).round() as u64;
     let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
     let code = glonass_code();
+    let (centre_hz, signal) = if g2 {
+        (GLONASS_L2_FREQ_HZ, "G2 C/A")
+    } else {
+        (GLONASS_L1_FREQ_HZ, "G1 C/A")
+    };
     let mut channels = Vec::with_capacity(setups.len());
-    for (setup, geph) in setups {
-        let carrier = glonass_carrier_hz(geph.freq);
+    for (mut setup, geph) in setups {
+        let carrier = if g2 {
+            glonass_l2_carrier_hz(geph.freq)
+        } else {
+            glonass_carrier_hz(geph.freq)
+        };
         let cn0_linear = 10f64.powf(setup.cn0_dbhz / 10.0);
         // One BPSK component carries the whole satellite power.
         let amplitude = (2.0 * cn0_linear / sample_rate).sqrt();
-        let setup = ChannelSetup {
-            eph: geph.as_ephemeris(),
-            ..setup
-        };
+        setup.doppler =
+            doppler_from_delay_rate_at(carrier, setup.range_rate / gnss_core::coords::C);
+        setup.eph = geph.as_ephemeris();
         let nav_source = GlonassNav::new(geph.clone(), leap_seconds);
         let mut channel = Channel {
             setup,
             system: GnssSystem::Glonass,
-            signal: "G1 C/A",
+            signal,
             gal_eph: None,
             nav: NavSource::GlonassData(nav_source),
             code: code.to_vec(),
@@ -1446,7 +1611,7 @@ pub fn build_glonass_channels(
             chip_rate: GLONASS_CHIP_RATE,
             carrier_hz: carrier,
             carrier_phase_offset: 0.0,
-            baseband_offset_hz: carrier - GLONASS_L1_FREQ_HZ,
+            baseband_offset_hz: carrier - centre_hz,
             glonass_eph: Some(geph),
             is_pilot: false,
             data_chip_parity: None,
@@ -2761,5 +2926,57 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
             assert!(row.doppler_hz.abs() < 10_000.0);
             assert!((17.0e6..33.0e6).contains(&row.range_m));
         }
+    }
+
+    #[test]
+    fn glonass_g2_builds_l2_fdma_channels() {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_GLO).unwrap();
+        let start = gnss_core::time::utc_str_to_gps("2024-01-10T23:45:00Z", 18).unwrap();
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels =
+            build_glonass_g2_channels(&nav, start, &path, 0.01, 10_000_000.0, 18, -90.0, 4, 45.0);
+        assert_eq!(channels.len(), 1);
+        let ch = &channels[0];
+        assert_eq!(ch.system, GnssSystem::Glonass);
+        assert_eq!(ch.signal, "G2 C/A");
+        assert_eq!(ch.code_len, GLONASS_CHIPS);
+        assert_eq!(ch.chip_rate, GLONASS_CHIP_RATE);
+        assert!(matches!(ch.nav, NavSource::GlonassData(_)));
+        // Slot 1 uses frequency channel k = +1 -> 1246 MHz + 0.4375 MHz.
+        assert!((ch.carrier_hz - 1_246_437_500.0).abs() < 1e-6);
+        assert!((ch.baseband_offset_hz - 437_500.0).abs() < 1e-6);
+        let rows = truth_rows(&channels, start, 0.2, &path, 0.1, 18);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].system, "GLONASS");
+        assert_eq!(rows[0].signal, "G2 C/A");
+    }
+
+    #[test]
+    fn b2i_prefers_bds2_sv_6_to_18_and_reuses_b1i_d1() {
+        let mut nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        // Add a BDS-2 SV (C08) with identical orbit so both are visible, and
+        // verify SV 6..=18 is preferred over BDS-3 C19 when max_satellites = 1.
+        let mut bds2 = nav.beidou[0].clone();
+        bds2.svid = 8;
+        nav.beidou.push(bds2);
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let channels =
+            build_beidou_b2i_channels(&nav, start, &path, 0.010, 4_092_000.0, -90.0, 1, 45.0);
+        assert_eq!(channels.len(), 1);
+        let ch = &channels[0];
+        assert_eq!(ch.setup.prn, 8);
+        assert_eq!(ch.system, GnssSystem::Beidou);
+        assert_eq!(ch.signal, "B2I");
+        assert_eq!(ch.carrier_hz, B2I_CARRIER);
+        assert_eq!(ch.code_len, B1I_CHIPS);
+        assert_eq!(ch.chip_rate, B1I_CHIP_RATE);
+        assert!(matches!(ch.nav, NavSource::BeidouData(_)));
+        let rows = truth_rows(&channels, start, 0.2, &path, 0.1, 18);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].system, "BeiDou");
+        assert_eq!(rows[0].signal, "B2I");
+        let expected_dop = -B2I_CARRIER * rows[0].range_rate_mps / gnss_core::coords::C;
+        assert!((rows[0].doppler_hz - expected_dop).abs() < 40.0);
     }
 }

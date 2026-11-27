@@ -16,6 +16,8 @@ use crate::time::GpsTime;
 
 /// B1I carrier frequency (Hz).
 pub const B1I_CARRIER: f64 = 1_561_098_000.0;
+/// BeiDou B2I carrier frequency (Hz).
+pub const B2I_CARRIER: f64 = 1_207_140_000.0;
 /// BeiDou B3I carrier (Hz).
 pub const B3I_CARRIER: f64 = 1_268_520_000.0;
 /// B1I primary-code chip rate (chip/s).
@@ -157,7 +159,8 @@ impl BeidouEph {
 
     /// BDT week number as transmitted (13 bits).
     pub fn bdt_week(&self) -> u16 {
-        (self.week - BDT_WEEK_OFFSET).rem_euclid(1 << 13) as u16
+        let bdt_gps_week = ((self.toe.absolute() - BDT_SECOND_OFFSET) / 604_800.0).floor() as i32;
+        (bdt_gps_week - BDT_WEEK_OFFSET).rem_euclid(1 << 13) as u16
     }
 
     /// Move the broadcast reference epochs to `target` for arbitrary-time
@@ -185,7 +188,7 @@ impl BeidouEph {
 
     /// D1 subframe-1 information words (22 bits each, SOW not yet inserted).
     fn subframe1_words(&self) -> [u32; 9] {
-        let toc = (Self::bdt_sow(self.toc) / 8.0).round() as i64;
+        let toc = ((Self::bdt_sow(self.toc) / 8.0).round() as i64).rem_euclid(75_600);
         let tgd1 = quantize(self.tgd1, 1.0e-10);
         let tgd2 = quantize(self.tgd2, 1.0e-10);
         let af0 = quantize(self.af0, 2f64.powi(-33));
@@ -229,7 +232,7 @@ impl BeidouEph {
         let crc = quantize(self.crc, 2f64.powi(-6));
         let crs = quantize(self.crs, 2f64.powi(-6));
         let sqrt_a = quantize_unsigned(self.sqrt_a, 2f64.powi(-19)) as i64;
-        let toe = (Self::bdt_sow(self.toe) / 8.0).round() as i64;
+        let toe = ((Self::bdt_sow(self.toe) / 8.0).round() as i64).rem_euclid(75_600);
 
         let mut w = [0u32; 9];
         w[0] = place(w[0], delta_n >> 6, 0, 10);
@@ -255,7 +258,7 @@ impl BeidouEph {
 
     /// D1 subframe-3 information words.
     fn subframe3_words(&self) -> [u32; 9] {
-        let toe = (Self::bdt_sow(self.toe) / 8.0).round() as i64;
+        let toe = ((Self::bdt_sow(self.toe) / 8.0).round() as i64).rem_euclid(75_600);
         let i0 = quantize(self.i0 / PI, 2f64.powi(-31));
         let cic = quantize(self.cic, 2f64.powi(-31));
         let omega_dot = quantize(self.omega_dot / PI, 2f64.powi(-43));
@@ -877,6 +880,58 @@ mod tests {
         // The orbit node uses the BDT toe, not the GPS-scale toe.
         let gps = eph.as_ephemeris();
         assert_eq!(gps.omega_ref_tow, Some(BeidouEph::bdt_sow(eph.toe)));
+    }
+
+    #[test]
+    fn bdt_week_rolls_over_before_bdt_offset() {
+        let mut eph = sample_eph();
+        // GPS tow = 10.0 < BDT_SECOND_OFFSET (14.0) belongs to the previous BDT week.
+        eph.week = 2446;
+        eph.toe = GpsTime {
+            week: 2446,
+            tow: 10.0,
+        };
+        eph.toc = eph.toe;
+        assert_eq!(eph.bdt_week(), (2445 - BDT_WEEK_OFFSET) as u16);
+        assert!((BeidouEph::bdt_sow(eph.toe) - 604_796.0).abs() < 1e-9);
+
+        // Exactly at GPS tow = 14.0, BDT week advances to 2446 - BDT_WEEK_OFFSET.
+        eph.toe = GpsTime {
+            week: 2446,
+            tow: BDT_SECOND_OFFSET,
+        };
+        assert_eq!(eph.bdt_week(), (2446 - BDT_WEEK_OFFSET) as u16);
+        assert!((BeidouEph::bdt_sow(eph.toe)).abs() < 1e-9);
+
+        // Retiming onto a GPS week start (tow = 8.0 < 14.0) must keep bdt_week consistent.
+        let retimed = eph.retimed_to(GpsTime {
+            week: 2447,
+            tow: 8.0,
+        });
+        assert_eq!(retimed.bdt_week(), (2446 - BDT_WEEK_OFFSET) as u16);
+        let sf1 = retimed.subframe1_words();
+        assert_eq!((sf1[1] >> 9) & 0x1fff, u32::from(retimed.bdt_week()));
+    }
+
+    #[test]
+    fn toc_and_toe_ticks_wrap_modulo_75600() {
+        let mut eph = sample_eph();
+        // BDT SOW = 604_797.0 s -> (604_797.0 / 8.0).round() = 75_600 -> wraps to 0.
+        let near_end = GpsTime {
+            week: 2447,
+            tow: 11.0,
+        };
+        eph.toc = near_end;
+        eph.toe = near_end;
+        let sf1 = eph.subframe1_words();
+        let sf2 = eph.subframe2_words();
+        let sf3 = eph.subframe3_words();
+
+        let toc_ticks = ((sf1[1] & 0x1ff) << 8) | ((sf1[2] >> 14) & 0xff);
+        assert_eq!(toc_ticks, 0);
+
+        let toe_ticks = ((sf2[8] & 0x3) << 15) | ((sf3[0] & 0x3ff) << 5) | ((sf3[1] >> 17) & 0x1f);
+        assert_eq!(toe_ticks, 0);
     }
 
     #[test]

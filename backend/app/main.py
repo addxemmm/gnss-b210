@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import atexit
+
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-
 from pydantic import BaseModel, Field
 
 from .api.ephemeris import router as ephemeris_router
@@ -19,7 +20,7 @@ from .api.time import router as time_router
 from .api.trajectory import router as trajectory_router
 from .config import settings
 from .paths import store
-from .services import cleanup, health, ui_settings
+from .services import cleanup, health, jobs, quick, sdr, ui_settings
 
 app = FastAPI(title="GNSS-B210", version="0.1.0")
 app.include_router(routes_router)
@@ -50,10 +51,29 @@ def require_token(request: Request) -> None:
         raise HTTPException(status_code=401, detail="invalid token")
 
 
+def _shutdown_processes() -> None:
+    try:
+        quick.stop()
+    except Exception:
+        pass
+    try:
+        jobs.stop_all_jobs()
+    except Exception:
+        pass
+
+
+atexit.register(_shutdown_processes)
+
+
 @app.on_event("startup")
 def _startup() -> None:
     settings.ensure_dirs()
     cleanup.start_background()
+
+
+@app.on_event("shutdown")
+def _shutdown() -> None:
+    _shutdown_processes()
 
 
 @app.get("/api/v1/version")
@@ -69,19 +89,24 @@ def health_endpoint() -> dict:
 @app.get("/api/v1/devices", dependencies=[Depends(require_token)])
 def devices() -> dict:
     h = health.health()
+    active = sdr.active_driver()
     return {
         "devices": [
             {
                 "id": h["device"]["serial_expected"],
                 "type": "b210",
+                "driver": active.id,
                 "serial": h["device"]["serial_expected"],
                 "uhd_args": f"serial={h['device']['serial_expected']}",
                 "found": h["device"]["found"],
                 "usb": h["usb"],
                 "gpsdo": h["clock"]["gpsdo"],
                 "fpga_ok": h["fpga"]["ok"],
+                "capabilities": active.to_dict(),
             }
-        ]
+        ],
+        "active_driver": active.id,
+        "drivers": sdr.list_drivers(),
     }
 
 

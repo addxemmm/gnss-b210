@@ -139,3 +139,99 @@ def test_estimate_iq_bytes() -> None:
     # 90 s at 2.5 Msps, int16 I/Q -> ~900 MB.
     size = cleanup.estimate_iq_bytes(90, 2_500_000)
     assert 900 * MB < size < 1_000 * MB
+
+
+def test_bare_active_job_id_is_protected_under_runs_dir(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+    import types
+
+    try:
+        from app.services import quick
+    except ImportError:
+        quick = types.ModuleType("app.services.quick")
+        monkeypatch.setitem(sys.modules, "app.services.quick", quick)
+
+    active_job = make_job(root, "j_act0000001", age_hours=24 * 30, state="finished")
+    other_job = make_job(root, "j_oth0000001", age_hours=24 * 30, state="finished")
+
+    monkeypatch.setattr(
+        quick,
+        "active_ids",
+        lambda: {"job_id": "j_act0000001", "stream_dir": ""},
+        raising=False,
+    )
+
+    protected = cleanup._protected()
+    assert str(active_job.resolve()) in protected
+    assert str(other_job.resolve()) not in protected
+
+    cleanup.sweep(
+        dry_run=False,
+        policy=policy(max_age_days=1, purge_iq_after_hours=1, keep_iq_newest=0),
+    )
+    assert active_job.exists()
+    assert (active_job / "out" / "rf.iq").exists()
+    assert not other_job.exists()
+
+    with pytest.raises(PermissionError):
+        cleanup.delete_job("j_act0000001")
+
+
+def test_safety_verify_and_record_tx_audit(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import health, safety
+
+    monkeypatch.setattr(
+        health,
+        "fpga_status",
+        lambda: {
+            "path": "/usr/share/uhd/images/usrp_b210_fpga.bin",
+            "md5": "deadbeef",
+            "expected": "f8a3511c7a2a5d13ed07a494b49c874e",
+            "ok": False,
+        },
+    )
+    ok, reason = safety.verify_fpga_for_tx()
+    assert ok is False
+    assert "mismatch" in reason.lower()
+
+    audit_path = safety.record_tx_audit(
+        "quick",
+        False,
+        reason,
+        {"signal": "GPS L1 C/A", "freq": 1_575_420_000.0},
+    )
+    assert audit_path == root / "logs" / "tx_audit.ndjson"
+
+    monkeypatch.setattr(
+        health,
+        "fpga_status",
+        lambda: {
+            "path": "/usr/share/uhd/images/usrp_b210_fpga.bin",
+            "md5": "f8a3511c7a2a5d13ed07a494b49c874e",
+            "expected": "f8a3511c7a2a5d13ed07a494b49c874e",
+            "ok": True,
+        },
+    )
+    ok2, reason2 = safety.verify_fpga_for_tx()
+    assert ok2 is True
+    safety.record_tx_audit(
+        "api_jobs_tx",
+        True,
+        reason2,
+        {"job_id": "j_1", "tx_channel": 0},
+    )
+
+    lines = audit_path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    first = json.loads(lines[0])
+    second = json.loads(lines[1])
+    assert first["source"] == "quick"
+    assert first["allowed"] is False
+    assert first["params"]["signal"] == "GPS L1 C/A"
+    assert second["source"] == "api_jobs_tx"
+    assert second["allowed"] is True
+    assert second["params"]["tx_channel"] == 0

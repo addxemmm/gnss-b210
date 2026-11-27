@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +17,7 @@ from . import cleanup
 
 _lock = threading.Lock()
 _procs: dict[str, subprocess.Popen[str]] = {}
+_stopped_ids: set[str] = set()
 
 # Inputs copied into every run directory so the run stays reproducible after
 # the shared library entry is removed or replaced.
@@ -24,7 +25,7 @@ _INPUT_ROLES = (("ephemeris", "rinex"), ("trajectory", "trajectory"))
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def jobs_dir() -> Path:
@@ -154,7 +155,7 @@ def bulk_delete_jobs(
         allowed = set(states)
         selected = [job for job in selected if job.get("state") in allowed]
     if older_than_hours is not None:
-        cutoff = datetime.now(timezone.utc).timestamp() - float(older_than_hours) * 3600.0
+        cutoff = datetime.now(UTC).timestamp() - float(older_than_hours) * 3600.0
         kept: list[dict[str, Any]] = []
         for job in selected:
             try:
@@ -295,11 +296,13 @@ _SIGNAL_FLAGS: dict[str, dict[str, bool]] = {
     "Galileo E5a": {"galileo_e5a": True, "no_gps": True},
     "Galileo E5b": {"galileo_e5b": True, "no_gps": True},
     "BeiDou B1I": {"beidou": True, "no_gps": True},
+    "BeiDou B2I": {"beidou_b2i": True, "no_gps": True},
     "BeiDou B3I": {"beidou": True, "beidou_b3i": True, "no_gps": True},
     "BeiDou B2a": {"beidou_b2a": True, "no_gps": True},
     "BeiDou B1C": {"beidou_b1c": True, "no_gps": True},
     "BeiDou B2b": {"beidou_b2b": True, "no_gps": True},
     "GLONASS G1 C/A": {"glonass": True, "no_gps": True},
+    "GLONASS G2 C/A": {"glonass_g2": True, "no_gps": True},
     "QZSS L1 C/A": {"qzss": True, "no_gps": True},
 }
 
@@ -348,10 +351,14 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         cmd += ["--gps-l1c"]
     if p.get("glonass"):
         cmd += ["--glonass"]
+    if p.get("glonass_g2"):
+        cmd += ["--glonass-g2"]
     if p.get("qzss"):
         cmd += ["--qzss"]
     if p.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(p.get("bds_max_sat", 12)))]
+    if p.get("beidou_b2i"):
+        cmd += ["--beidou-b2i", "--bds-max-sat", str(int(p.get("bds_max_sat", 12)))]
     if p.get("beidou_b2a"):
         cmd += ["--beidou-b2a", "--bds-max-sat", str(int(p.get("bds_max_sat", 12)))]
     if p.get("beidou_b1c"):
@@ -395,6 +402,8 @@ def _reader(job_id: str, proc: subprocess.Popen[str]) -> None:
     rc = proc.wait()
     with _lock:
         _procs.pop(job_id, None)
+        stopped = job_id in _stopped_ids
+        _stopped_ids.discard(job_id)
     job = get_job(job_id)
     if not job:
         # The job was deleted while it was running; nothing left to update.
@@ -402,9 +411,13 @@ def _reader(job_id: str, proc: subprocess.Popen[str]) -> None:
         return
     job["exit_code"] = rc
     job["ended_at"] = _now()
-    job["state"] = "finished" if rc == 0 else "failed"
-    if rc != 0:
-        job["error"] = f"gnss-sim exited {rc}"
+    if stopped:
+        job["state"] = "stopped"
+        job["error"] = None
+    else:
+        job["state"] = "finished" if rc == 0 else "failed"
+        if rc != 0:
+            job["error"] = f"gnss-sim exited {rc}"
     out = job_dir(job_id) / "out"
     files = (
         sorted((p for p in out.glob("*") if p.is_file()), key=lambda p: p.name)
@@ -479,6 +492,7 @@ def start_job(job_id: str) -> dict[str, Any]:
         env=env,
     )
     with _lock:
+        _stopped_ids.discard(job_id)
         _procs[job_id] = proc
     threading.Thread(target=_reader, args=(job_id, proc), daemon=True).start()
     return job
@@ -487,19 +501,35 @@ def start_job(job_id: str) -> dict[str, Any]:
 def stop_job(job_id: str) -> dict[str, Any]:
     with _lock:
         proc = _procs.get(job_id)
+        if proc is not None:
+            _stopped_ids.add(job_id)
     if proc and proc.poll() is None:
         proc.terminate()
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
     job = get_job(job_id) or {}
     if job:
         job["state"] = "stopped"
+        job["error"] = None
         job["ended_at"] = _now()
         _write(job)
         _append_event(job_id, {"ts": _now(), "type": "state", "state": "stopped"})
     return job
+
+
+def stop_all_jobs() -> list[str]:
+    """Terminate all active simulation subprocesses (used during server shutdown)."""
+    with _lock:
+        ids = list(_procs.keys())
+    for job_id in ids:
+        stop_job(job_id)
+    return ids
 
 
 def tail_log(job_id: str, tail: int = 200) -> str:

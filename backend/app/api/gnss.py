@@ -40,6 +40,9 @@ SIGNALS = [
     {"system": "BeiDou", "signal": "B1I", "band": "B1", "freq_mhz": 1561.098,
      "modulation": "BPSK(2)", "min_fs_msps": 4.092, "status": "implemented",
      "note": "D1 电文 + NH20；GEO（D2）暂不发射；TX 用 40.92 MHz MCR"},
+    {"system": "BeiDou", "signal": "B2I", "band": "B2", "freq_mhz": 1207.14,
+     "modulation": "BPSK(2)", "min_fs_msps": 4.092, "status": "implemented",
+     "note": "BDS-2 D1 电文 + NH20（优先 PRN 6-18）；复用 B1I 2046 码；TX 用 40.92 MHz MCR"},
     {"system": "BeiDou", "signal": "B1C", "band": "B1", "freq_mhz": 1575.42,
      "modulation": "BOC(1,1) / QMBOC(6,1,4/33)", "min_fs_msps": 2.046, "status": "implemented",
      "note": "B1C-D/B1C-P + B-CNAV1（BCH+LDPC+CRC）；无 GNSS-SDR B1C 接收链，仅自检"},
@@ -56,9 +59,9 @@ SIGNALS = [
     {"system": "GLONASS", "signal": "G1 C/A", "band": "G1", "freq_mhz": 1602.0,
      "modulation": "BPSK(0.5)", "min_fs_msps": 10.0, "status": "implemented",
      "note": "FDMA k=-7..+6，1602 MHz 中心；GNAV 电文 1-5；GNSS-SDR 1G 验证"},
-    {"system": "GLONASS", "signal": "G2 FDMA", "band": "G2", "freq_mhz": 1246.0,
-     "modulation": "BPSK(0.5)", "min_fs_msps": 7.0, "status": "planned",
-     "note": "14 个频点"},
+    {"system": "GLONASS", "signal": "G2 C/A", "band": "G2", "freq_mhz": 1246.0,
+     "modulation": "BPSK(0.5)", "min_fs_msps": 10.0, "status": "implemented",
+     "note": "FDMA k=-7..+6，1246 MHz 中心，df=0.4375 MHz；复用 G1 C/A 码与 GNAV 1-5"},
     {"system": "GLONASS", "signal": "G3 CDMA", "band": "G3", "freq_mhz": 1202.025,
      "modulation": "BPSK(10)", "min_fs_msps": 20.46, "status": "planned",
      "note": "CDMA"},
@@ -86,7 +89,11 @@ def capabilities() -> dict:
         "systems": systems,
         "implemented": implemented,
         "signals": SIGNALS,
-        "note": "已实现 GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B1C/B2a/B2b/B3I、GLONASS G1 C/A、QZSS L1 C/A（一次只发单系统；L1C/B1C/B2a/B2b 仅自检）；其余为路线图状态。",
+        "note": (
+            "已实现 GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、"
+            "BeiDou B1I/B1C/B2I/B2a/B2b/B3I、GLONASS G1 C/A/G2 C/A、QZSS L1 C/A"
+            "（一次只发单系统；L1C/B1C/B2a/B2b 仅自检）；其余为路线图状态。"
+        ),
     }
 
 

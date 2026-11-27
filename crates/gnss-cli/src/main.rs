@@ -104,6 +104,10 @@ struct Args {
     #[arg(long)]
     glonass: bool,
 
+    /// Transmit GLONASS G2 C/A (FDMA, 1246 MHz centre, 10 Msps)
+    #[arg(long)]
+    glonass_g2: bool,
+
     /// Transmit QZSS L1 C/A (GPS-compatible C/A code, QZSS ephemeris)
     #[arg(long)]
     qzss: bool,
@@ -111,6 +115,10 @@ struct Args {
     /// Include QZSS satellites whose RINEX L1 C/A health bit is set (bench diagnostics)
     #[arg(long)]
     qzss_ignore_health: bool,
+
+    /// Diagnostic same-frequency option: combine GPS L1 C/A with --qzss on 1575.42 MHz
+    #[arg(long)]
+    with_gps: bool,
 
     /// Suppress GPS L1 C/A (Galileo-only or BeiDou-only scenario)
     #[arg(long)]
@@ -132,6 +140,10 @@ struct Args {
     #[arg(long)]
     beidou_b3i: bool,
 
+    /// Transmit BeiDou B2I (D1/NH20, 1207.14 MHz, 4.092 Msps)
+    #[arg(long)]
+    beidou_b2i: bool,
+
     /// Transmit BeiDou B2a (B-CNAV2, 1176.45 MHz, 20.46 Msps)
     #[arg(long)]
     beidou_b2a: bool,
@@ -151,6 +163,10 @@ struct Args {
     /// Shift the broadcast ephemerides to --start when the file does not cover it
     #[arg(long)]
     retime: bool,
+
+    /// Optional UTC anchor timestamp for --retime (keeps retimed toe/toc fixed across chunks)
+    #[arg(long, value_name = "ISO8601")]
+    retime_to: Option<String>,
 
     /// Deterministic noise seed
     #[arg(long, default_value_t = 42)]
@@ -172,125 +188,49 @@ struct Args {
 
 /// Reject unsupported multi-system combinations before any generation starts.
 fn validate_selection(args: &Args) -> Result<()> {
-    if args.galileo && args.beidou {
-        bail!("--galileo and --beidou cannot be combined; simulate one system at a time");
-    }
-    if args.galileo_e5b && (args.galileo || args.beidou) {
-        bail!("--galileo-e5b cannot be combined with --galileo or --beidou");
-    }
-    if args.galileo_e5a && (args.galileo || args.galileo_e5b || args.beidou) {
-        bail!("--galileo-e5a cannot be combined with --galileo, --galileo-e5b or --beidou");
-    }
-    if args.gps_l5 && (args.galileo || args.galileo_e5a || args.galileo_e5b || args.beidou) {
-        bail!(
-            "--gps-l5 cannot be combined with --galileo, --galileo-e5a, --galileo-e5b or --beidou"
-        );
-    }
-    if args.gps_l2c
-        && (args.gps_l5 || args.galileo || args.galileo_e5a || args.galileo_e5b || args.beidou)
-    {
-        bail!(
-            "--gps-l2c cannot be combined with --gps-l5, --galileo, --galileo-e5a, --galileo-e5b or --beidou"
-        );
-    }
-    if args.gps_l1c
-        && (args.gps_l5
-            || args.gps_l2c
-            || args.galileo
-            || args.galileo_e5a
-            || args.galileo_e5b
-            || args.beidou)
-    {
-        bail!(
-            "--gps-l1c cannot be combined with --gps-l5, --gps-l2c, --galileo, --galileo-e5a, --galileo-e5b or --beidou"
-        );
-    }
-    if args.glonass
-        && (args.gps_l5
-            || args.gps_l2c
-            || args.gps_l1c
-            || args.galileo
-            || args.galileo_e5a
-            || args.galileo_e5b
-            || args.beidou)
-    {
-        bail!(
-            "--glonass cannot be combined with --gps-l5, --gps-l2c, --gps-l1c, --galileo, --galileo-e5a, --galileo-e5b or --beidou"
-        );
-    }
     if args.beidou_b3i && !args.beidou {
         bail!("--beidou-b3i requires --beidou");
     }
-    if args.qzss
-        && (args.gps_l5
-            || args.gps_l2c
-            || args.gps_l1c
-            || args.galileo
-            || args.galileo_e5a
-            || args.galileo_e5b
-            || args.beidou
-            || args.beidou_b3i
-            || args.beidou_b2a
-            || args.beidou_b1c
-            || args.beidou_b2b
-            || args.glonass)
-    {
-        bail!("--qzss cannot be combined with other signals; simulate one signal at a time");
-    }
-    if args.beidou_b2a
-        && (args.beidou
-            || args.beidou_b1c
-            || args.beidou_b2b
-            || args.galileo
-            || args.galileo_e5a
-            || args.galileo_e5b
-            || args.gps_l5
-            || args.gps_l2c)
-    {
+    let active_signals: Vec<&str> = [
+        (args.galileo, "--galileo"),
+        (args.galileo_e5a, "--galileo-e5a"),
+        (args.galileo_e5b, "--galileo-e5b"),
+        (args.gps_l5, "--gps-l5"),
+        (args.gps_l2c, "--gps-l2c"),
+        (args.gps_l1c, "--gps-l1c"),
+        (args.glonass, "--glonass"),
+        (args.glonass_g2, "--glonass-g2"),
+        (args.qzss, "--qzss"),
+        (args.beidou, "--beidou"),
+        (args.beidou_b2i, "--beidou-b2i"),
+        (args.beidou_b2a, "--beidou-b2a"),
+        (args.beidou_b1c, "--beidou-b1c"),
+        (args.beidou_b2b, "--beidou-b2b"),
+    ]
+    .into_iter()
+    .filter_map(|(enabled, name)| enabled.then_some(name))
+    .collect();
+    if active_signals.len() > 1 {
         bail!(
-            "--beidou-b2a cannot be combined with --beidou, --beidou-b1c, --beidou-b2b, --galileo, --galileo-e5a, --galileo-e5b, --gps-l5 or --gps-l2c"
+            "{} cannot be combined with {}; simulate one signal at a time",
+            active_signals[0],
+            active_signals[1]
         );
     }
-    if args.beidou_b1c
-        && (args.beidou
-            || args.beidou_b2a
-            || args.beidou_b2b
-            || args.beidou_b3i
-            || args.galileo
-            || args.galileo_e5a
-            || args.galileo_e5b
-            || args.gps_l5
-            || args.gps_l2c
-            || args.gps_l1c
-            || args.glonass)
-    {
-        bail!(
-            "--beidou-b1c cannot be combined with other BeiDou signals, Galileo, GPS or GLONASS; simulate one signal at a time"
-        );
+    if args.retime_to.is_some() && !args.retime {
+        bail!("--retime-to requires --retime");
     }
-    if args.beidou_b2b
-        && (args.beidou
-            || args.beidou_b2a
-            || args.beidou_b1c
-            || args.beidou_b3i
-            || args.galileo
-            || args.galileo_e5a
-            || args.galileo_e5b
-            || args.gps_l5
-            || args.gps_l2c
-            || args.gps_l1c
-            || args.glonass)
-    {
-        bail!(
-            "--beidou-b2b cannot be combined with other BeiDou signals, Galileo, GPS or GLONASS; simulate one signal at a time"
-        );
+    if args.with_gps && (!args.qzss || args.no_gps) {
+        bail!("--with-gps requires --qzss without --no-gps");
     }
     Ok(())
 }
 
 /// Carrier of the selected single-system signal.
 fn primary_frequency(args: &Args) -> f64 {
-    if args.glonass {
+    if args.glonass_g2 {
+        gnss_core::glonass::GLONASS_L2_FREQ_HZ
+    } else if args.glonass {
         gnss_core::glonass::GLONASS_L1_FREQ_HZ
     } else if args.gps_l5 {
         gnss_core::gps_l5_codes::L5_CARRIER
@@ -304,6 +244,8 @@ fn primary_frequency(args: &Args) -> f64 {
         gnss_core::galileo::E5A_CARRIER
     } else if args.galileo_e5b {
         gnss_core::galileo::E5B_CARRIER
+    } else if args.beidou_b2i {
+        gnss_core::beidou::B2I_CARRIER
     } else if args.beidou_b2a {
         gnss_core::b2a_codes::B2A_CARRIER
     } else if args.beidou_b1c {
@@ -345,6 +287,9 @@ fn main() -> Result<()> {
         let label = if args.beidou_b3i { "B3I" } else { "B1I" };
         bail!("--freq {rf_freq} Hz does not match the BeiDou {label} carrier {primary_freq} Hz");
     }
+    if args.beidou_b2i && (rf_freq - primary_freq).abs() > 1.0 {
+        bail!("--freq {rf_freq} Hz does not match the BeiDou B2I carrier {primary_freq} Hz");
+    }
     if args.beidou_b2a && (rf_freq - primary_freq).abs() > 1.0 {
         bail!("--freq {rf_freq} Hz does not match the BeiDou B2a carrier {primary_freq} Hz");
     }
@@ -379,6 +324,12 @@ fn main() -> Result<()> {
              so GNSS-SDR can apply its k*0.5625 MHz offsets)"
         );
     }
+    if args.glonass_g2 && (rf_freq - primary_freq).abs() > 1.0 {
+        bail!(
+            "--freq {rf_freq} Hz does not match the GLONASS G2 FDMA centre {primary_freq} Hz \
+             (the 14 channels are +/-0.4375 MHz apart; the IQ must be centred on 1246 MHz)"
+        );
+    }
 
     let nav = RinexNav::parse_file(&args.rinex)
         .map_err(|e| anyhow::anyhow!(e))
@@ -398,9 +349,9 @@ fn main() -> Result<()> {
             // this grid keeps the broadcast reference time consistent with the
             // orbit model used to synthesise the signal.
             (300.0, -14.0)
-        } else if args.beidou {
+        } else if args.beidou || args.beidou_b2i {
             (8.0, -14.0)
-        } else if args.glonass {
+        } else if args.glonass || args.glonass_g2 {
             // GLONASS tb is quantised to 900 s (15 min).
             (900.0, 0.0)
         } else if args.gps_l5 || args.gps_l2c || args.gps_l1c {
@@ -412,7 +363,13 @@ fn main() -> Result<()> {
         } else {
             (16.0, 0.0)
         };
-        let absolute = start.absolute();
+        let retime_anchor = match &args.retime_to {
+            Some(ts) => utc_str_to_gps(ts, leap_seconds)
+                .map_err(|e| anyhow::anyhow!(e))
+                .with_context(|| format!("invalid --retime-to {ts}"))?,
+            None => start,
+        };
+        let absolute = retime_anchor.absolute();
         let rounded = ((absolute + offset) / lsb).round() * lsb - offset;
         let week = (rounded / 604_800.0).floor() as i32;
         let target = gnss_core::time::GpsTime {
@@ -478,13 +435,16 @@ fn main() -> Result<()> {
         gps_l2c: args.gps_l2c,
         gps_l1c: args.gps_l1c,
         glonass: args.glonass,
+        glonass_g2: args.glonass_g2,
         qzss: args.qzss,
         qzss_ignore_health: args.qzss_ignore_health,
+        with_gps: args.with_gps,
         no_gps: args.no_gps,
         gal_simple_clock: args.gal_simple_clock,
         galileo_max_satellites: args.gal_max_sat,
         beidou: args.beidou,
         beidou_b3i: args.beidou_b3i,
+        beidou_b2i: args.beidou_b2i,
         beidou_b2a: args.beidou_b2a,
         beidou_b1c: args.beidou_b1c,
         beidou_b2b: args.beidou_b2b,
@@ -511,6 +471,8 @@ fn main() -> Result<()> {
     let total_samples = (args.duration * args.fs).round() as u64;
     let primary = if args.beidou_b2b {
         "BeiDou B2b"
+    } else if args.beidou_b2i {
+        "BeiDou B2I"
     } else if args.beidou_b2a {
         "BeiDou B2a"
     } else if args.beidou_b1c {
@@ -519,6 +481,8 @@ fn main() -> Result<()> {
         "BeiDou B3I"
     } else if args.beidou {
         "BeiDou B1I"
+    } else if args.glonass_g2 {
+        "GLONASS G2 C/A"
     } else if args.glonass {
         "GLONASS L1 C/A"
     } else if args.gps_l5 {
@@ -527,6 +491,8 @@ fn main() -> Result<()> {
         "GPS L2C"
     } else if args.gps_l1c {
         "GPS L1C"
+    } else if args.qzss && args.with_gps {
+        "GPS+QZSS L1 C/A"
     } else if args.qzss {
         "QZSS L1 C/A"
     } else if args.galileo_e5a {
@@ -591,6 +557,12 @@ fn main() -> Result<()> {
                 frac * 100.0
             );
         }
+    }
+    if args.retime_to.is_some() && !args.retime {
+        bail!("--retime-to requires --retime");
+    }
+    if args.with_gps && (!args.qzss || args.no_gps) {
+        bail!("--with-gps requires --qzss without --no-gps");
     }
     Ok(())
 }
@@ -836,6 +808,96 @@ mod tests {
             ["--beidou"].as_slice(),
         ] {
             let mut argv = vec!["--glonass"];
+            argv.extend_from_slice(other);
+            let a = args(&argv);
+            assert!(
+                validate_selection(&a).is_err(),
+                "{argv:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn qzss_with_gps_is_accepted_on_l1() {
+        let a = args(&["--qzss", "--with-gps"]);
+        assert!(validate_selection(&a).is_ok());
+        assert!((primary_frequency(&a) - gnss_core::rinex::F_L1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn with_gps_and_retime_to_guards_work() {
+        assert!(validate_selection(&args(&["--with-gps"])).is_err());
+        assert!(validate_selection(&args(&["--qzss", "--with-gps", "--no-gps"])).is_err());
+        assert!(validate_selection(&args(&["--gps-l5", "--with-gps"])).is_err());
+        assert!(validate_selection(&args(&["--retime-to", "2026-11-25T20:00:00Z"])).is_err());
+        assert!(
+            validate_selection(&args(&["--retime", "--retime-to", "2026-11-25T20:00:00Z"])).is_ok()
+        );
+    }
+
+    #[test]
+    fn glonass_g2_option_selects_the_g2_fdma_centre() {
+        let a = args(&["--glonass-g2"]);
+        assert!(a.glonass_g2);
+        assert!((primary_frequency(&a) - 1_246_000_000.0).abs() < 1e-6);
+        assert!((primary_frequency(&a) - gnss_core::glonass::GLONASS_L2_FREQ_HZ).abs() < 1e-6);
+        assert!(validate_selection(&a).is_ok());
+    }
+
+    #[test]
+    fn glonass_g2_is_mutually_exclusive_with_other_systems() {
+        for other in [
+            ["--glonass"].as_slice(),
+            ["--galileo"].as_slice(),
+            ["--galileo-e5a"].as_slice(),
+            ["--galileo-e5b"].as_slice(),
+            ["--gps-l5"].as_slice(),
+            ["--gps-l2c"].as_slice(),
+            ["--gps-l1c"].as_slice(),
+            ["--beidou"].as_slice(),
+            ["--beidou-b2i"].as_slice(),
+            ["--beidou-b2a"].as_slice(),
+            ["--beidou-b1c"].as_slice(),
+            ["--beidou-b2b"].as_slice(),
+            ["--qzss"].as_slice(),
+        ] {
+            let mut argv = vec!["--glonass-g2"];
+            argv.extend_from_slice(other);
+            let a = args(&argv);
+            assert!(
+                validate_selection(&a).is_err(),
+                "{argv:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn beidou_b2i_option_selects_the_b2i_carrier() {
+        let a = args(&["--beidou-b2i"]);
+        assert!(a.beidou_b2i);
+        assert!((primary_frequency(&a) - 1_207_140_000.0).abs() < 1e-6);
+        assert!((primary_frequency(&a) - gnss_core::beidou::B2I_CARRIER).abs() < 1e-6);
+        assert!(validate_selection(&a).is_ok());
+    }
+
+    #[test]
+    fn beidou_b2i_is_mutually_exclusive_with_other_systems() {
+        for other in [
+            ["--beidou"].as_slice(),
+            ["--beidou-b2a"].as_slice(),
+            ["--beidou-b1c"].as_slice(),
+            ["--beidou-b2b"].as_slice(),
+            ["--galileo"].as_slice(),
+            ["--galileo-e5a"].as_slice(),
+            ["--galileo-e5b"].as_slice(),
+            ["--gps-l5"].as_slice(),
+            ["--gps-l2c"].as_slice(),
+            ["--gps-l1c"].as_slice(),
+            ["--glonass"].as_slice(),
+            ["--glonass-g2"].as_slice(),
+            ["--qzss"].as_slice(),
+        ] {
+            let mut argv = vec!["--beidou-b2i"];
             argv.extend_from_slice(other);
             let a = args(&argv);
             assert!(

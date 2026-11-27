@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ..config import settings
-from ..services import jobs
+from ..services import jobs, safety, sdr
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
@@ -20,6 +20,7 @@ class TxRequest(BaseModel):
     gain: float = Field(default=0, ge=0, le=89.75)
     confirm: bool = False
     duration_s: float | None = Field(default=None, gt=0, le=120)
+    tx_channel: int = Field(default=0, ge=0, le=1)
 
 
 class JobParams(BaseModel):
@@ -152,17 +153,48 @@ def tx(job_id: str, req: TxRequest) -> dict:
     iq = jobs.job_dir(job_id) / "out" / "rf.iq"
     if not iq.exists():
         raise HTTPException(status_code=400, detail="rf.iq not generated yet")
-    if req.mode == "tx" and (not settings.allow_tx or not req.confirm):
-        raise HTTPException(
-            status_code=403,
-            detail="real TX requires GNSS_ALLOW_TX=1 and confirm=true",
+    if req.mode == "tx":
+        if not settings.allow_tx or not req.confirm:
+            reason = "real TX requires GNSS_ALLOW_TX=1 and confirm=true"
+            safety.record_tx_audit(
+                "api_jobs_tx",
+                False,
+                reason,
+                {
+                    "job_id": job_id,
+                    "gain": req.gain,
+                    "tx_channel": req.tx_channel,
+                    "serial": settings.device_serial,
+                },
+            )
+            raise HTTPException(status_code=403, detail=reason)
+        fpga_ok, fpga_reason = safety.verify_fpga_for_tx()
+        if not fpga_ok:
+            safety.record_tx_audit(
+                "api_jobs_tx",
+                False,
+                fpga_reason,
+                {
+                    "job_id": job_id,
+                    "gain": req.gain,
+                    "tx_channel": req.tx_channel,
+                    "serial": settings.device_serial,
+                },
+            )
+            raise HTTPException(status_code=403, detail=fpga_reason)
+    else:
+        fpga_reason = "dry_run"
+    tx_bin = Path(
+        os.environ.get(
+            "GNSS_TX_BIN", settings.root / "app" / "cpp" / "build" / "gnss-tx"
         )
-    tx_bin = Path(os.environ.get("GNSS_TX_BIN", settings.root / "app" / "cpp" / "build" / "gnss-tx"))
+    )
     if not tx_bin.exists():
         raise HTTPException(status_code=400, detail=f"gnss-tx not built: {tx_bin}")
     p = job["params"]
     fs = float(p.get("fs", 5_000_000))
-    mcr = min(61_440_000, max(40_000_000, int(fs * 8)))
+    mcr = sdr.mcr_for_rate(fs)
+    bw = sdr.bandwidth_for_rate(fs)
     duration = req.duration_s or min(float(p.get("duration_s", 30)), 30)
     cmd = [
         str(tx_bin),
@@ -170,17 +202,40 @@ def tx(job_id: str, req: TxRequest) -> dict:
         "--rate", str(fs),
         "--freq", str(p.get("freq", 1_575_420_000)),
         "--gain", str(req.gain),
-        "--bandwidth", str(min(56_000_000, max(200_000, fs))),
+        "--bandwidth", str(bw),
         "--duration", str(duration),
         "--mcr", str(mcr),
+        "--channel", str(req.tx_channel),
+        "--args", f"serial={settings.device_serial}",
         "--start-delay", "2",
     ]
     if req.mode == "tx":
         cmd.append("--tx")
+        safety.record_tx_audit(
+            "api_jobs_tx",
+            True,
+            fpga_reason,
+            {
+                "job_id": job_id,
+                "freq": p.get("freq", 1_575_420_000),
+                "fs": fs,
+                "mcr": mcr,
+                "duration_s": duration,
+                "gain": req.gain,
+                "tx_channel": req.tx_channel,
+                "serial": settings.device_serial,
+            },
+        )
     env = os.environ.copy()
     if req.mode == "tx":
         env["GNSS_ALLOW_TX"] = "1"
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=env)
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        timeout=max(120, int(duration) + 30),
+        env=env,
+    )
     return {
         "mode": req.mode,
         "exit_code": proc.returncode,

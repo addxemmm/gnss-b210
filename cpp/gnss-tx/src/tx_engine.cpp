@@ -22,6 +22,7 @@ constexpr double kProgressInterval = 1.0;     // seconds between progress lines
 constexpr std::size_t kMinChunkSamples = 4096;
 constexpr std::size_t kMaxChunkSamples = 16384;
 constexpr std::size_t kMaxConsecutiveSendTimeouts = 10;
+constexpr auto kPostEobAsyncDrainWindow = std::chrono::milliseconds(50);
 
 std::string serial_from_info(const uhd::dict<std::string, std::string>& info) {
     if (info.has_key("mboard_serial")) {
@@ -35,12 +36,89 @@ void report_async_error(const uhd::async_metadata_t& async) {
               << std::dec << " channel=" << async.channel << "\n";
 }
 
+void process_async_event(const uhd::async_metadata_t& async, TxStats& stats) {
+    switch (async.event_code) {
+        case uhd::async_metadata_t::EVENT_CODE_UNDERFLOW:
+        case uhd::async_metadata_t::EVENT_CODE_UNDERFLOW_IN_PACKET:
+            ++stats.underflows;
+            break;
+        case uhd::async_metadata_t::EVENT_CODE_SEQ_ERROR:
+        case uhd::async_metadata_t::EVENT_CODE_SEQ_ERROR_IN_BURST:
+        case uhd::async_metadata_t::EVENT_CODE_TIME_ERROR:
+            ++stats.async_errors;
+            report_async_error(async);
+            break;
+        default:
+            break;
+    }
+}
+
+void drain_async_events(uhd::tx_streamer& stream, TxStats& stats,
+                        std::chrono::milliseconds max_wait) {
+    uhd::async_metadata_t async;
+    if (max_wait.count() <= 0) {
+        while (stream.recv_async_msg(async, 0.0)) {
+            process_async_event(async, stats);
+        }
+        return;
+    }
+
+    const auto deadline = std::chrono::steady_clock::now() + max_wait;
+    for (;;) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            break;
+        }
+        const double remaining_s =
+            std::chrono::duration<double>(deadline - now).count();
+        if (!stream.recv_async_msg(async, remaining_s)) {
+            break;
+        }
+        process_async_event(async, stats);
+        if (async.event_code == uhd::async_metadata_t::EVENT_CODE_BURST_ACK) {
+            // Drain any already-queued trailing events without waiting further.
+            while (stream.recv_async_msg(async, 0.0)) {
+                process_async_event(async, stats);
+            }
+            break;
+        }
+    }
+}
+
 }  // namespace
 
-TxEngine::TxEngine(const Options& opts) : opts_(opts) {}
+UhdB210Sink::UhdB210Sink(const Options& opts) : opts_(opts) {}
 
-void TxEngine::configure() {
+SdrDriverCapabilities UhdB210Sink::capabilities() const {
+    SdrDriverCapabilities caps;
+    caps.name = "uhd";
+    caps.implemented = true;
+    caps.min_freq_hz = 50e6;
+    caps.max_freq_hz = 6e9;
+    caps.min_rate_sps = 200e3;
+    caps.max_rate_sps = 61.44e6;
+    caps.min_bandwidth_hz = 200e3;
+    caps.max_bandwidth_hz = 56e6;
+    caps.min_gain_db = 0.0;
+    caps.max_gain_db = 89.75;
+    caps.tx_channels = 2;
+    caps.shared_tx_lo = true;
+    caps.supports_timed_tx = true;
+    return caps;
+}
+
+void UhdB210Sink::configure() {
     usrp_ = uhd::usrp::multi_usrp::make(opts_.args);
+
+    const auto tx_info = usrp_->get_usrp_tx_info(opts_.channel);
+    const std::string hw_serial = serial_from_info(tx_info);
+    std::cout << "device: " << usrp_->get_mboard_name(0)
+              << " serial=" << hw_serial << "\n";
+    if (!tx_info.has_key("mboard_serial") || !serial_is_whitelisted(hw_serial)) {
+        throw std::runtime_error(
+            "refusing TX: opened hardware mboard_serial '" + hw_serial +
+            "' is not whitelisted");
+    }
 
     if (opts_.mcr > 0.0) {
         usrp_->set_master_clock_rate(opts_.mcr);
@@ -50,10 +128,6 @@ void TxEngine::configure() {
     usrp_->set_tx_gain(opts_.gain, opts_.channel);
     usrp_->set_tx_bandwidth(opts_.bandwidth, opts_.channel);
     usrp_->set_tx_antenna("TX/RX", opts_.channel);
-
-    const auto tx_info = usrp_->get_usrp_tx_info(opts_.channel);
-    std::cout << "device: " << usrp_->get_mboard_name(0)
-              << " serial=" << serial_from_info(tx_info) << "\n";
 
     const double actual_mcr = usrp_->get_master_clock_rate();
     const double actual_rate = usrp_->get_tx_rate(opts_.channel);
@@ -101,8 +175,8 @@ void TxEngine::configure() {
               << format_seconds(opts_.start_delay) << "\n";
 }
 
-TxStats TxEngine::run(SampleSource& src, std::uint64_t target_samples,
-                      const std::atomic<bool>& stop) {
+TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
+                         const std::atomic<bool>& stop) {
     if (!tx_stream_) {
         throw std::runtime_error("TX stream is not configured");
     }
@@ -115,103 +189,117 @@ TxStats TxEngine::run(SampleSource& src, std::uint64_t target_samples,
     std::uint64_t last_reported = 0;
     std::size_t consecutive_timeouts = 0;
     bool first_send = true;
+    bool eob_sent = false;
 
     const auto started = std::chrono::steady_clock::now();
     auto last_report = started;
 
-    while (sent_total < target_samples && !stop.load()) {
-        const std::uint64_t remaining = target_samples - sent_total;
-        const std::size_t want = static_cast<std::size_t>(
-            std::min<std::uint64_t>(buffer_.size(), remaining));
-
-        const std::size_t got = src.read(buffer_.data(), want);
-        if (got == 0) {
-            break;  // end of file without --loop
+    auto send_eob = [&](bool swallow_errors) {
+        if (eob_sent) {
+            return;
         }
+        eob_sent = true;
+        // Flush the burst. A zero-length send with end_of_burst is the UHD idiom
+        // for a clean stop; it is also used for SIGINT and exception unwind paths.
+        metadata_.start_of_burst = false;
+        metadata_.has_time_spec = false;
+        metadata_.end_of_burst = true;
+        if (swallow_errors) {
+            try {
+                tx_stream_->send(buffer_.data(), 0, metadata_, kSendTimeout);
+            } catch (const std::exception& err) {
+                std::cerr << "warning: failed to send end_of_burst during cleanup: "
+                          << err.what() << "\n";
+            } catch (...) {
+                std::cerr << "warning: failed to send end_of_burst during cleanup\n";
+            }
+        } else {
+            tx_stream_->send(buffer_.data(), 0, metadata_, kSendTimeout);
+        }
+    };
 
-        std::size_t offset = 0;
-        while (offset < got && !stop.load()) {
-            const std::size_t sent =
-                tx_stream_->send(buffer_.data() + offset, got - offset, metadata_, kSendTimeout);
+    try {
+        while (sent_total < target_samples && !stop.load()) {
+            const std::uint64_t remaining = target_samples - sent_total;
+            const std::size_t want = static_cast<std::size_t>(
+                std::min<std::uint64_t>(buffer_.size(), remaining));
 
-            if (sent == 0) {
-                ++stats.send_timeouts;
-                ++consecutive_timeouts;
-                if (consecutive_timeouts >= kMaxConsecutiveSendTimeouts) {
-                    throw std::runtime_error(
-                        "TX stream stalled: repeated send() timeouts");
+            const std::size_t got = src.read(buffer_.data(), want);
+            if (got == 0) {
+                break;  // end of file without --loop
+            }
+
+            std::size_t offset = 0;
+            while (offset < got && !stop.load()) {
+                const std::size_t sent =
+                    tx_stream_->send(buffer_.data() + offset, got - offset, metadata_, kSendTimeout);
+
+                if (sent == 0) {
+                    ++stats.send_timeouts;
+                    ++consecutive_timeouts;
+                    if (consecutive_timeouts >= kMaxConsecutiveSendTimeouts) {
+                        throw std::runtime_error(
+                            "TX stream stalled: repeated send() timeouts");
+                    }
+                    continue;
                 }
-                continue;
+
+                consecutive_timeouts = 0;
+                offset += sent;
+                sent_total += sent;
+
+                if (first_send) {
+                    first_send = false;
+                    metadata_.start_of_burst = false;
+                    metadata_.has_time_spec = false;
+                }
             }
 
-            consecutive_timeouts = 0;
-            offset += sent;
-            sent_total += sent;
+            // Poll TX async events: underflow / sequence / time errors.
+            drain_async_events(*tx_stream_, stats, std::chrono::milliseconds(0));
 
-            if (first_send) {
-                first_send = false;
-                metadata_.start_of_burst = false;
-                metadata_.has_time_spec = false;
+            const auto now = std::chrono::steady_clock::now();
+            const double since_report =
+                std::chrono::duration<double>(now - last_report).count();
+            if (since_report >= kProgressInterval) {
+                const double elapsed =
+                    std::chrono::duration<double>(now - started).count();
+                const double interval_rate =
+                    static_cast<double>(sent_total - last_reported) / since_report;
+                const double percent =
+                    100.0 * static_cast<double>(sent_total) /
+                    static_cast<double>(target_samples);
+                std::cout << "progress: " << format_seconds(elapsed) << " / "
+                          << format_seconds(static_cast<double>(target_samples) / opts_.rate)
+                          << " | " << format_count(sent_total) << " / "
+                          << format_count(target_samples) << " samples ("
+                          << std::fixed << std::setprecision(1) << percent << "%) | "
+                          << format_sps(interval_rate) << " | underflows="
+                          << stats.underflows << std::endl;
+                last_report = now;
+                last_reported = sent_total;
             }
         }
 
-        // Poll TX async events: underflow / sequence / time errors.
-        uhd::async_metadata_t async;
-        while (tx_stream_->recv_async_msg(async, 0.0)) {
-            switch (async.event_code) {
-                case uhd::async_metadata_t::EVENT_CODE_UNDERFLOW:
-                case uhd::async_metadata_t::EVENT_CODE_UNDERFLOW_IN_PACKET:
-                    ++stats.underflows;
-                    break;
-                case uhd::async_metadata_t::EVENT_CODE_SEQ_ERROR:
-                case uhd::async_metadata_t::EVENT_CODE_SEQ_ERROR_IN_BURST:
-                case uhd::async_metadata_t::EVENT_CODE_TIME_ERROR:
-                    ++stats.async_errors;
-                    report_async_error(async);
-                    break;
-                default:
-                    break;
-            }
+        stats.samples_sent = sent_total;
+        stats.interrupted = stop.load();
+        stats.completed = !stats.interrupted && sent_total >= target_samples;
+
+        if (sent_total < target_samples && !stats.interrupted) {
+            std::cout << "note: input exhausted after " << format_count(sent_total)
+                      << " samples (loop disabled)\n";
         }
 
-        const auto now = std::chrono::steady_clock::now();
-        const double since_report =
-            std::chrono::duration<double>(now - last_report).count();
-        if (since_report >= kProgressInterval) {
-            const double elapsed =
-                std::chrono::duration<double>(now - started).count();
-            const double interval_rate =
-                static_cast<double>(sent_total - last_reported) / since_report;
-            const double percent =
-                100.0 * static_cast<double>(sent_total) /
-                static_cast<double>(target_samples);
-            std::cout << "progress: " << format_seconds(elapsed) << " / "
-                      << format_seconds(static_cast<double>(target_samples) / opts_.rate)
-                      << " | " << format_count(sent_total) << " / "
-                      << format_count(target_samples) << " samples ("
-                      << std::fixed << std::setprecision(1) << percent << "%) | "
-                      << format_sps(interval_rate) << " | underflows="
-                      << stats.underflows << std::endl;
-            last_report = now;
-            last_reported = sent_total;
+        send_eob(false);
+        drain_async_events(*tx_stream_, stats, kPostEobAsyncDrainWindow);
+    } catch (...) {
+        send_eob(true);
+        try {
+            drain_async_events(*tx_stream_, stats, kPostEobAsyncDrainWindow);
+        } catch (...) {
         }
+        throw;
     }
-
-    stats.samples_sent = sent_total;
-    stats.interrupted = stop.load();
-    stats.completed = !stats.interrupted && sent_total >= target_samples;
-
-    if (sent_total < target_samples && !stats.interrupted) {
-        std::cout << "note: input exhausted after " << format_count(sent_total)
-                  << " samples (loop disabled)\n";
-    }
-
-    // Flush the burst. A zero-length send with end_of_burst is the UHD idiom
-    // for a clean stop; it is also used for the SIGINT path.
-    metadata_.start_of_burst = false;
-    metadata_.has_time_spec = false;
-    metadata_.end_of_burst = true;
-    tx_stream_->send(buffer_.data(), 0, metadata_, kSendTimeout);
 
     const double elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();

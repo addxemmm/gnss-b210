@@ -1,4 +1,5 @@
 #include "options.hpp"
+#include "sdr_sink.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -74,6 +75,11 @@ Options parse_options(int argc, char** argv) {
                 throw UsageError("--help takes no value");
             }
             opts.help = true;
+        } else if (name == "--driver") {
+            opts.driver = take_value("--driver");
+            if (opts.driver.empty()) {
+                throw UsageError("--driver must not be empty");
+            }
         } else if (name == "--args") {
             opts.args = take_value("--args");
             if (opts.args.empty()) {
@@ -137,6 +143,16 @@ Options parse_options(int argc, char** argv) {
 }
 
 void validate_options(const Options& opts) {
+    if (!is_active_driver(opts.driver)) {
+        const std::string supported =
+            "active: " + format_driver_list(active_driver_names()) +
+            "; planned: " + format_driver_list(planned_driver_names());
+        if (is_planned_driver(opts.driver)) {
+            throw UsageError("driver '" + opts.driver +
+                             "' is planned but not yet implemented (" + supported + ")");
+        }
+        throw UsageError("unsupported --driver '" + opts.driver + "' (" + supported + ")");
+    }
     if (opts.file.empty() == opts.follow_dir.empty()) {
         throw UsageError("give exactly one of --file or --follow-dir");
     }
@@ -216,17 +232,18 @@ bool serial_is_whitelisted(const std::string& serial) {
 
 std::string usage_text() {
     return
-        "gnss-tx - IQ16 file replay to a USRP B210 (UHD)\n"
+        "gnss-tx - IQ16 file replay to an SDR (active: uhd / USRP B210)\n"
         "\n"
         "Usage:\n"
         "  gnss-tx --args \"serial=2548123\" --file out/rf.iq --rate 5000000 \\\n"
         "          --freq 1575420000 --gain 0 --bandwidth 5000000 --duration 30 \\\n"
-        "          [--tx] [--loop] [--start-delay 3] [--mcr 40000000]\n"
+        "          [--driver uhd] [--tx] [--loop] [--start-delay 3] [--mcr 40000000]\n"
         "  gnss-tx --follow-dir /path/stream --rate 5000000 --duration 28800 \\\n"
         "          --freq 1575420000 --gain 0 --bandwidth 5000000 --tx\n"
         "\n"
         "Options:\n"
-        "  --args <str>       UHD device args (default: serial=2548123)\n"
+        "  --driver <name>    SDR driver (default: uhd; planned: hackrf, bladerf, pluto, limesdr, uhd_x310)\n"
+        "  --args <str>       Driver/UHD device args (default: serial=2548123)\n"
         "  --file <path>      IQ16 input: interleaved int16 little-endian I/Q\n"
         "  --follow-dir <dir> Play chunk_000001.iq, chunk_000002.iq, ... as they appear;\n"
         "                     chunks are deleted after playback (live mode)\n"

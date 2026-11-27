@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +21,7 @@ from ..config import settings
 from ..motion_models import MotionProfile, TrajectoryRequest, TrajectorySegment
 from ..paths import store
 from ..storage import atomic_write_json
-from . import cleanup, defaults, health, jobs, trajectory, ui_settings
+from . import cleanup, defaults, health, jobs, safety, sdr, trajectory, ui_settings
 
 _lock = threading.Lock()
 _session: dict[str, Any] | None = None
@@ -45,10 +45,12 @@ SIGNAL_RF: dict[str, tuple[float, float]] = {
     "Galileo E5b": (1_207_140_000.0, 20_460_000.0),
     "BeiDou B1I": (1_561_098_000.0, 4_092_000.0),
     "BeiDou B1C": (1_575_420_000.0, 2_046_000.0),
+    "BeiDou B2I": (1_207_140_000.0, 4_092_000.0),
     "BeiDou B2a": (1_176_450_000.0, 20_460_000.0),
     "BeiDou B2b": (1_207_140_000.0, 20_460_000.0),
     "BeiDou B3I": (1_268_520_000.0, 20_460_000.0),
     "GLONASS G1 C/A": (1_602_000_000.0, 10_000_000.0),
+    "GLONASS G2 C/A": (1_246_000_000.0, 10_000_000.0),
     "QZSS L1 C/A": (1_575_420_000.0, 2_500_000.0),
 }
 
@@ -61,17 +63,20 @@ def _signal_defaults(signal: str) -> dict[str, object]:
         "beidou": "BeiDou" in signal
         and "B2a" not in signal
         and "B2b" not in signal
+        and "B2I" not in signal
         and "B1C" not in signal,
         "b1c": "B1C" in signal,
         "b2a": "B2a" in signal,
         "b2b": "B2b" in signal,
+        "b2i": "B2I" in signal,
         "b3i": "B3I" in signal,
         "e5a": "E5a" in signal,
         "e5b": "E5b" in signal,
         "gps_l5": signal == "GPS L5",
         "gps_l2c": signal == "GPS L2C",
         "l1c": signal == "GPS L1C",
-        "glonass": "GLONASS" in signal,
+        "glonass": "GLONASS" in signal and "G2" not in signal,
+        "glonass_g2": "GLONASS" in signal and "G2" in signal,
         "qzss": "QZSS" in signal,
         "carrier": carrier,
         "min_fs": min_fs,
@@ -79,14 +84,14 @@ def _signal_defaults(signal: str) -> dict[str, object]:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _parse_utc(value: str) -> datetime:
     dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def _needs_retime(start_time: str, meta: dict) -> bool:
@@ -124,23 +129,8 @@ def _live_chunk_seconds(fs: float) -> float:
 
 
 def _mcr_for_rate(fs: float) -> int:
-    """Choose a B210 master clock rate that reproduces ``fs`` exactly.
-
-    The B210 decimates by an integer factor.  Pick the smallest integer
-    multiple of ``fs`` in the supported 40..61.44 MHz range; this handles
-    2.5/5 Msps (40 MHz), 4.092 Msps (40.92 MHz / 10) and 20.46 Msps
-    (40.92 MHz / 2) without falling back to a non-integer rate.
-    """
-    import math
-
-    first = max(1, math.ceil(40_000_000.0 / fs))
-    for factor in range(first, first + 64):
-        base = fs * factor
-        if base > 61_440_000.0:
-            break
-        if abs(base - round(base)) < 1e-6:
-            return int(round(base))
-    return 40_000_000
+    """Choose a B210 master clock rate that reproduces ``fs`` exactly."""
+    return sdr.mcr_for_rate(fs)
 
 
 def _tx_bin() -> Path:
@@ -292,7 +282,7 @@ def start(req: dict[str, Any]) -> dict:
         }:
             raise RuntimeError("a simulation is already running")
         session: dict[str, Any] = {
-            "id": "s_" + datetime.now(timezone.utc).strftime("%H%M%S"),
+            "id": "s_" + datetime.now(UTC).strftime("%H%M%S"),
             "state": "queued",
             "mode": req["mode"],
             "preset": req.get("preset"),
@@ -344,6 +334,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     b1c = bool(sig["b1c"])
     b2a = bool(sig["b2a"])
     b2b = bool(sig["b2b"])
+    b2i = bool(sig["b2i"])
     b3i = bool(sig["b3i"])
     e5a = bool(sig["e5a"])
     e5b = bool(sig["e5b"])
@@ -351,7 +342,11 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     gps_l2c = bool(sig["gps_l2c"])
     gps_l1c = bool(sig["l1c"])
     glonass = bool(sig["glonass"])
+    glonass_g2 = bool(sig["glonass_g2"])
     qzss = bool(sig["qzss"])
+    with_gps = bool(req.get("with_gps") or False)
+    if with_gps and (not qzss or not signal.startswith("QZSS")):
+        raise RuntimeError("with_gps 只用于 QZSS L1 C/A 的同频诊断组合")
     carrier = float(sig["carrier"])
     min_fs = float(sig["min_fs"])
     fs = max(float(req.get("fs") or doc["fs"]), min_fs)
@@ -408,14 +403,17 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "gps_l2c": gps_l2c,
         "gps_l1c": gps_l1c,
         "glonass": glonass,
+        "glonass_g2": glonass_g2,
         "qzss": qzss,
         "qzss_ignore_health": bool(req.get("qzss_ignore_health") or False),
+        "with_gps": with_gps,
         "beidou": beidou,
         "beidou_b2a": b2a,
         "beidou_b1c": b1c,
         "beidou_b2b": b2b,
+        "beidou_b2i": b2i,
         "beidou_b3i": b3i,
-        "no_gps": signal.startswith(("Galileo", "BeiDou", "GLONASS", "QZSS")),
+        "no_gps": (not with_gps) and signal.startswith(("Galileo", "BeiDou", "GLONASS", "QZSS")),
         "atten_db": atten,
         "tx_channel": int(
             req.get("tx_channel") if req.get("tx_channel") is not None else 0
@@ -561,8 +559,8 @@ def _sim_bin() -> Path:
 def _parse_iso(value: str) -> datetime:
     dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def _add_seconds(value: str, seconds: float) -> str:
@@ -693,10 +691,14 @@ def _generate_live_chunk(
         cmd += ["--gps-l1c"]
     if params.get("glonass"):
         cmd += ["--glonass"]
+    if params.get("glonass_g2"):
+        cmd += ["--glonass-g2"]
     if params.get("qzss"):
         cmd += ["--qzss"]
         if params.get("qzss_ignore_health"):
             cmd += ["--qzss-ignore-health"]
+        if params.get("with_gps"):
+            cmd += ["--with-gps"]
     if params.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("beidou_b2a"):
@@ -705,12 +707,14 @@ def _generate_live_chunk(
         cmd += ["--beidou-b1c", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("beidou_b2b"):
         cmd += ["--beidou-b2b", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
+    if params.get("beidou_b2i"):
+        cmd += ["--beidou-b2i", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("beidou_b3i"):
         cmd += ["--beidou-b3i"]
     if params.get("no_gps"):
         cmd += ["--no-gps"]
     if params.get("retime"):
-        cmd += ["--retime"]
+        cmd += ["--retime", "--retime-to", str(params["start"])]
     if plan.get("trajectory"):
         cmd += ["--trajectory", str(plan["trajectory"])]
     with (stream_dir / "generate.log").open("a", encoding="utf-8") as log:
@@ -731,6 +735,10 @@ def _generate_live_chunk(
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
                 return False
             time.sleep(0.2)
         if proc.returncode != 0:
@@ -758,9 +766,41 @@ def _spawn_live_tx(
 ) -> subprocess.Popen[str]:
     tx_bin = _tx_bin()
     if not tx_bin.exists():
-        raise RuntimeError(f"gnss-tx 未编译：{tx_bin}")
+        reason = f"gnss-tx 未编译：{tx_bin}"
+        safety.record_tx_audit(
+            "quick_live",
+            False,
+            reason,
+            {
+                "signal": session.get("signal"),
+                "freq": params.get("freq"),
+                "fs": params.get("fs"),
+                "gain": gain,
+                "tx_channel": int(params.get("tx_channel", 0)),
+                "serial": settings.device_serial,
+            },
+        )
+        raise RuntimeError(reason)
+    fpga_ok, fpga_reason = safety.verify_fpga_for_tx()
+    if not fpga_ok:
+        safety.record_tx_audit(
+            "quick_live",
+            False,
+            fpga_reason,
+            {
+                "signal": session.get("signal"),
+                "freq": params.get("freq"),
+                "fs": params.get("fs"),
+                "gain": gain,
+                "tx_channel": int(params.get("tx_channel", 0)),
+                "serial": settings.device_serial,
+            },
+        )
+        raise RuntimeError(fpga_reason)
     fs = float(params["fs"])
     mcr = _mcr_for_rate(fs)
+    bw = sdr.bandwidth_for_rate(fs)
+    tx_channel = int(params.get("tx_channel", 0))
     cmd = [
         str(tx_bin),
         "--follow-dir",
@@ -772,17 +812,34 @@ def _spawn_live_tx(
         "--gain",
         str(gain),
         "--bandwidth",
-        str(min(56_000_000, max(200_000, int(fs)))),
+        str(bw),
         "--duration",
         str(LIVE_TX_CAP_S),
         "--mcr",
         str(mcr),
         "--channel",
-        str(int(params.get("tx_channel", 0))),
+        str(tx_channel),
+        "--args",
+        f"serial={settings.device_serial}",
         "--start-delay",
         "2",
         "--tx",
     ]
+    safety.record_tx_audit(
+        "quick_live",
+        True,
+        fpga_reason,
+        {
+            "signal": session.get("signal"),
+            "freq": params.get("freq"),
+            "fs": fs,
+            "mcr": mcr,
+            "gain": gain,
+            "tx_channel": tx_channel,
+            "serial": settings.device_serial,
+            "stream_dir": str(stream_dir),
+        },
+    )
     env = os.environ.copy()
     env["GNSS_ALLOW_TX"] = "1"
     log = (stream_dir / "tx.log").open("w", encoding="utf-8")
@@ -810,7 +867,7 @@ def _spawn_live_tx(
 
 def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> None:
     """Generate time-continuous chunks and stream them until stopped."""
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     layout = store()
     meta_dir = layout.runs / f"live_{stamp}"
     meta_dir.mkdir(parents=True, exist_ok=True)
@@ -854,8 +911,14 @@ def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> N
     chunk_s = float(params.get("chunk_s", LIVE_CHUNK_S))
     try:
         while not stop.is_set() and index * chunk_s < LIVE_TX_CAP_S:
-            while _count_chunks(stream_dir) >= LIVE_MAX_AHEAD and not stop.is_set():
+            while (
+                _count_chunks(stream_dir) >= LIVE_MAX_AHEAD
+                and not stop.is_set()
+                and (tx_proc is None or tx_proc.poll() is None)
+            ):
                 time.sleep(0.25)
+            if tx_proc is not None and tx_proc.poll() is not None:
+                break
             if stop.is_set():
                 stopped_early = True
                 break
@@ -891,7 +954,10 @@ def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> N
                     rc = tx_proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     tx_proc.kill()
-                    rc = -9
+                    try:
+                        rc = tx_proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        rc = -9
         _set_state(
             session,
             tx_running=False,
@@ -963,16 +1029,57 @@ def _launch_tx(
     duration: float,
     gain: float,
 ) -> None:
+    stop_event: threading.Event | None = session.get("stop_event")
+    if stop_event is not None and stop_event.is_set():
+        _set_state(session, state="stopped", message="已停止", tx_running=False)
+        return
     iq = jobs.job_dir(job["id"]) / "out" / "rf.iq"
     if not iq.exists():
         _set_state(session, state="failed", message="找不到 rf.iq")
         return
     tx_bin = _tx_bin()
     if not tx_bin.exists():
-        _set_state(session, state="failed", message=f"gnss-tx 未编译：{tx_bin}")
+        reason = f"gnss-tx 未编译：{tx_bin}"
+        safety.record_tx_audit(
+            "quick",
+            False,
+            reason,
+            {
+                "job_id": job.get("id"),
+                "signal": session.get("signal"),
+                "freq": params.get("freq"),
+                "fs": params.get("fs"),
+                "duration_s": duration,
+                "gain": gain,
+                "tx_channel": int(params.get("tx_channel", 0)),
+                "serial": settings.device_serial,
+            },
+        )
+        _set_state(session, state="failed", message=reason)
+        return
+    fpga_ok, fpga_reason = safety.verify_fpga_for_tx()
+    if not fpga_ok:
+        safety.record_tx_audit(
+            "quick",
+            False,
+            fpga_reason,
+            {
+                "job_id": job.get("id"),
+                "signal": session.get("signal"),
+                "freq": params.get("freq"),
+                "fs": params.get("fs"),
+                "duration_s": duration,
+                "gain": gain,
+                "tx_channel": int(params.get("tx_channel", 0)),
+                "serial": settings.device_serial,
+            },
+        )
+        _set_state(session, state="failed", message=fpga_reason)
         return
     fs = float(params["fs"])
     mcr = _mcr_for_rate(fs)
+    bw = sdr.bandwidth_for_rate(fs)
+    tx_channel = int(params.get("tx_channel", 0))
     cmd = [
         str(tx_bin),
         "--file",
@@ -984,13 +1091,15 @@ def _launch_tx(
         "--gain",
         str(gain),
         "--bandwidth",
-        str(min(56_000_000, max(200_000, int(fs)))),
+        str(bw),
         "--duration",
         str(duration),
         "--mcr",
         str(mcr),
         "--channel",
-        str(int(params.get("tx_channel", 0))),
+        str(tx_channel),
+        "--args",
+        f"serial={settings.device_serial}",
         "--start-delay",
         "2",
         "--tx",
@@ -1004,6 +1113,25 @@ def _launch_tx(
     _set_state(session, state="starting_tx", message="打开 B210，准备发射")
 
     def runner() -> None:
+        if stop_event is not None and stop_event.is_set():
+            _set_state(session, state="stopped", message="已停止", tx_running=False)
+            return
+        safety.record_tx_audit(
+            "quick",
+            True,
+            fpga_reason,
+            {
+                "job_id": job.get("id"),
+                "signal": session.get("signal"),
+                "freq": params.get("freq"),
+                "fs": fs,
+                "mcr": mcr,
+                "duration_s": duration,
+                "gain": gain,
+                "tx_channel": tx_channel,
+                "serial": settings.device_serial,
+            },
+        )
         with log_path.open("w", encoding="utf-8") as log:
             log.write("$ " + " ".join(cmd) + "\n")
             log.flush()
@@ -1020,8 +1148,21 @@ def _launch_tx(
                 log.write(f"error: {exc}\n")
                 _set_state(session, state="failed", message=f"发射器启动失败：{exc}")
                 return
+            if stop_event is not None and stop_event.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
+                _set_state(session, state="stopped", message="已停止", tx_running=False)
+                return
             with _lock:
                 session["tx_proc"] = proc
+                session["tx_running"] = True
                 session["state"] = "transmitting"
                 session["message"] = f"正在发射 {session.get('signal', 'GPS L1 C/A')}"
                 session["tx_started_ts"] = time.time()
@@ -1058,6 +1199,10 @@ def stop() -> dict:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
     if job_id:
         jobs.stop_job(job_id)
     _set_state(session, state="stopped", message="已停止", tx_running=False)
@@ -1068,10 +1213,17 @@ def tail_tx_log(lines: int = 60) -> str:
     with _lock:
         session = _session
         job_id = session.get("job_id") if session else None
-    if not job_id:
-        return ""
-    path = jobs.job_dir(job_id) / "tx.log"
-    if not path.exists():
+        stream_dir = session.get("stream_dir") if session else None
+    path: Path | None = None
+    if job_id:
+        candidate = jobs.job_dir(job_id) / "tx.log"
+        if candidate.exists():
+            path = candidate
+    if path is None and stream_dir:
+        candidate = Path(stream_dir) / "tx.log"
+        if candidate.exists():
+            path = candidate
+    if path is None:
         return ""
     text = path.read_text(encoding="utf-8", errors="replace").splitlines()
     return "\n".join(text[-lines:])

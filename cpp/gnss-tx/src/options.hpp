@@ -15,6 +15,7 @@ public:
 };
 
 struct Options {
+    std::string driver = "uhd";
     std::string args = "serial=2548123";
     std::string file;
     std::string follow_dir;

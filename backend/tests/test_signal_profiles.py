@@ -227,7 +227,7 @@ def test_b2b_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> Non
 
 
 def test_b2b_profile_is_registered() -> None:
-    from app.services.defaults import SIGNAL_PROFILES, _SIGNAL_CARRIER
+    from app.services.defaults import _SIGNAL_CARRIER, SIGNAL_PROFILES
 
     profile = SIGNAL_PROFILES["BeiDou B2b"]
     assert profile["fs"] == 20_460_000.0
@@ -246,6 +246,8 @@ def test_b2b_capability_is_implemented_with_self_check_note() -> None:
     assert "B-CNAV3" in b2b["note"]
     assert b2b["min_fs_msps"] == 20.46
     assert b2b["freq_mhz"] == 1207.14
+
+
 def test_gps_l1c_signal_profile() -> None:
     profile = _signal_defaults("GPS L1C")
     assert profile["galileo"] is False
@@ -292,6 +294,8 @@ def test_gps_l1c_capability_is_implemented_but_self_check_only() -> None:
     assert entry["status"] == "implemented"
     assert entry["min_fs_msps"] == 2.046
     assert "自检" in entry["note"]
+
+
 def test_b1c_signal_profile() -> None:
     profile = _signal_defaults("BeiDou B1C")
     assert profile["galileo"] is False
@@ -329,7 +333,7 @@ def test_b1c_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> Non
 
 
 def test_b1c_profile_is_registered() -> None:
-    from app.services.defaults import SIGNAL_PROFILES, _SIGNAL_CARRIER
+    from app.services.defaults import _SIGNAL_CARRIER, SIGNAL_PROFILES
 
     profile = SIGNAL_PROFILES["BeiDou B1C"]
     assert profile["fs"] == 20_460_000.0
@@ -381,10 +385,107 @@ def test_glonass_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) ->
 
 
 def test_glonass_profile_is_registered() -> None:
-    from app.services.defaults import SIGNAL_PROFILES, _SIGNAL_CARRIER
+    from app.services.defaults import _SIGNAL_CARRIER, SIGNAL_PROFILES
 
     profile = SIGNAL_PROFILES["GLONASS G1 C/A"]
     assert profile["fs"] == 10_000_000.0
     assert profile["mcr_hz"] == 40_000_000
     assert profile["modulation"] == "BPSK(0.5)"
     assert _SIGNAL_CARRIER["GLONASS G1 C/A"] == 1_602_000_000.0
+
+
+def test_glonass_g2_signal_profile() -> None:
+    profile = _signal_defaults("GLONASS G2 C/A")
+    assert profile["glonass"] is False
+    assert profile["glonass_g2"] is True
+    assert profile["galileo"] is False
+    assert profile["beidou"] is False
+    assert profile["carrier"] == 1_246_000_000.0
+    assert profile["min_fs"] == 10_000_000.0
+    assert SIGNAL_RF["GLONASS G2 C/A"] == (1_246_000_000.0, 10_000_000.0)
+
+
+def test_glonass_g2_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "job_dir", lambda job_id: tmp_path / job_id)
+    job = {
+        "id": "glo-g2-test",
+        "params": {
+            "rinex": "nav.rnx",
+            "start": "2026-11-24T06:00:00Z",
+            "signal": "GLONASS G2 C/A",
+        },
+    }
+    cmd = jobs._build_cmd(job)
+    assert "--glonass-g2" in cmd
+    assert "--glonass" not in cmd
+    assert "--no-gps" in cmd
+
+
+def test_glonass_g2_profile_and_capability() -> None:
+    from app.api.gnss import SIGNALS
+    from app.services.defaults import _SIGNAL_CARRIER, SIGNAL_PROFILES
+
+    profile = SIGNAL_PROFILES["GLONASS G2 C/A"]
+    assert profile["fs"] == 10_000_000.0
+    assert profile["mcr_hz"] == 40_000_000
+    assert profile["modulation"] == "BPSK(0.5)"
+    assert _SIGNAL_CARRIER["GLONASS G2 C/A"] == 1_246_000_000.0
+
+    entry = next(s for s in SIGNALS if s["system"] == "GLONASS" and s["signal"] == "G2 C/A")
+    assert entry["status"] == "implemented"
+    assert entry["freq_mhz"] == 1246.0
+    assert entry["min_fs_msps"] == 10.0
+
+
+def test_b2i_signal_profile() -> None:
+    profile = _signal_defaults("BeiDou B2I")
+    assert profile["beidou"] is False
+    assert profile["b2i"] is True
+    assert profile["b3i"] is False
+    assert profile["b2a"] is False
+    assert profile["b2b"] is False
+    assert profile["carrier"] == 1_207_140_000.0
+    assert profile["min_fs"] == 4_092_000.0
+    assert SIGNAL_RF["BeiDou B2I"] == (1_207_140_000.0, 4_092_000.0)
+
+
+def test_b2i_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "job_dir", lambda job_id: tmp_path / job_id)
+    job = {
+        "id": "b2i-test",
+        "params": {
+            "rinex": "nav.rnx",
+            "start": "2026-11-25T09:00:00Z",
+            "signal": "BeiDou B2I",
+            "bds_max_sat": 10,
+        },
+    }
+    cmd = jobs._build_cmd(job)
+    assert "--beidou-b2i" in cmd
+    assert "--beidou" not in cmd
+    assert "--no-gps" in cmd
+    assert cmd[cmd.index("--beidou-b2i") + 1] == "--bds-max-sat"
+
+
+def test_b2i_profile_and_capability() -> None:
+    from app.api.gnss import SIGNALS
+    from app.services.defaults import _SIGNAL_CARRIER, SIGNAL_PROFILES
+
+    profile = SIGNAL_PROFILES["BeiDou B2I"]
+    assert profile["fs"] == 4_092_000.0
+    assert profile["mcr_hz"] == 40_920_000
+    assert profile["modulation"] == "BPSK(2)"
+    assert _SIGNAL_CARRIER["BeiDou B2I"] == 1_207_140_000.0
+
+    entry = next(s for s in SIGNALS if s["system"] == "BeiDou" and s["signal"] == "B2I")
+    assert entry["status"] == "implemented"
+    assert entry["freq_mhz"] == 1207.14
+    assert entry["min_fs_msps"] == 4.092
+
+
+def test_quick_start_accepts_qzss_with_gps() -> None:
+    from app.api.quick import QuickStart
+
+    req = QuickStart(signal="QZSS L1 C/A", lat=35.6762, lon=139.6503, with_gps=True)
+    assert req.with_gps is True
+    assert req.qzss_ignore_health is None

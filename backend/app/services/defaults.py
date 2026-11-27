@@ -7,7 +7,7 @@ a motion type.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..paths import store
@@ -67,7 +67,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
         "bds_max_sat": 10,
         "mcr_hz": 40_000_000,
         "modulation": "BOC(1,1) / CBOC",
-        "note": "E1-B/E1-C；Galileo-only PVT 仍在校正",
+        "note": "E1-B/E1-C；手机实测 3D Fix（静态/动态）",
     },
     "Galileo E5a": {
         "fs": 20_460_000.0,
@@ -158,6 +158,21 @@ SIGNAL_PROFILES: dict[str, dict] = {
         "modulation": "BPSK(2)",
         "note": "MCR 40.92 MHz；手机实测 10/10、3D Fix",
     },
+    "BeiDou B2I": {
+        "fs": 4_092_000.0,
+        "cn0": 50.0,
+        "gain": 89.75,
+        "atten_db": 0.0,
+        "duration_s": 90.0,
+        "loop": True,
+        "route_hold_s": 180.0,
+        "max_sat": 12,
+        "gal_max_sat": 8,
+        "bds_max_sat": 10,
+        "mcr_hz": 40_920_000,
+        "modulation": "BPSK(2)",
+        "note": "BDS-2 优先（PRN 6-18）；复用 B1I 2046 码 + D1/NH20；MCR 40.92 MHz",
+    },
     "BeiDou B3I": {
         "fs": 20_460_000.0,
         "cn0": 50.0,
@@ -231,7 +246,22 @@ SIGNAL_PROFILES: dict[str, dict] = {
         "bds_max_sat": 10,
         "mcr_hz": 40_000_000,
         "modulation": "BPSK(0.5)",
-        "note": "FDMA k=-7..+6，1602 MHz 中心；GNAV 1-5；GNSS-SDR 1G 验证",
+        "note": "FDMA k=-7..+6，1602 MHz 中心；GNAV 1-5；GNSS-SDR + 手机 3D Fix 验证",
+    },
+    "GLONASS G2 C/A": {
+        "fs": 10_000_000.0,
+        "cn0": 50.0,
+        "gain": 89.75,
+        "atten_db": 0.0,
+        "duration_s": 90.0,
+        "loop": True,
+        "route_hold_s": 120.0,
+        "max_sat": 12,
+        "gal_max_sat": 8,
+        "bds_max_sat": 10,
+        "mcr_hz": 40_000_000,
+        "modulation": "BPSK(0.5)",
+        "note": "FDMA k=-7..+6，1246 MHz 中心；df=0.4375 MHz；复用 G1 C/A 码与 GNAV 1-5",
     },
     "QZSS L1 C/A": {
         "fs": 2_500_000.0,
@@ -335,10 +365,12 @@ _SIGNAL_CARRIER: dict[str, float] = {
     "Galileo E5b": 1_207_140_000.0,
     "BeiDou B1I": 1_561_098_000.0,
     "BeiDou B1C": 1_575_420_000.0,
+    "BeiDou B2I": 1_207_140_000.0,
     "BeiDou B2a": 1_176_450_000.0,
     "BeiDou B2b": 1_207_140_000.0,
     "BeiDou B3I": 1_268_520_000.0,
     "GLONASS G1 C/A": 1_602_000_000.0,
+    "GLONASS G2 C/A": 1_246_000_000.0,
     "QZSS L1 C/A": 1_575_420_000.0,
 }
 
@@ -409,8 +441,8 @@ def _parse_iso(value: str | None) -> datetime | None:
     except ValueError:
         return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def resolve_start(meta: dict | None) -> str:
@@ -425,7 +457,7 @@ def resolve_start(meta: dict | None) -> str:
     if mode == "custom" and doc.get("start"):
         return str(doc["start"])
     if mode == "now":
-        now = datetime.now(timezone.utc).replace(microsecond=0)
+        now = datetime.now(UTC).replace(microsecond=0)
         now = now.replace(second=(now.second // 10) * 10)
         return now.isoformat().replace("+00:00", "Z")
     if meta:
@@ -438,7 +470,7 @@ def resolve_start(meta: dict | None) -> str:
             return mid.isoformat().replace("+00:00", "Z")
         if first:
             return first.isoformat().replace("+00:00", "Z")
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime.now(UTC).replace(microsecond=0)
     return now.isoformat().replace("+00:00", "Z")
 
 

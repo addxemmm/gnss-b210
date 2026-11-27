@@ -281,7 +281,8 @@ impl InavMessage {
         let page_start = 2.0 * ((t_abs + 1.0) / 2.0).floor() - 1.0;
         let key = page_start.round() as i64;
         if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {
-            self.cache = Some((key, self.page_symbols(page_start)));
+            let rel_start = page_start - f64::from(self.week) * 604_800.0;
+            self.cache = Some((key, self.page_symbols(rel_start)));
         }
         let offset = t_abs - page_start;
         let idx = (offset * 250.0).floor() as usize;
@@ -289,9 +290,9 @@ impl InavMessage {
     }
 
     /// Build the 500 symbols of the nominal page starting at `page_start`
-    /// (an odd GPS second).
+    /// (an odd GPS second relative to `self.week`).
     fn page_symbols(&self, page_start: f64) -> [u8; 500] {
-        let tow = page_start.rem_euclid(604_800.0).round() as i64;
+        let tow = page_start.round() as i64;
         let page = (tow.rem_euclid(30) / 2) as usize;
         let subframe = ((tow + 360).rem_euclid(720) / 30) as usize;
         let mut word_type = E1_WORD_ALLOCATION[page];
@@ -307,8 +308,9 @@ impl InavMessage {
                 word_type += 1;
             }
         }
+        let alm_week = self.week + tow.div_euclid(604_800) as i32;
         let word = if (7..=10).contains(&word_type) {
-            self.build_almanac_word(subframe, word_type)
+            self.build_almanac_word(subframe, word_type, alm_week)
         } else {
             self.build_word(word_type, tow)
         };
@@ -326,6 +328,8 @@ impl InavMessage {
 
     /// Build one 128-bit I/NAV nominal word (MSB first).
     fn build_word(&self, word_type: u8, tow: i64) -> [u8; 128] {
+        let gst_week = ((self.week + tow.div_euclid(604_800) as i32 - GST_WEEK_OFFSET)
+            .rem_euclid(1 << 12)) as u64;
         let mut w = BitWriter::new();
         w.u64(word_type as u64, 6);
         match word_type {
@@ -334,10 +338,7 @@ impl InavMessage {
                 for _ in 0..90 {
                     w.bit(0);
                 }
-                w.u64(
-                    ((self.week - GST_WEEK_OFFSET).rem_euclid(1 << 12)) as u64,
-                    12,
-                );
+                w.u64(gst_week, 12);
                 w.u64(tow.rem_euclid(604_800) as u64, 20);
             }
             1 => {
@@ -405,7 +406,7 @@ impl InavMessage {
                 w.u64(0, 2);
             }
             5 => {
-                w.u64(quantize(self.iono.ai0, 0.25).max(0) as u64, 11);
+                w.u64(quantize(self.iono.ai0, 0.25).clamp(0, 2047) as u64, 11);
                 w.i64(quantize(self.iono.ai1, 2f64.powi(-8)), 11);
                 w.i64(quantize(self.iono.ai2, 2f64.powi(-15)), 14);
                 // Five disturbance flags (all nominal).
@@ -414,15 +415,14 @@ impl InavMessage {
                 }
                 w.i64(quantize(self.eph.bgd_e5a_e1, 2f64.powi(-32)), 10);
                 w.i64(quantize(self.eph.bgd_e5b_e1, 2f64.powi(-32)), 10);
-                // E5b SHS, E5b DVS, E1-B SHS, E1-B DVS (healthy).
-                w.u64(0, 2);
-                w.bit(0);
-                w.u64(0, 2);
-                w.bit(0);
-                w.u64(
-                    ((self.week - GST_WEEK_OFFSET).rem_euclid(1 << 12)) as u64,
-                    12,
-                );
+                // Galileo OS SIS ICD Table 44: E5b_HS(2), E1B_HS(2), E5b_DVS(1), E1B_DVS(1).
+                // RINEX 3 Galileo health bitmask: bit 0 = E1B_DVS, bits 1..2 = E1B_HS,
+                // bit 6 = E5b_DVS, bits 7..8 = E5b_HS.
+                w.u64(u64::from((self.eph.health >> 7) & 0x3), 2);
+                w.u64(u64::from((self.eph.health >> 1) & 0x3), 2);
+                w.bit(((self.eph.health >> 6) & 0x1) as u8);
+                w.bit((self.eph.health & 0x1) as u8);
+                w.u64(gst_week, 12);
                 w.u64((tow.rem_euclid(604_800)) as u64, 20);
                 w.u64(0, 23);
             }
@@ -452,7 +452,7 @@ impl InavMessage {
 
     /// Build one I/NAV almanac word (types 7..=10) for the current 30 s
     /// subframe from the three-satellite almanac block.
-    fn build_almanac_word(&self, subframe: usize, word_type: u8) -> [u8; 128] {
+    fn build_almanac_word(&self, subframe: usize, word_type: u8, week: i32) -> [u8; 128] {
         let block = (subframe / 2) % 12;
         let base = block * 3;
         let mut alms = [GalileoAlmanac::default(); 3];
@@ -461,7 +461,7 @@ impl InavMessage {
                 *slot = *a;
             }
         }
-        let words = galileo_almanac_block(&alms, self.week);
+        let words = galileo_almanac_block(&alms, week);
         let word_index = (word_type - 7) as usize;
         let mut out = [0u8; 128];
         for i in 0..4 {
@@ -864,5 +864,108 @@ mod tests {
         assert_eq!((words[4] >> 26) & 0x3f, 8);
         assert_eq!((words[8] >> 26) & 0x3f, 9);
         assert_eq!((words[12] >> 26) & 0x3f, 10);
+    }
+
+    fn read_bits_u64(bits: &[u8], start: usize, len: usize) -> u64 {
+        bits[start..start + len]
+            .iter()
+            .fold(0u64, |acc, &b| (acc << 1) | u64::from(b))
+    }
+
+    #[test]
+    fn word5_clamps_ai0_to_11_bit_max() {
+        let eph = sample_eph();
+        let msg = InavMessage::new(
+            eph.clone(),
+            GalileoUtc::default(),
+            GalileoIono {
+                ai0: 1000.0,
+                ai1: 0.0,
+                ai2: 0.0,
+            },
+            2446,
+            Vec::new(),
+        );
+        let w5 = msg.build_word(5, 100_000);
+        assert_eq!(read_bits_u64(&w5, 6, 11), 2047);
+
+        let msg_neg = InavMessage::new(
+            eph,
+            GalileoUtc::default(),
+            GalileoIono {
+                ai0: -10.0,
+                ai1: 0.0,
+                ai2: 0.0,
+            },
+            2446,
+            Vec::new(),
+        );
+        let w5_neg = msg_neg.build_word(5, 100_000);
+        assert_eq!(read_bits_u64(&w5_neg, 6, 11), 0);
+    }
+
+    #[test]
+    fn word5_encodes_health_and_validity_bits_per_icd() {
+        let mut eph = sample_eph();
+        eph.health = 0;
+        let msg_healthy = InavMessage::new(
+            eph.clone(),
+            GalileoUtc::default(),
+            GalileoIono::default(),
+            2446,
+            Vec::new(),
+        );
+        let w5_healthy = msg_healthy.build_word(5, 100_000);
+        assert_eq!(read_bits_u64(&w5_healthy, 67, 6), 0);
+
+        // RINEX 3 health: bit 0 = E1B_DVS (1), bits 1..2 = E1B_HS (2),
+        // bit 6 = E5b_DVS (1), bits 7..8 = E5b_HS (3).
+        eph.health = (3 << 7) | (1 << 6) | (2 << 1) | 1;
+        let msg = InavMessage::new(
+            eph,
+            GalileoUtc::default(),
+            GalileoIono::default(),
+            2446,
+            Vec::new(),
+        );
+        let w5 = msg.build_word(5, 100_000);
+        // ICD Table 44: E5b_HS(2) @ 67, E1B_HS(2) @ 69, E5b_DVS(1) @ 71, E1B_DVS(1) @ 72.
+        assert_eq!(read_bits_u64(&w5, 67, 2), 3);
+        assert_eq!(read_bits_u64(&w5, 69, 2), 2);
+        assert_eq!(read_bits_u64(&w5, 71, 1), 1);
+        assert_eq!(read_bits_u64(&w5, 72, 1), 1);
+    }
+
+    #[test]
+    fn word0_and_word5_roll_over_gst_week_at_week_boundary() {
+        let eph = sample_eph();
+        let mut msg = InavMessage::new(
+            eph,
+            GalileoUtc::default(),
+            GalileoIono::default(),
+            2446,
+            Vec::new(),
+        );
+        let expected_next = ((2447 - GST_WEEK_OFFSET).rem_euclid(1 << 12)) as u64;
+        let w0 = msg.build_word(0, 604_801);
+        assert_eq!(read_bits_u64(&w0, 96, 12), expected_next);
+        assert_eq!(read_bits_u64(&w0, 108, 20), 1);
+
+        let w5 = msg.build_word(5, 604_801);
+        assert_eq!(read_bits_u64(&w5, 73, 12), expected_next);
+        assert_eq!(read_bits_u64(&w5, 85, 20), 1);
+
+        // Also verify symbol_at across the week boundary caches the rolled-over page.
+        let t_next_week = 2447.0 * 604_800.0 + 1.5;
+        let _ = msg.symbol_at(t_next_week);
+        let w0_curr = msg.build_word(0, 604_799);
+        let expected_curr = ((2446 - GST_WEEK_OFFSET).rem_euclid(1 << 12)) as u64;
+        assert_eq!(read_bits_u64(&w0_curr, 96, 12), expected_curr);
+        assert_eq!(read_bits_u64(&w0_curr, 108, 20), 604_799);
+
+        let w0_prev = msg.build_word(0, -1);
+        let expected_prev = ((2445 - GST_WEEK_OFFSET).rem_euclid(1 << 12)) as u64;
+        assert_eq!(read_bits_u64(&w0_prev, 96, 12), expected_prev);
+        assert_eq!(read_bits_u64(&w0_prev, 108, 20), 604_799);
     }
 }

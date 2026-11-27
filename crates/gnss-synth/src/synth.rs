@@ -14,7 +14,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use gnss_core::galileo::{E1_ALPHA, E1_BETA};
 
-use crate::plan::{Channel, Subcarrier};
+use crate::plan::{Channel, MsStep, Subcarrier};
 use crate::rng::Rng;
 
 /// Statistics from the generation pass.
@@ -61,6 +61,72 @@ const QMBOC_BOC11: f64 = 0.937_436_866_561_092;
 /// pilot sub-carrier (4/33 of the pilot power).
 const QMBOC_BOC61: f64 = 0.348_155_311_911_395_7;
 
+/// Accumulate one millisecond of a single channel into `(ib, qb)`.
+///
+/// Dispatching by subcarrier/gating outside this generic helper lets the
+/// compiler monomorphize each modulation into a tight loop with incremental
+/// code-phase tracking and no per-sample `rem_euclid` calls.
+#[inline(always)]
+fn accumulate_channel<F>(
+    ib: &mut [f64],
+    qb: &mut [f64],
+    code: &[i8],
+    step: &MsStep,
+    amplitude: f64,
+    inv_spm: f64,
+    mut modulate: F,
+) where
+    F: FnMut(usize, f64, f64) -> (f64, f64),
+{
+    let n = ib.len();
+    let code_len = code.len();
+    if code_len == 0 || n == 0 {
+        return;
+    }
+    let code_len_f = code_len as f64;
+    let code_step = step.code_span * inv_spm;
+    let mut cp = step.code0.rem_euclid(code_len_f);
+    if cp >= code_len_f {
+        cp -= code_len_f;
+    }
+
+    // Per-sample phase increment.  Only the fractional part matters for the
+    // phasor, but the full increment was built from the light-time difference,
+    // so the Doppler is preserved.
+    let delta = (step.dphase * inv_spm).rem_euclid(std::f64::consts::TAU);
+    let (sd, cd) = delta.sin_cos();
+    let (si, co) = step.phase0.sin_cos();
+    let (mut zr, mut zi) = (co, si);
+    let signed_amp = amplitude * step.bit_sign;
+
+    for s in 0..n {
+        let mut idx = cp as usize;
+        if idx >= code_len {
+            idx %= code_len;
+        }
+        let chip = code[idx] as f64;
+        let (vr, vi) = modulate(idx, cp, chip * signed_amp);
+        ib[s] += vr * zr - vi * zi;
+        qb[s] += vr * zi + vi * zr;
+        let nr = zr * cd - zi * sd;
+        zi = zr * sd + zi * cd;
+        zr = nr;
+
+        cp += code_step;
+        if cp >= code_len_f {
+            cp -= code_len_f;
+            if cp >= code_len_f {
+                cp = cp.rem_euclid(code_len_f);
+            }
+        } else if cp < 0.0 {
+            cp += code_len_f;
+            if cp < 0.0 {
+                cp = cp.rem_euclid(code_len_f);
+            }
+        }
+    }
+}
+
 /// Render one block of milliseconds into its own byte buffer.
 fn render_block(
     channels: &[Channel],
@@ -104,86 +170,92 @@ fn render_block(
             let Some(step) = ch.steps.get(k) else {
                 continue;
             };
-            let signed_amp = ch.amplitude * step.bit_sign;
-            // Per-sample phase increment.  Only the fractional part matters
-            // for the phasor, but the full increment was built from the
-            // light-time difference, so the Doppler is preserved.
-            let delta = (step.dphase / samples_per_ms as f64).rem_euclid(std::f64::consts::TAU);
-            let (sd, cd) = delta.sin_cos();
-            let (si, co) = step.phase0.sin_cos();
-            let (mut zr, mut zi) = (co, si);
-            for s in 0..n {
-                let frac = s as f64 * inv_spm;
-                let code_phase = step.code0 + step.code_span * frac;
-                let idx = (code_phase.floor() as i64).rem_euclid(ch.code_len as i64) as usize;
+            let code = &ch.code[..ch.code_len];
+            let amp = ch.amplitude;
+            match (ch.subcarrier, ch.data_chip_parity) {
                 // Some signals (L2C) carry data on one chip parity only; the
                 // other slots stay data-free.
-                let amp = match ch.data_chip_parity {
-                    Some(parity) if idx as u8 & 1 != parity => ch.amplitude,
-                    _ => signed_amp,
-                };
-                let base = amp * ch.code[idx] as f64;
-                // The sub-carrier is locked to the code chip grid, not to the
-                // millisecond grid; using the continuous code phase keeps the
-                // BOC/CBOC waveform aligned as the code phase drifts.
-                //
-                // QMBOC is a complex sub-carrier: the BOC(6,1) part is in
-                // phase quadrature with the BOC(1,1) part, so the pilot
-                // component contributes to both I and Q of the baseband.
-                // With the pilot at +90 deg, `a - j*b` maps b onto +I and a
-                // onto +Q, matching ICD eq. (4-11).
-                let (vr, vi) = match ch.subcarrier {
-                    Subcarrier::None => (base, 0.0),
-                    Subcarrier::Boc11 => (base * boc_sign(code_phase, 1.0), 0.0),
-                    Subcarrier::CbocB => (
-                        base * (E1_ALPHA * boc_sign(code_phase, 1.0)
-                            + E1_BETA * boc_sign(code_phase, 6.0)),
-                        0.0,
-                    ),
-                    Subcarrier::CbocC => (
-                        base * (E1_ALPHA * boc_sign(code_phase, 1.0)
-                            - E1_BETA * boc_sign(code_phase, 6.0)),
-                        0.0,
-                    ),
-                    Subcarrier::Tmboc => {
-                        // TMBOC(6,1,4/33): BOC(6,1) on chips 0, 4, 6 and 29 of
-                        // every 33-chip block, BOC(1,1) elsewhere.  The pattern
-                        // is locked to the (continuous) code chip index.
+                (Subcarrier::None, Some(parity)) => {
+                    let sign = step.bit_sign;
+                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |idx, _, base| {
+                        let v = if (idx as u8 & 1) == parity {
+                            base
+                        } else {
+                            base * sign
+                        };
+                        (v, 0.0)
+                    });
+                }
+                (Subcarrier::None, None) => {
+                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, _, base| (base, 0.0));
+                }
+                // Sub-carriers stay locked to the continuous code chip grid
+                // rather than resetting at millisecond boundaries.
+                (Subcarrier::Boc11, _) => {
+                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
+                        (base * boc_sign(cp, 1.0), 0.0)
+                    });
+                }
+                (Subcarrier::CbocB, _) => {
+                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
+                        (
+                            base * (E1_ALPHA * boc_sign(cp, 1.0) + E1_BETA * boc_sign(cp, 6.0)),
+                            0.0,
+                        )
+                    });
+                }
+                (Subcarrier::CbocC, _) => {
+                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
+                        (
+                            base * (E1_ALPHA * boc_sign(cp, 1.0) - E1_BETA * boc_sign(cp, 6.0)),
+                            0.0,
+                        )
+                    });
+                }
+                (Subcarrier::Tmboc, _) => {
+                    // TMBOC(6,1,4/33): BOC(6,1) on chips 0, 4, 6 and 29 of
+                    // every 33-chip block, BOC(1,1) elsewhere.
+                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |idx, cp, base| {
                         let ratio = if matches!(idx % 33, 0 | 4 | 6 | 29) {
                             6.0
                         } else {
                             1.0
                         };
-                        (base * boc_sign(code_phase, ratio), 0.0)
-                    }
-                    Subcarrier::Qmboc => (
-                        base * QMBOC_BOC11 * boc_sign(code_phase, 1.0),
-                        -base * QMBOC_BOC61 * boc_sign(code_phase, 6.0),
-                    ),
-                };
-                ib[s] += vr * zr - vi * zi;
-                qb[s] += vr * zi + vi * zr;
-                let nr = zr * cd - zi * sd;
-                zi = zr * sd + zi * cd;
-                zr = nr;
+                        (base * boc_sign(cp, ratio), 0.0)
+                    });
+                }
+                (Subcarrier::Qmboc, _) => {
+                    // QMBOC is complex: BOC(6,1) sits in quadrature with
+                    // BOC(1,1), matching ICD eq. (4-11).
+                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
+                        (
+                            base * QMBOC_BOC11 * boc_sign(cp, 1.0),
+                            -base * QMBOC_BOC61 * boc_sign(cp, 6.0),
+                        )
+                    });
+                }
             }
         }
 
         // Independent noise stream per millisecond keeps blocks reproducible.
         let mut rng = Rng::new(seed ^ (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        for s in 0..n {
+        let out_slice = &mut bytes[produced * 4..(produced + n) * 4];
+        let (out_chunks, _) = out_slice.as_chunks_mut::<4>();
+        for ((&iv, &qv), dst) in ib.iter().zip(qb.iter()).zip(out_chunks) {
             let (ni, nq) = rng.gaussian_pair();
-            let raw_i = (ib[s] + ni) * scale;
-            let raw_q = (qb[s] + nq) * scale;
-            let vi = raw_i.round().clamp(i16::MIN as f64, i16::MAX as f64) as i64;
-            let vq = raw_q.round().clamp(i16::MIN as f64, i16::MAX as f64) as i64;
-            if (raw_i.round() as i64) != vi || (raw_q.round() as i64) != vq {
+            let raw_i = (iv + ni) * scale;
+            let raw_q = (qv + nq) * scale;
+            let ri = raw_i.round();
+            let rq = raw_q.round();
+            let vi = ri.clamp(i16::MIN as f64, i16::MAX as f64) as i64;
+            let vq = rq.clamp(i16::MIN as f64, i16::MAX as f64) as i64;
+            if (ri as i64) != vi || (rq as i64) != vq {
                 clipped_samples += 1;
             }
             max_abs = max_abs.max(vi.abs()).max(vq.abs());
-            let o = produced * 4 + s * 4;
-            bytes[o..o + 2].copy_from_slice(&(vi as i16).to_le_bytes());
-            bytes[o + 2..o + 4].copy_from_slice(&(vq as i16).to_le_bytes());
+            let [i0, i1] = (vi as i16).to_le_bytes();
+            let [q0, q1] = (vq as i16).to_le_bytes();
+            *dst = [i0, i1, q0, q1];
         }
         produced += n;
     }

@@ -17,10 +17,10 @@ use serde_json::json;
 
 use crate::plan::{
     build_beidou_b1c_channels, build_beidou_b2a_channels, build_beidou_b2b_channels,
-    build_beidou_channels, build_channels, build_galileo_channels, build_galileo_e5a_channels,
-    build_galileo_e5b_channels, build_glonass_channels, build_gps_l1c_channels,
-    build_gps_l2c_channels, build_gps_l5_channels, build_qzss_channels, select_channels,
-    truth_rows,
+    build_beidou_b2i_channels, build_beidou_channels, build_channels, build_galileo_channels,
+    build_galileo_e5a_channels, build_galileo_e5b_channels, build_glonass_channels,
+    build_glonass_g2_channels, build_gps_l1c_channels, build_gps_l2c_channels,
+    build_gps_l5_channels, build_qzss_channels, select_channels, truth_rows,
 };
 use crate::trajectory::RxPath;
 
@@ -54,10 +54,14 @@ pub struct SimConfig {
     pub gps_l1c: bool,
     /// Transmit GLONASS G1 C/A (FDMA, 1602 MHz centre) instead of GPS L1 C/A.
     pub glonass: bool,
+    /// Transmit GLONASS G2 C/A (FDMA, 1246 MHz centre) instead of GPS L1 C/A.
+    pub glonass_g2: bool,
     /// Transmit QZSS L1 C/A (GPS-compatible code, QZSS ephemeris).
     pub qzss: bool,
     /// Select QZSS satellites even when L1 C/A health bit 0 is set (bench diagnostics).
     pub qzss_ignore_health: bool,
+    /// Diagnostic same-frequency option: combine GPS L1 C/A with QZSS L1 C/A.
+    pub with_gps: bool,
     /// Suppress GPS L1 C/A (used for Galileo-only scenarios).
     pub no_gps: bool,
     /// Broadcast/generate zero Galileo clock and group delay (diagnostic).
@@ -67,6 +71,8 @@ pub struct SimConfig {
     pub beidou: bool,
     /// Use B3I instead of B1I for the BeiDou channel.
     pub beidou_b3i: bool,
+    /// Transmit BeiDou B2I (D1/NH20, 1207.14 MHz, 4.092 Msps).
+    pub beidou_b2i: bool,
     /// Transmit BeiDou B2a (B-CNAV2, 1176.45 MHz, 20.46 Msps).
     pub beidou_b2a: bool,
     /// Transmit BeiDou B1C (B-CNAV1, 1575.42 MHz, BOC/QMBOC).
@@ -159,9 +165,21 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.sample_rate
         );
     }
+    if cfg.beidou_b2i && cfg.sample_rate < 4_092_000.0 {
+        bail!(
+            "--fs must be at least 4.092 Msps for BPSK(2) BeiDou B2I, got {:.0}",
+            cfg.sample_rate
+        );
+    }
     if cfg.glonass && cfg.sample_rate < 10_000_000.0 {
         bail!(
             "--fs must be at least 10 Msps for the GLONASS L1 FDMA spread (14 channels, 1602 MHz centre), got {:.0}",
+            cfg.sample_rate
+        );
+    }
+    if cfg.glonass_g2 && cfg.sample_rate < 10_000_000.0 {
+        bail!(
+            "--fs must be at least 10 Msps for the GLONASS G2 FDMA spread (14 channels, 1246 MHz centre), got {:.0}",
             cfg.sample_rate
         );
     }
@@ -186,6 +204,39 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         );
     }
 
+    if cfg.beidou_b3i && !cfg.beidou {
+        bail!("--beidou-b3i requires --beidou");
+    }
+    if cfg.with_gps && (!cfg.qzss || cfg.no_gps) {
+        bail!("--with-gps is only supported as a same-frequency diagnostic option with --qzss (and without --no-gps)");
+    }
+    let active_signals: Vec<&str> = [
+        (cfg.galileo, "--galileo"),
+        (cfg.galileo_e5a, "--galileo-e5a"),
+        (cfg.galileo_e5b, "--galileo-e5b"),
+        (cfg.gps_l5, "--gps-l5"),
+        (cfg.gps_l2c, "--gps-l2c"),
+        (cfg.gps_l1c, "--gps-l1c"),
+        (cfg.glonass, "--glonass"),
+        (cfg.glonass_g2, "--glonass-g2"),
+        (cfg.qzss, "--qzss"),
+        (cfg.beidou, "--beidou"),
+        (cfg.beidou_b2i, "--beidou-b2i"),
+        (cfg.beidou_b2a, "--beidou-b2a"),
+        (cfg.beidou_b1c, "--beidou-b1c"),
+        (cfg.beidou_b2b, "--beidou-b2b"),
+    ]
+    .into_iter()
+    .filter_map(|(enabled, name)| enabled.then_some(name))
+    .collect();
+    if active_signals.len() > 1 {
+        bail!(
+            "{} cannot be combined with {}; simulate one signal at a time",
+            active_signals[0],
+            active_signals[1]
+        );
+    }
+
     std::fs::create_dir_all(&cfg.out_dir)
         .with_context(|| format!("cannot create output directory {}", cfg.out_dir.display()))?;
 
@@ -193,12 +244,14 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     let gps_setups = if cfg.no_gps
         || cfg.gps_l5
         || cfg.gps_l2c
+        || cfg.beidou_b2i
         || cfg.beidou_b2a
         || cfg.beidou_b1c
         || cfg.beidou_b2b
         || cfg.gps_l1c
         || cfg.glonass
-        || cfg.qzss
+        || cfg.glonass_g2
+        || (cfg.qzss && !cfg.with_gps)
     {
         Vec::new()
     } else {
@@ -216,10 +269,12 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
                     || cfg.galileo_e5a
                     || cfg.galileo_e5b
                     || cfg.beidou
+                    || cfg.beidou_b2i
                     || cfg.beidou_b2a
                     || cfg.beidou_b1c
                     || cfg.beidou_b2b
-                    || cfg.glonass =>
+                    || cfg.glonass
+                    || cfg.glonass_g2 =>
             {
                 Vec::new()
             }
@@ -237,120 +292,6 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         cfg.sample_rate,
         cfg.leap_seconds,
     )?;
-    if cfg.galileo && cfg.galileo_e5b {
-        bail!("Galileo E1 and E5b cannot be combined; simulate one signal at a time");
-    }
-    if cfg.galileo_e5a && (cfg.galileo || cfg.galileo_e5b || cfg.beidou) {
-        bail!(
-            "Galileo E5a cannot be combined with E1, E5b or BeiDou; simulate one signal at a time"
-        );
-    }
-    if cfg.gps_l5 && (cfg.galileo || cfg.galileo_e5a || cfg.galileo_e5b || cfg.beidou) {
-        bail!("GPS L5 cannot be combined with Galileo or BeiDou; simulate one system at a time");
-    }
-    if cfg.gps_l2c
-        && (cfg.gps_l5 || cfg.galileo || cfg.galileo_e5a || cfg.galileo_e5b || cfg.beidou)
-    {
-        bail!(
-            "GPS L2C cannot be combined with GPS L5, Galileo or BeiDou; simulate one system at a time"
-        );
-    }
-    if cfg.beidou_b2a
-        && (cfg.beidou
-            || cfg.beidou_b1c
-            || cfg.beidou_b2b
-            || cfg.galileo
-            || cfg.galileo_e5a
-            || cfg.galileo_e5b
-            || cfg.gps_l5
-            || cfg.gps_l2c
-            || cfg.gps_l1c
-            || cfg.glonass)
-    {
-        bail!(
-            "BeiDou B2a cannot be combined with B1I/B3I/B1C/B2b, Galileo, GPS or GLONASS; simulate one signal at a time"
-        );
-    }
-    if cfg.beidou_b1c
-        && (cfg.beidou
-            || cfg.beidou_b2a
-            || cfg.beidou_b2b
-            || cfg.galileo
-            || cfg.galileo_e5a
-            || cfg.galileo_e5b
-            || cfg.gps_l5
-            || cfg.gps_l2c
-            || cfg.gps_l1c
-            || cfg.glonass)
-    {
-        bail!(
-            "BeiDou B1C cannot be combined with B1I/B3I/B2a/B2b, Galileo, GPS or GLONASS; simulate one signal at a time"
-        );
-    }
-    if cfg.beidou_b2b
-        && (cfg.beidou
-            || cfg.beidou_b2a
-            || cfg.beidou_b1c
-            || cfg.galileo
-            || cfg.galileo_e5a
-            || cfg.galileo_e5b
-            || cfg.gps_l5
-            || cfg.gps_l2c
-            || cfg.gps_l1c
-            || cfg.glonass)
-    {
-        bail!(
-            "BeiDou B2b cannot be combined with B1I/B3I/B2a/B1C, Galileo, GPS or GLONASS; simulate one signal at a time"
-        );
-    }
-    if cfg.gps_l1c
-        && (cfg.gps_l5
-            || cfg.gps_l2c
-            || cfg.galileo
-            || cfg.galileo_e5a
-            || cfg.galileo_e5b
-            || cfg.beidou
-            || cfg.beidou_b2a
-            || cfg.beidou_b1c
-            || cfg.beidou_b2b
-            || cfg.glonass)
-    {
-        bail!(
-            "GPS L1C cannot be combined with GPS L5/L2C, Galileo, BeiDou or GLONASS; simulate one system at a time"
-        );
-    }
-    if cfg.glonass
-        && (cfg.gps_l5
-            || cfg.gps_l2c
-            || cfg.gps_l1c
-            || cfg.galileo
-            || cfg.galileo_e5a
-            || cfg.galileo_e5b
-            || cfg.beidou
-            || cfg.beidou_b2a
-            || cfg.beidou_b1c
-            || cfg.beidou_b2b)
-    {
-        bail!(
-            "GLONASS G1 cannot be combined with GPS L2C/L5/L1C, Galileo or BeiDou; simulate one system at a time"
-        );
-    }
-    if cfg.qzss
-        && (cfg.gps_l5
-            || cfg.gps_l2c
-            || cfg.gps_l1c
-            || cfg.galileo
-            || cfg.galileo_e5a
-            || cfg.galileo_e5b
-            || cfg.beidou
-            || cfg.beidou_b3i
-            || cfg.beidou_b2a
-            || cfg.beidou_b1c
-            || cfg.beidou_b2b
-            || cfg.glonass)
-    {
-        bail!("QZSS L1 C/A cannot be combined with other signals; simulate one signal at a time");
-    }
     if cfg.qzss {
         progress("adding QZSS L1 C/A channels", 0.05);
         let qzss = build_qzss_channels(
@@ -518,6 +459,26 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         }
         channels.extend(bds);
     }
+    if cfg.beidou_b2i {
+        progress("adding BeiDou B2I channels", 0.07);
+        let bds = build_beidou_b2i_channels(
+            &cfg.nav,
+            cfg.start,
+            &cfg.rx,
+            cfg.duration,
+            cfg.sample_rate,
+            cfg.elevation_mask_deg,
+            cfg.beidou_max_satellites,
+            cfg.cn0_dbhz,
+        );
+        if bds.is_empty() {
+            bail!(
+                "no healthy BeiDou MEO/IGSO satellites above {:.1} deg elevation at the start time",
+                cfg.elevation_mask_deg
+            );
+        }
+        channels.extend(bds);
+    }
     if cfg.beidou_b2a {
         progress("adding BeiDou B2a channels", 0.07);
         let bds = build_beidou_b2a_channels(
@@ -601,6 +562,27 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         }
         channels.extend(glo);
     }
+    if cfg.glonass_g2 {
+        progress("adding GLONASS G2 channels", 0.07);
+        let glo = build_glonass_g2_channels(
+            &cfg.nav,
+            cfg.start,
+            &cfg.rx,
+            cfg.duration,
+            cfg.sample_rate,
+            cfg.leap_seconds,
+            cfg.elevation_mask_deg,
+            cfg.max_satellites,
+            cfg.cn0_dbhz,
+        );
+        if glo.is_empty() {
+            bail!(
+                "no healthy GLONASS satellites above {:.1} deg elevation at the start time",
+                cfg.elevation_mask_deg
+            );
+        }
+        channels.extend(glo);
+    }
     if channels.is_empty() {
         bail!("no satellites selected for any enabled constellation");
     }
@@ -638,6 +620,8 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     let utc_start = gnss_core::time::format_utc(&cfg.start, cfg.leap_seconds);
     let (constellation, signal_label) = if cfg.beidou_b2b {
         ("BeiDou", "B2b")
+    } else if cfg.beidou_b2i {
+        ("BeiDou", "B2I")
     } else if cfg.beidou_b2a {
         ("BeiDou", "B2a")
     } else if cfg.beidou_b1c {
@@ -652,6 +636,12 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         ("GPS", "L2C")
     } else if cfg.gps_l1c {
         ("GPS", "L1C")
+    } else if cfg.glonass_g2 {
+        ("GLONASS", "G2 C/A")
+    } else if cfg.glonass {
+        ("GLONASS", "G1 C/A")
+    } else if cfg.qzss && cfg.with_gps {
+        ("GPS+QZSS", "L1 C/A")
     } else if cfg.qzss {
         ("QZSS", "L1 C/A")
     } else if cfg.galileo_e5a {
@@ -735,10 +725,13 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "gps_l2c": cfg.gps_l2c,
             "gps_l1c": cfg.gps_l1c,
             "glonass": cfg.glonass,
+            "glonass_g2": cfg.glonass_g2,
             "qzss": cfg.qzss,
+            "with_gps": cfg.with_gps,
             "galileo_max_satellites": cfg.galileo_max_satellites,
             "beidou": cfg.beidou,
             "beidou_b3i": cfg.beidou_b3i,
+            "beidou_b2i": cfg.beidou_b2i,
             "beidou_b2a": cfg.beidou_b2a,
             "beidou_b1c": cfg.beidou_b1c,
             "beidou_b2b": cfg.beidou_b2b,
@@ -805,7 +798,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "ionosphere": "none (0 m)",
             "troposphere": "none (0 m)",
             "multipath": "none",
-            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); GPS CNAV-2 subframes 2-3 (L1C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B3I); BeiDou B-CNAV1 subframes 2-3 with BCH/LDPC/CRC (B1C); BeiDou B-CNAV2 MT10/11/30-34/40 (B2a); BeiDou B-CNAV3 MT10/30/40 (B2b); GLONASS GNAV strings 1-5 (G1, almanac 6-15 zero-filled)"
+            "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); GPS CNAV-2 subframes 2-3 (L1C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B2I/B3I); BeiDou B-CNAV1 subframes 2-3 with BCH/LDPC/CRC (B1C); BeiDou B-CNAV2 MT10/11/30-34/40 (B2a); BeiDou B-CNAV3 MT10/30/40 (B2b); GLONASS GNAV strings 1-5 (G1/G2, almanac 6-15 zero-filled)"
         }
     });
     let manifest_path = cfg.out_dir.join("manifest.json");
@@ -1175,13 +1168,16 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             gps_l2c: false,
             gps_l1c: false,
             glonass: false,
+            glonass_g2: false,
             qzss: false,
             qzss_ignore_health: false,
+            with_gps: false,
             no_gps: false,
             gal_simple_clock: false,
             galileo_max_satellites: 0,
             beidou: false,
             beidou_b3i: false,
+            beidou_b2i: false,
             beidou_b2a: false,
             beidou_b1c: false,
             beidou_b2b: false,
@@ -1641,5 +1637,228 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
         assert_eq!(channels.len(), 1);
         let total = (duration * fs).round() as u64;
         correlation_peak(&channels, total, fs, 10_000, "gnss_synth_glo_iq_test.bin");
+    }
+
+    fn base_cfg(nav: RinexNav, start: GpsTime, start_utc: &str, out_dir: PathBuf) -> SimConfig {
+        SimConfig {
+            nav,
+            rinex_path: "test.rnx".into(),
+            start,
+            start_utc: start_utc.into(),
+            duration: 0.01,
+            sample_rate: 2_500_000.0,
+            rf_freq: 1_575_420_000.0,
+            out_dir,
+            rx: RxPath::static_lla(31.2304, 121.4737, 10.0),
+            cn0_dbhz: 45.0,
+            elevation_mask_deg: -90.0,
+            max_satellites: 12,
+            galileo: false,
+            galileo_e5a: false,
+            galileo_e5b: false,
+            gps_l5: false,
+            gps_l2c: false,
+            gps_l1c: false,
+            glonass: false,
+            glonass_g2: false,
+            qzss: false,
+            qzss_ignore_health: false,
+            with_gps: false,
+            no_gps: false,
+            gal_simple_clock: false,
+            galileo_max_satellites: 0,
+            beidou: false,
+            beidou_b3i: false,
+            beidou_b2i: false,
+            beidou_b2a: false,
+            beidou_b1c: false,
+            beidou_b2b: false,
+            beidou_max_satellites: 0,
+            seed: 1,
+            agc_target_rms: 3000.0,
+            digital_atten_db: 0.0,
+            leap_seconds: 18,
+        }
+    }
+
+    #[test]
+    fn glonass_run_sets_glonass_sigmf_metadata() {
+        const GLO: &str = "\
+     3.05           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE
+BNC 2.13.9          rtproc              20241124 065301 UTC PGM / RUN BY / DATE
+                                                            COMMENT
+    18                                                      LEAP SECONDS
+                                                            END OF HEADER
+R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
+      .236480644531E+05  .103614330292E+01  .279396772385E-08  .000000000000E+00
+     -.567299414063E+04 -.241332054138E+00  .931322574615E-09  .100000000000E+01
+     -.768567578125E+04  .336600685120E+01  .372529029846E-08  .000000000000E+00
+";
+        let nav = RinexNav::parse_str(GLO).unwrap();
+        let start = gnss_core::time::utc_str_to_gps("2024-01-10T23:45:00Z", 18).unwrap();
+        let out_dir = std::env::temp_dir().join("gnss_synth_glo_sigmf_test");
+        let _ = std::fs::remove_dir_all(&out_dir);
+        let mut cfg = base_cfg(nav, start, "2024-01-10T23:45:00Z", out_dir.clone());
+        cfg.sample_rate = 10_000_000.0;
+        cfg.rf_freq = 1_602_000_000.0;
+        cfg.glonass = true;
+        let summary = run(&cfg, |_, _| {}).unwrap();
+        let meta: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&summary.sigmf_path).unwrap()).unwrap();
+        assert_eq!(meta["global"]["gnss:constellation"], "GLONASS");
+        assert_eq!(meta["global"]["gnss:signal"], "G1 C/A");
+        let _ = std::fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn qzss_with_gps_combines_gps_and_qzss_on_l1() {
+        let (mut nav, setup) = sample_setup();
+        let mut qz = setup.eph.clone();
+        qz.prn = 2;
+        qz.health = 0;
+        nav.qzss.push(qz);
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let out_dir_combo = std::env::temp_dir().join("gnss_synth_qzss_gps_combo");
+        let out_dir_solo = std::env::temp_dir().join("gnss_synth_qzss_solo");
+        let _ = std::fs::remove_dir_all(&out_dir_combo);
+        let _ = std::fs::remove_dir_all(&out_dir_solo);
+
+        let mut cfg = base_cfg(
+            nav.clone(),
+            start,
+            "2022-01-01T00:00:00Z",
+            out_dir_combo.clone(),
+        );
+        cfg.qzss = true;
+        cfg.with_gps = true;
+        let combo = run(&cfg, |_, _| {}).unwrap();
+        let truth_combo = std::fs::read_to_string(&combo.truth_path).unwrap();
+        assert!(truth_combo.contains("GPS,L1 C/A,1"));
+        assert!(truth_combo.contains("QZSS,L1 C/A,194"));
+        let meta_combo: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&combo.sigmf_path).unwrap()).unwrap();
+        assert_eq!(meta_combo["global"]["gnss:constellation"], "GPS+QZSS");
+        assert_eq!(meta_combo["global"]["gnss:signal"], "L1 C/A");
+
+        let mut cfg_solo = base_cfg(nav, start, "2022-01-01T00:00:00Z", out_dir_solo.clone());
+        cfg_solo.qzss = true;
+        let solo = run(&cfg_solo, |_, _| {}).unwrap();
+        let truth_solo = std::fs::read_to_string(&solo.truth_path).unwrap();
+        assert!(!truth_solo.contains("GPS,L1 C/A"));
+        assert!(truth_solo.contains("QZSS,L1 C/A,194"));
+        let meta_solo: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&solo.sigmf_path).unwrap()).unwrap();
+        assert_eq!(meta_solo["global"]["gnss:constellation"], "QZSS");
+
+        let _ = std::fs::remove_dir_all(&out_dir_combo);
+        let _ = std::fs::remove_dir_all(&out_dir_solo);
+    }
+
+    #[test]
+    fn with_gps_requires_qzss_and_gps_enabled() {
+        let (nav, _) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let out_dir = std::env::temp_dir().join("gnss_synth_with_gps_err");
+
+        let mut cfg = base_cfg(nav.clone(), start, "2022-01-01T00:00:00Z", out_dir.clone());
+        cfg.with_gps = true;
+        assert!(run(&cfg, |_, _| {}).is_err());
+
+        let mut cfg_no_gps = base_cfg(nav, start, "2022-01-01T00:00:00Z", out_dir);
+        cfg_no_gps.qzss = true;
+        cfg_no_gps.with_gps = true;
+        cfg_no_gps.no_gps = true;
+        assert!(run(&cfg_no_gps, |_, _| {}).is_err());
+    }
+
+    #[test]
+    fn glonass_g2_iq_has_fdma_peak_and_sigmf_metadata() {
+        use crate::plan::build_glonass_g2_channels;
+        const GLO: &str = "\
+     3.05           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE
+BNC 2.13.9          rtproc              20241124 065301 UTC PGM / RUN BY / DATE
+                                                            COMMENT
+    18                                                      LEAP SECONDS
+                                                            END OF HEADER
+R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
+      .236480644531E+05  .103614330292E+01  .279396772385E-08  .000000000000E+00
+     -.567299414063E+04 -.241332054138E+00  .931322574615E-09  .100000000000E+01
+     -.768567578125E+04  .336600685120E+01  .372529029846E-08  .000000000000E+00
+";
+        let nav = RinexNav::parse_str(GLO).unwrap();
+        let start = gnss_core::time::utc_str_to_gps("2024-01-10T23:45:00Z", 18).unwrap();
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 10_000_000.0;
+        let duration = 0.002;
+        let channels =
+            build_glonass_g2_channels(&nav, start, &path, duration, fs, 18, -90.0, 1, 45.0);
+        assert_eq!(channels.len(), 1);
+        let total = (duration * fs).round() as u64;
+        correlation_peak(
+            &channels,
+            total,
+            fs,
+            10_000,
+            "gnss_synth_glo_g2_iq_test.bin",
+        );
+
+        let out_dir = std::env::temp_dir().join("gnss_synth_glo_g2_sigmf_test");
+        let _ = std::fs::remove_dir_all(&out_dir);
+        let mut cfg = base_cfg(nav, start, "2024-01-10T23:45:00Z", out_dir.clone());
+        cfg.sample_rate = 10_000_000.0;
+        cfg.rf_freq = gnss_core::glonass::GLONASS_L2_FREQ_HZ;
+        cfg.glonass_g2 = true;
+        let summary = run(&cfg, |_, _| {}).unwrap();
+        let meta: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&summary.sigmf_path).unwrap()).unwrap();
+        assert_eq!(meta["global"]["gnss:constellation"], "GLONASS");
+        assert_eq!(meta["global"]["gnss:signal"], "G2 C/A");
+
+        // Rejects sample rate below 10 Msps.
+        cfg.sample_rate = 5_000_000.0;
+        assert!(run(&cfg, |_, _| {}).is_err());
+
+        // Rejects combining with another system.
+        cfg.sample_rate = 10_000_000.0;
+        cfg.glonass = true;
+        assert!(run(&cfg, |_, _| {}).is_err());
+        let _ = std::fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn beidou_b2i_iq_has_peak_sigmf_and_fs_guard() {
+        use crate::plan::build_beidou_b2i_channels;
+        let nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 4_092_000.0;
+        let duration = 0.002;
+        let channels = build_beidou_b2i_channels(&nav, start, &path, duration, fs, -90.0, 1, 45.0);
+        assert_eq!(channels.len(), 1);
+        let total = (duration * fs).round() as u64;
+        correlation_peak(&channels, total, fs, 4092, "gnss_synth_b2i_iq_test.bin");
+
+        let out_dir = std::env::temp_dir().join("gnss_synth_b2i_sigmf_test");
+        let _ = std::fs::remove_dir_all(&out_dir);
+        let mut cfg = base_cfg(nav, start, "2025-06-05T00:00:00Z", out_dir.clone());
+        cfg.sample_rate = fs;
+        cfg.rf_freq = gnss_core::beidou::B2I_CARRIER;
+        cfg.beidou_b2i = true;
+        cfg.beidou_max_satellites = 1;
+        let summary = run(&cfg, |_, _| {}).unwrap();
+        let meta: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&summary.sigmf_path).unwrap()).unwrap();
+        assert_eq!(meta["global"]["gnss:constellation"], "BeiDou");
+        assert_eq!(meta["global"]["gnss:signal"], "B2I");
+
+        // Rejects sample rate below 4.092 Msps.
+        cfg.sample_rate = 2_500_000.0;
+        assert!(run(&cfg, |_, _| {}).is_err());
+
+        // Rejects combining with another system.
+        cfg.sample_rate = fs;
+        cfg.beidou = true;
+        assert!(run(&cfg, |_, _| {}).is_err());
+        let _ = std::fs::remove_dir_all(&out_dir);
     }
 }

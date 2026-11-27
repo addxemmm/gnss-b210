@@ -55,7 +55,7 @@ pub use bcnav2::{Bcnav2Message, B2A_FRAME_BITS, B2A_FRAME_SECONDS, B2A_SYMBOL_RA
 pub use bcnav2_decode::{decode_frame, DecodeError, DecodedBcnav2};
 pub use bcnav3::{Bcnav3Message, BdtUtc, B2B_FRAME_SECONDS, B2B_FRAME_SYMBOLS, B2B_SYMBOL_RATE};
 pub use bcnav3_decode::{decode_frame as decode_bcnav3_frame, DecodedBcnav3};
-pub use beidou::{BeidouEph, D1Message, B3I_CARRIER};
+pub use beidou::{BeidouEph, D1Message, B2I_CARRIER, B3I_CARRIER};
 pub use beidou_codes::{b1i_code, b3i_code, B1I_CHIPS, B1I_CHIP_RATE, B3I_CHIPS, B3I_CHIP_RATE};
 pub use ca::{ca_code, ca_code_bits, CA_CHIPS, CA_CHIP_RATE};
 pub use cnav::{CnavMessage, CNAV_MESSAGE_SECONDS, CNAV_SYMBOLS};
@@ -71,8 +71,9 @@ pub use galileo_codes::{
     E5A_CHIPS, E5A_CHIP_RATE, E5A_I_SECONDARY, E5B_CHIPS, E5B_CHIP_RATE,
 };
 pub use glonass::{
-    glonass_carrier_hz, solve_glonass_geometry, GlonassEph, GLONASS_L1_DFREQ_HZ,
-    GLONASS_L1_FREQ_HZ, GLONASS_UTC_OFFSET_S,
+    glonass_carrier_hz, glonass_l2_carrier_hz, solve_glonass_geometry, GlonassEph,
+    GLONASS_L1_DFREQ_HZ, GLONASS_L1_FREQ_HZ, GLONASS_L2_DFREQ_HZ, GLONASS_L2_FREQ_HZ,
+    GLONASS_UTC_OFFSET_S,
 };
 pub use glonass_codes::{
     glonass_code, glonass_code_bits, GLONASS_CHIPS, GLONASS_CHIP_RATE, GLONASS_CODE_PERIOD,

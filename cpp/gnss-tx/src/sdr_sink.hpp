@@ -1,0 +1,74 @@
+// Abstract SDR transmit sink interface, driver capabilities, and factory.
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace gnss_tx {
+
+struct Options;
+class SampleSource;
+
+struct TxStats {
+    std::uint64_t samples_sent = 0;
+    std::uint64_t underflows = 0;
+    std::uint64_t async_errors = 0;
+    std::uint64_t send_timeouts = 0;
+    bool interrupted = false;
+    bool completed = false;
+};
+
+struct SdrDriverCapabilities {
+    std::string name;
+    bool implemented = false;
+    double min_freq_hz = 0.0;
+    double max_freq_hz = 0.0;
+    double min_rate_sps = 0.0;
+    double max_rate_sps = 0.0;
+    double min_bandwidth_hz = 0.0;
+    double max_bandwidth_hz = 0.0;
+    double min_gain_db = 0.0;
+    double max_gain_db = 0.0;
+    std::size_t tx_channels = 1;
+    bool shared_tx_lo = true;
+    bool supports_timed_tx = false;
+};
+
+class SdrSink {
+public:
+    virtual ~SdrSink() = default;
+
+    virtual const char* driver_name() const = 0;
+    virtual SdrDriverCapabilities capabilities() const = 0;
+
+    // Opens the SDR device, verifies safety/hardware identity, applies RF
+    // parameters, and prepares the TX stream.
+    virtual void configure() = 0;
+
+    // Streams up to target_samples samples from src. Stops early when stop is
+    // asserted or when src returns 0 samples.
+    virtual TxStats run(SampleSource& src, std::uint64_t target_samples,
+                        const std::atomic<bool>& stop) = 0;
+};
+
+// Returns true if driver is implemented and active (currently "uhd").
+bool is_active_driver(const std::string& driver);
+
+// Returns true if driver is a known planned driver (e.g. "hackrf", "bladerf",
+// "pluto", "limesdr", "uhd_x310").
+bool is_planned_driver(const std::string& driver);
+
+// Lists active and planned driver identifiers.
+const std::vector<std::string>& active_driver_names();
+const std::vector<std::string>& planned_driver_names();
+std::string format_driver_list(const std::vector<std::string>& drivers);
+
+// Constructs the requested SdrSink implementation. Throws std::runtime_error
+// with active and planned driver details if opts.driver is unsupported.
+std::unique_ptr<SdrSink> create_sdr_sink(const Options& opts);
+
+}  // namespace gnss_tx

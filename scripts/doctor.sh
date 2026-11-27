@@ -75,10 +75,12 @@ done
 command -v cargo >/dev/null 2>&1 && ok "cargo $(cargo --version)" || warn "cargo missing (Rust stage)"
 
 echo "-- ephemeris"
-if find "$ROOT/data/eph" -type f 2>/dev/null | grep -q .; then
-  ok "ephemeris files present"
+if find "$ROOT/library/ephemeris" -type f 2>/dev/null | grep -q .; then
+  ok "ephemeris files present (v2: library/ephemeris)"
+elif find "$ROOT/data/eph" -type f 2>/dev/null | grep -q .; then
+  ok "ephemeris files present (v1: data/eph)"
 else
-  warn "no ephemeris files in $ROOT/data/eph"
+  warn "no ephemeris files in $ROOT/library/ephemeris (or $ROOT/data/eph)"
 fi
 
 echo
