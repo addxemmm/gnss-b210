@@ -421,7 +421,7 @@ impl RinexNav {
                     break;
                 }
                 if sys == b'G' {
-                    match parse_record_v3(&lines[i..i + record_lines]) {
+                    match parse_record_v3(&lines[i..i + record_lines], 0.05) {
                         Ok(Some(eph)) => nav.ephemerides.push(eph),
                         Ok(None) => bad_records += 1,
                         Err(msg) => {
@@ -469,7 +469,7 @@ impl RinexNav {
                         }
                     }
                 } else if sys == b'J' {
-                    match parse_record_v3(&lines[i..i + record_lines]) {
+                    match parse_record_v3(&lines[i..i + record_lines], 0.10) {
                         Ok(Some(eph)) => nav.qzss.push(eph),
                         Ok(None) => bad_records += 1,
                         Err(msg) => {
@@ -829,7 +829,7 @@ fn parse_record(lines: &[&str]) -> Result<Option<Ephemeris>, String> {
     }))
 }
 
-fn parse_record_v3(lines: &[&str]) -> Result<Option<Ephemeris>, String> {
+fn parse_record_v3(lines: &[&str], max_eccentricity: f64) -> Result<Option<Ephemeris>, String> {
     if lines.len() < 8 {
         return Err("truncated record".to_string());
     }
@@ -867,7 +867,7 @@ fn parse_record_v3(lines: &[&str]) -> Result<Option<Ephemeris>, String> {
     let iode = (v(3).round() as i64 & 0xFF) as u16;
     let sqrt_a = v(10);
     let e = v(8);
-    if !(4000.0..7000.0).contains(&sqrt_a) || !(0.0..0.05).contains(&e) {
+    if !(4000.0..7000.0).contains(&sqrt_a) || !(0.0..max_eccentricity).contains(&e) {
         return Ok(None);
     }
 
@@ -1361,5 +1361,26 @@ mod tests {
         let retimed = nav.retimed_to(target);
         assert_eq!(retimed.glonass.len(), 1);
         assert!((retimed.glonass[0].tb_gps_abs - target.absolute()).abs() < 450.0);
+    }
+
+    #[test]
+    fn qzss_qzo_record_with_high_eccentricity_parses() {
+        // Real J02 (QZO, e = 0.0755) record; the GPS 0.05 eccentricity guard
+        // must not reject QZSS quasi-zenith orbits.
+        let record = [
+            "J02 2026 11 27 01 00 00-2.798624336720e-07-1.136868377216e-13 0.000000000000e+00",
+            "     3.300000000000e+01-1.509062500000e+02 1.079330672741e-09 1.297635957666e+00",
+            "    -3.814697265625e-06 7.552844565362e-02 1.862086355686e-05 6.492968572617e+03",
+            "     4.356000000000e+05 2.063810825348e-06 3.138816024835e+00-1.007691025734e-06",
+            "     6.845818807946e-01-3.901250000000e+02-1.582222176350e+00-9.443250492144e-10",
+            "    -9.903983969257e-10 2.000000000000e+00 2.446000000000e+03 0.000000000000e+00",
+            "     4.000000000000e+00 1.000000000000e+00 9.313225746155e-10 8.010000000000e+02",
+            "     9.999000000000e+08                                                         ",
+        ];
+        let eph = parse_record_v3(&record, 0.10).unwrap().unwrap();
+        assert_eq!(eph.prn, 2);
+        assert!(eph.e > 0.07);
+        assert!((eph.i0 - 0.6845818807946).abs() < 1e-12);
+        assert!(parse_record_v3(&record, 0.05).unwrap().is_none());
     }
 }
