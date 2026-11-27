@@ -186,9 +186,8 @@ def wait_capture(serial: str, seconds: float, screen_off: bool) -> None:
         time.sleep(min(1.0, max(0.0, end - time.monotonic())))
         if time.monotonic() >= next_report:
             next_report += 15.0
-            print(
-                f"  capturing… {int(seconds - (end - time.monotonic()))}/{int(seconds)} s"
-            )
+            elapsed = min(seconds, max(0.0, seconds - (end - time.monotonic())))
+            print(f"  capturing… {int(elapsed)}/{int(seconds)} s")
     if screen_off:
         run_adb(serial, "shell", "input", "keyevent", "224", check=False)
         run_adb(serial, "shell", "wm", "dismiss-keyguard", check=False)
