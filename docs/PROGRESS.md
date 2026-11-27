@@ -14,11 +14,11 @@
 | 3 | GPS L2C | ✅ | ✅ | ✅ 26.9 m | ⛔ L1 only | ⛔ | 文件级 PASS |
 | 4 | GPS L5 | ✅ | ✅ | ✅ 80.3 m | ⛔ 无 L5 | 🟡 L5-only 未捕获 | 文件级 PASS；手机需 L1 辅助 |
 | 5 | Galileo E1 | ✅ | ✅ | ✅ | ⛔ | ✅ 3D Fix | 端到端可用 |
-| 6 | Galileo E5a | ✅ | ✅ | ✅ 12.8 m | ⛔ | 🟡 历史可见 | 文件级 PASS；手机需 E1 辅助 |
+| 6 | Galileo E5a | ✅ | ✅ | ✅ 12.8 m | ⛔ | 🟡 单发未捕获 | 文件级 PASS；手机需 E1 辅助/L5 天线 |
 | 7 | Galileo E5b | ✅ | ✅ | ✅ 36.5 m | 🟡 E5b only | ⛔ 无 E5b | 文件级 PASS |
 | 8 | BeiDou B1I | ✅ | ✅ | ✅ | 🟡 8 星/PVT 不足 | ✅ 3D Fix | 端到端可用；UB482 待查 |
 | 9 | BeiDou B1C | ✅ | ✅ | ⛔ 无链路 | ⛔ | ⛔ | 自检 only |
-| 10 | BeiDou B2a | ✅ | ✅ | ⛔ 无链路 | ⛔ | 🟡 历史可见 | 自检 only；手机需 B1I 辅助 |
+| 10 | BeiDou B2a | ✅ | ✅ | ⛔ 无链路 | ⛔ | 🟡 单发未捕获 | 自检 only；手机需 B1I 辅助 |
 | 11 | BeiDou B2b | ✅ | ✅ | ⛔ 无链路 | ⛔ | ⛔ | 自检 only |
 | 12 | BeiDou B3I | ✅ | ✅ | ✅ 11.4 m | ⛔ | ⛔ | 文件级 PASS |
 | 13 | GLONASS G1 | ✅ | ✅ | ✅ 10.1 m | 🟡 | ✅ 7 used / 3D Fix | **2026-11-27 手机端到端 PASS** |
@@ -54,6 +54,8 @@
 | QZSS PVT | 🟡 `used=0` | 手机 PVT 不单独使用 QZSS |
 | GLONASS G1 手机 | ✅ PASS | 7 used，3D Fix，位置 -1.2864/36.8172，C/N0 50.6 |
 | GPS L5 单发手机 | ⛔ 未捕获 | 手机 L5 需要 L1 辅助/双频场景 |
+| GAL E5a 单发手机 | ⛔ 未捕获 | 20.46 Msps underflows=0，但手机无 E5a |
+| BDS B2a 单发手机 | ⛔ 未捕获 | 20.46 Msps underflows=0，但手机无 B2a |
 | B210 20.46 Msps | ✅ underflows=0 | USB3 已恢复 |
 | 手机锁屏采集 | ✅ | 150 s 连续 state，GNSScope 前台服务 |
 

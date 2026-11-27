@@ -127,7 +127,7 @@
 - **2026-11-27 手机验证链实测（Mi 10 / Android 13 / adb `e03e3272`）**：GNSScope 1.2.0 通过显式 Intent 启停；`tag` 写入 session_start 和每条 state；锁屏 15 s 期间仍每秒写 state（`bg_smoke` 24 条）；`phone_validate.py` 全流程（安装→授权→采集 35 s→锁屏→停止→拉日志→判定）PASS，`--band-only --require GPS:1575.42` 在室内真实天空看到 1 颗 GPS、C/N0 26.8；`python -m pytest python/tests -q` 13 项通过。
 - **2026-11-27 QZSS 手机验证突破**：修复 RINEX QZO 偏心率上限（0.05→0.10）、retime 保留全部 QZSS、AODO 改为 ICD 的 `11111`（31）、补 SV56/61 UTC/电离层页，并新增 `--qzss-ignore-health` 台架选项。B210 以东京 35.6762/139.6503、6 颗 QZSS、gain 85、C/N0 50 发射 150 s；Mi 10 看到 **5 颗 QZS、C/N0 最高 49.4、`eph=true`（2010 条、5 PRN）、`alm=true`**，`phone_validate --require-eph QZS` PASS；但 `used=0`、无 fix，手机 PVT 不单独使用 QZSS。
 - **2026-11-27 GLONASS G1 手机端到端 PASS**：B210 10 Msps / 1602 MHz / gain 85 / C/N0 50，Nairobi；Mi 10 在 150 s 内 **GLO 7 used、3D Fix、C/N0 50.6**，位置 -1.2864/36.8172；USB3 下 10 Msps underflows=0。`phone_validate --band-only --require GLO:1602 --require-eph GLO` PASS。
-- **2026-11-27 GPS L5 单发手机负结果**：B210 20.46 Msps / 1176.45 MHz / gain 85；USB3 underflows=0，但 Mi 10 未出现 GPS L5，只见 L1/B1I 泄漏。判断手机 L5 搜索需要 L1 辅助或双频场景；信号本身 GNSS-SDR PASS。
+- **2026-11-27 GPS L5 / GAL E5a / BDS B2a 单发手机负结果**：B210 20.46 Msps，USB3 underflows=0，但 Mi 10 均未出现 1176.45 MHz 对应信号，只见 L1/B1I 泄漏。判断手机副频搜索需要 L1/E1/B1I 辅助，或当前天线/滤波器不覆盖 L5；信号本身 GNSS-SDR PASS。
 
 ## 下一步
 

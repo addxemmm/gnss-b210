@@ -54,7 +54,7 @@
 - 手机日志里的 `location` 在 cold start 前可能还是上一次缓存位置，验收时要同时看 `fix/used`、`satellites[].used`、`nmea_utc`，并用 `--since` 限定本次测试窗口。
 - **2026-11-27（GNSScope 1.2.0）**：室内真实天空 90 min / 5175 条 state，可见 28、无 fix、最大 C/N0 36.4；新解析器把 BDS 拆成 B1I 1561.098 与 B1C 1575.42 两个频点（旧版只显示主频点）。ADB 启停、`tag`、锁屏采集和 `phone_validate.py` 全流程已验证。
 - **2026-11-27 GLONASS G1 手机端到端**：B210 10 Msps / 1602 MHz / gain 85 / C/N0 50，Nairobi；Mi 10 在 150 s 内 **GLO 7 used、3D Fix、C/N0 50.6**，位置 -1.2864/36.8172，`--band-only --require GLO:1602 --require-eph GLO` PASS。USB3 下 underflows=0。
-- **2026-11-27 GPS L5 单发手机负结果**：20.46 Msps / 1176.45 MHz，手机未出现 GPS L5（只见 L1/B1I 泄漏），说明 Mi 10 的 L5 搜索需要 L1 辅助或双频场景；信号本身 GNSS-SDR 仍 PASS。
+- **2026-11-27 GPS L5 / GAL E5a / BDS B2a 单发手机负结果**：B210 20.46 Msps，USB3 underflows=0，但 Mi 10 均未出现对应 1176.45 MHz 信号（只见 L1/B1I 泄漏）。判断手机副频搜索需要主频辅助（L1/E1/B1I）或当前天线/滤波器不覆盖 L5；信号本身 GNSS-SDR 仍 PASS。
 
 ### 2.3 GNSS-SDR（服务器）
 
@@ -71,11 +71,11 @@
 | GPS | L2C | 1227.60 | 2.046 | 40.92 | ✅ | ✅ | ✅ 26.9 m | ⛔ 单发不锁 | ⛔ | IQ 层 PASS；UB482 需 L1 辅助 |
 | GPS | L5 | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ✅ 80.3 m | ⛔ | 🟡 单发未捕获 | IQ 层 PASS；USB3 20.46 Msps underflows=0；手机需 L1 辅助 |
 | Galileo | E1 | 1575.42 | 2.5 | 40 | ✅ | ✅ | ✅ | ⛔ 本轮 0 星 | ✅ 3D Fix | 端到端完成（手机）；UB482 待配置 |
-| Galileo | E5a | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ✅ 12.8 m | ⛔ E5b only | 🟡 可见未用 | IQ 层 PASS；USB3 已恢复，待复测 |
+| Galileo | E5a | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ✅ 12.8 m | ⛔ E5b only | 🟡 单发未捕获 | IQ 层 PASS；USB3 20.46 Msps underflows=0；手机需 E1 辅助/L5 天线 |
 | Galileo | E5b | 1207.14 | 20.46 | 40.92 | ✅ | ✅ | ✅ 36.5 m | 🟡 待配置 | ⛔ | IQ 层 PASS；USB3 已恢复，待 UB482 配置 |
 | BeiDou | B1I | 1561.098 | 4.092 | 40.92 | ✅ | ✅ | ✅ | 🟡 跟踪 8 星/无 PVT | ✅ 3D Fix | 信号 PASS；UB482 PVT 待查 |
 | BeiDou | B1C | 1575.42 | 2.046 | 40.92 | ✅ | ✅ | ⛔ 无链 | ⛔ | ⛔ 证据不足 | 仅自检 |
-| BeiDou | B2a | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ⛔ 无链 | ⛔ | 🟡 可见未用 | 仅自检；手机可验可见 |
+| BeiDou | B2a | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ⛔ 无链 | ⛔ | 🟡 单发未捕获 | 仅自检；USB3 underflows=0；手机需 B1I 辅助 |
 | BeiDou | B2b | 1207.14 | 20.46 | 40.92 | ✅ | ✅ | ⛔ 无链 | ⛔ B2I≠B2b | ⛔ | 仅自检 |
 | BeiDou | B3I | 1268.52 | 20.46 | 40.92 | ✅ | ✅ | ✅ 11.4 m | ⛔ | ⛔ | IQ 层 PASS；USB3 已恢复，待复测 |
 | GLONASS | G1 C/A | 1602.0 中心 | 10 | 40 | ✅ | ✅ | ✅ 10.1 m | 🟡 待测 | ✅ 7 used / 3D Fix | **2026-11-27 手机端到端 PASS**；USB3 10 Msps underflows=0 |
