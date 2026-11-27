@@ -8,6 +8,7 @@
 > - GNSS-SDR PASS 9 个；手机端到端 3 个（GPS L1、Galileo E1、B1I）；QZSS/GLONASS 只到可见性；UB482 目前只跟踪 GPS。
 > - 存储 v2：`config/inputs/library/runs/tmp/archive`；星历 `library/ephemeris/`；任务 `runs/`。
 > - B210 USB3 5000M；`gnss-tx --channel 0|1`；QZSS 电文（专用码/历书/epoch-health/IODC/AODO）已实现。
+> - **手机验证链**：GNSScope 1.2.0（ADB Intent + tag + 前台锁屏采集），`phone_validate.py` 一键安装/采集/拉日志/判定，`receiver_probe.py phone --truth` 对 truth.csv 做时间匹配与水平/速度误差。
 > - 详细矩阵、阻塞和计划表见 `docs/VALIDATION.md` 第 3、8、9 节。
 
 
@@ -123,6 +124,7 @@
 - **2026-11-24 高级运动参数实测**：120 s 原地保持 → 1 m/s² 加速到 5 m/s → 匀速 → 1 m/s² 减速 → 终点停留 10 s；手机速度 0→4.99 m/s→0，7 颗参与，hAcc 3.8 m，300 s 分块 underflows=0。任务台新增目标速度/加减速/终点停留覆盖，保留 10 个运动预设。
 - **2026-11-24 逐段运动**：路径队列每段可单独设置速度与停留秒数；后端按段限制速度、在停留点减速停车再起步，非停留段连续通过；保存/加载路线会保留逐段参数。非持续任务自动把 duration 延长到覆盖整条路线，避免路线被截断。已用两段路线（10 m/s + 停 20 s + 3 m/s）验证 truth 速度/位置与时间戳严格递增。
 - 默认参数：自动使用最新星历（当前 `eph_3a7775a968`），起始时间选“当前时间”；2.5 Msps、gain 85、数字衰减 0、MCR 40；右键菜单可一键启动静态持续模拟。
+- **2026-11-27 手机验证链实测（Mi 10 / Android 13 / adb `e03e3272`）**：GNSScope 1.2.0 通过显式 Intent 启停；`tag` 写入 session_start 和每条 state；锁屏 15 s 期间仍每秒写 state（`bg_smoke` 24 条）；`phone_validate.py` 全流程（安装→授权→采集 35 s→锁屏→停止→拉日志→判定）PASS，`--band-only --require GPS:1575.42` 在室内真实天空看到 1 颗 GPS、C/N0 26.8；`python -m pytest python/tests -q` 13 项通过。
 
 ## 下一步
 

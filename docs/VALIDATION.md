@@ -31,7 +31,7 @@
 - TCP 连接正常，1 Hz 输出 `GNGGA/GPGGA/GPGLL/GPGSA/GPGSV/GPGST/GPHDT/GPTRA/GPVTG/GPRMC/GPZDA`，校验和全部正确。
 - 当前 **0 颗卫星、无定位**（GGA quality=0，GSA fix=1，GSV GPS=0）——链路通，但没有射频/天线输入。
 
-### 2.2 手机（Xiaomi Mi 10，Android 13，GNSScope 1.0.0）
+### 2.2 手机（Xiaomi Mi 10，Android 13，GNSScope 1.0.0–1.2.0）
 
 从 19 个 GNSScope 会话、7965 条 `state` 记录汇总（2026-11-25 ~ 2026-11-26）：
 
@@ -52,6 +52,7 @@
 - Mi 10 的 **GPS L5 / Galileo E5a / BDS B2a 射频前端能看到**，但 Android 定位解不算它们；因此这三类信号只能用 GNSScope 做“星号 + 频点 + C/N0”验证，不能用手机定位验收。
 - B1C 在 Mi 10 上基本不可见；B2b/B3I 完全不可见。
 - 手机日志里的 `location` 在 cold start 前可能还是上一次缓存位置，验收时要同时看 `fix/used`、`satellites[].used`、`nmea_utc`，并用 `--since` 限定本次测试窗口。
+- **2026-11-27（GNSScope 1.2.0）**：室内真实天空 90 min / 5175 条 state，可见 28、无 fix、最大 C/N0 36.4；新解析器把 BDS 拆成 B1I 1561.098 与 B1C 1575.42 两个频点（旧版只显示主频点）。ADB 启停、`tag`、锁屏采集和 `phone_validate.py` 全流程已验证。
 
 ### 2.3 GNSS-SDR（服务器）
 
@@ -97,9 +98,18 @@
    ```
 2. B210：`./scripts/doctor.sh`、FPGA MD5、serial 2548123、`GNSS_ALLOW_TX=1`。
 3. UB482：确认 5001 有 NMEA、校验和正确；用 UPrecise（工作区有 `UPrecise-V2.0.1121.exe`）确认输出包含 `BDGSV/GLGSV/GAGSV`，而不是只有 `GPGSV`。
-4. 手机：`adb devices`、启动 GNSScope、确认 NDJSON 在写。
+4. 手机：`adb devices`；用一键脚本自检（会安装 APK、授权、采集、拉日志）：
+   ```powershell
+   python python/phone_validate.py --serial e03e3272 \
+     --apk ../gnsscope/app/build/outputs/apk/release/app-release.apk \
+     --seconds 45 --screen-off --band-only --require GPS:1575.42 --min-cn0 10
+   ```
 
-PASS：`receiver_probe.py ub482` 能读到稳定 1 Hz 数据；手机 GNSScope 有 `state` 记录。
+PASS：`receiver_probe.py ub482` 能读到稳定 1 Hz 数据；手机脚本产出
+`report_*.json`，`states` 覆盖采集时长，且 `--screen-off` 期间仍每秒写入。
+
+> GNSScope 1.2.0 起支持 ADB Intent（`START/STOP/SNAPSHOT/EXPORT_NMEA`）和
+> `tag`；前台服务保证锁屏/切后台继续记录。详见 `gnsscope/README.md`。
 
 ### P1 基线回归（GPS L1 C/A，半天）
 
@@ -111,13 +121,17 @@ PASS：`receiver_probe.py ub482` 能读到稳定 1 Hz 数据；手机 GNSScope �
   python3 python/receiver_probe.py ub482 --seconds 30 \
     --expect-lat -1.2864 --expect-lon 36.8172 --expect-alt 1795 --tolerance-m 30
   ```
-- 手机：飞行模式、清 aiding，GNSScope 记录 120 s，然后
-  ```bash
-  python3 python/receiver_probe.py phone --pull --latest 1 --since "<UTC 开始时间>" \
-    --expect-lat -1.2864 --expect-lon 36.8172 --expect-alt 1795 --tolerance-m 30
+- 手机：飞行模式、清 aiding，然后一键采集并和 truth 对齐：
+  ```powershell
+  python python/phone_validate.py --serial e03e3272 --seconds 120 \
+    --tag gps_l1_p1 --screen-off \
+    --truth runs/<run>/truth.csv \
+    --expect-lat -1.2864 --expect-lon 36.8172 --expect-alt 1795 \
+    --tolerance-m 30 --json-out phone_gps_l1.json
   ```
 
-PASS：fix ≥ 2D、used ≥ 4、3D 误差 ≤ 30 m、C/N0 中位数 ≥ 35 dB-Hz。
+PASS：`location_fix`/`gga_fix` 为真、used ≥ 4、3D 误差 ≤ 30 m、C/N0 中位数
+≥ 35 dB-Hz；`--truth` 的 `matched > 0` 且水平误差 ≤ 50 m、速度误差 ≤ 2 m/s。
 
 ### P2 UB482 新增链路（重点，1–2 天）
 
@@ -172,17 +186,18 @@ PASS（每个信号）：UB482 连续 ≥ 30 s 有 2D/3D fix、used ≥ 4、3D �
 
 这三类手机不参与定位，只看“星号 + 频点 + C/N0”：
 
-```bash
-python3 python/receiver_probe.py phone --pull --latest 1 --since "<UTC>" \
-  --require GPS:1176.45 --min-cn0 20
-python3 python/receiver_probe.py phone --pull --latest 1 --since "<UTC>" \
-  --require GAL:1176.45 --min-cn0 20
-python3 python/receiver_probe.py phone --pull --latest 1 --since "<UTC>" \
-  --require BDS:1176.45 --min-cn0 18
+```powershell
+python python/phone_validate.py --serial e03e3272 --seconds 60 --tag gps_l5_p3 `
+  --band-only --require GPS:1176.45 --min-cn0 20
+python python/phone_validate.py --serial e03e3272 --seconds 60 --tag gal_e5a_p3 `
+  --band-only --require GAL:1176.45 --min-cn0 20
+python python/phone_validate.py --serial e03e3272 --seconds 60 --tag bds_b2a_p3 `
+  --band-only --require BDS:1176.45 --min-cn0 18
 ```
 
-PASS：目标频点出现 ≥ 10 个 state、至少 1 颗 PRN、C/N0 达到上表阈值；不要求 fix。
-注意：1176.45 MHz 上 GPS L5 / GAL E5a / BDS B2a 共用，必须靠 `sys` 字段区分；一次只发一个系统。
+PASS：目标频点出现 ≥ 10 个 state、至少 1 颗 PRN、C/N0 达到上表阈值；不要求 fix
+（`--band-only`）。注意：1176.45 MHz 上 GPS L5 / GAL E5a / BDS B2a 共用，必须靠
+`sys` 字段区分；一次只发一个系统。
 
 ### P4 仅自检类硬件缺口（L1C / B1C / B2b，B3I 已过 GNSS-SDR）
 

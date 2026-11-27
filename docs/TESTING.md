@@ -231,3 +231,27 @@ ephemeris but produce too few usable epochs for an RTKLIB fix.
   ~60 ms common bias, so PVT never converges.
 - Very large files are read at file-source speed; a 240 s / 20.46 Msps B3I
   recording takes tens of seconds, not four minutes.
+
+## Phone validation harness
+
+The phone-side tools have their own pure-Python regression tests (no device or
+RF needed):
+
+`powershell
+python -m pytest python/tests -q
+`
+
+They cover NMEA parsing, ENU error math, multi-band NDJSON aggregation, tag
+filtering, truth.csv time matching, PASS/FAIL rules, and adb command
+construction.  The on-device run is:
+
+`powershell
+python python/phone_validate.py --serial e03e3272 \
+  --apk ../gnsscope/app/build/outputs/apk/release/app-release.apk \
+  --seconds 60 --tag smoke --screen-off \
+  --band-only --require GPS:1575.42 --min-cn0 10
+`
+
+PASS requires one new tagged session whose state records cover the capture
+window.  With --truth the probe also matches each phone fix to the nearest
+truth epoch and requires the horizontal/speed error to be inside tolerance.
