@@ -412,6 +412,25 @@ PASS：`QZS 1575.420 MHz` 出现 ≥10 个 state、C/N0 达标，且 `eph` 记�
 - 下一步：把 GPS+QZSS 组合诊断接进 quick/Web（明确标注 diagnostic），再做组合动态；
   同时给生成侧加 300 bit 子帧导出 + 独立解码，排除电文位级问题。
 
+### 8.2 2026-11-27 手机分地区测试（静态 / 动态）
+
+测试原则：每个系统选在其运营区内；手机（Mi 10，飞行模式 + 清 aiding）逐信号单测。
+
+| 信号 | 地点 | 模式 | 结果 |
+|---|---|---|---|
+| QZSS + GPS 组合（`with_gps=true`） | 东京 35.6762/139.6503 | 静态 200 s | ✅ QZS 3/3 used、eph=259、GPS 7 used、3D Fix，C/N0 48.9 |
+| QZSS + GPS 组合（`with_gps=true`） | 东京 35.6762/139.6503 | 动态 300 s 路线 | ✅ QZS 3/3 used、eph=346、GPS 4 used、3D Fix，C/N0 51.6 |
+| GLONASS G2 C/A | 莫斯科 55.7558/37.6173 | 静态 200 s | ⛔ 1246 MHz 未出现（手机不支持 GLO L2） |
+| BeiDou B2I | 北京 39.9042/116.4074 | 静态 200 s | ⛔ 1207.14 MHz 未出现（手机不支持 B2I） |
+
+结论：
+
+- Mi 10 实际可用的仿真频点：GPS L1 C/A、Galileo E1、BeiDou B1I、GLONASS G1、QZSS L1（组合）。
+- QZSS 组合静态 + 动态均 PASS：`with_gps` 是手机解 QZSS 星历并纳入 PVT 的必要条件；
+  QZSS-only 即使 6 星、C/N0 54.5 仍 `eph=0`，属手机引擎限制。
+- G2 / B2I 的下一步只能靠 UB482 或其他接收机；手机侧判定为不支持。
+- L5 / E5a / B2a 需要主频+副频同时发射，一台 B210 共 LO 无法实现，需第二台 SDR。
+
 ## 9. 下一步计划表（2026-11-27）
 
 环境备注：B210 已恢复 **USB 3.0（5000M）**；2.5 Msps QZSS/GPS、10 Msps GLONASS G1/G2、20.46 Msps 均已实测 underflows=0。B210 两路 TX 共 LO，`--channel 0|1` 只选端口；手机走 USB ADB `e03e3272`；UB482 `192.168.100.237` 已在线（5001/5002 可连），但当前 0 星、仅 `GPGSA/GPGSV`。

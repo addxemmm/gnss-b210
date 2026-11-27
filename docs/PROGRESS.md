@@ -24,9 +24,9 @@
 | 11 | BeiDou B2b | ✅ | ✅ | ⛔ 无链路 | ⛔ | ⛔ | 自检 only |
 | 12 | BeiDou B3I | ✅ | ✅ | ✅ 11.4 m | ⛔ | ⛔ | 文件级 PASS |
 | 13 | GLONASS G1 | ✅ | ✅ | ✅ 10.1 m | 🟡 | ✅ 7 used / 3D Fix | **2026-11-27 手机静态 + 动态 PASS** |
-| 14 | QZSS L1 C/A | ✅ | ✅ | ⛔ 无链路 | ⛔ | ✅ GPS+QZSS：3 used / 3D Fix | **QZSS used>0 PASS**；QZSS-only 不支持 |
-| 15 | GLONASS G2 C/A | ✅ | ✅ | ✅ 25.9 m | 🟡 | — | **2026-11-27 文件级 PASS** |
-| 16 | BeiDou B2I | ✅ | ✅ | ✅ 66.7 m* | 🟡 | ⛔ | **2026-11-27 基带等效 PASS**（B1I 链） |
+| 14 | QZSS L1 C/A | ✅ | ✅ | ⛔ 无链路 | ⛔ | ✅ GPS+QZSS 静态+动态 | **组合 静/动 PASS**；QZSS-only 手机 `eph=0` |
+| 15 | GLONASS G2 C/A | ✅ | ✅ | ✅ 25.9 m | 🟡 | ⛔ 1246 未见 | **文件级 PASS**；Mi 10 不支持 L2 |
+| 16 | BeiDou B2I | ✅ | ✅ | ✅ 66.7 m* | 🟡 | ⛔ 1207 未见 | **基带等效 PASS**；Mi 10 不支持 B2I |
 
 `*` B2I 使用 B1I 接收链做基带等效验证（同 2046 码 + D1/NH20）；1207.14 MHz 射频载波仍需 UB482/其他接收机。
 
@@ -41,7 +41,7 @@
 | 5 | Galileo E1 | ✅ | ✅ | 静态 7/7 3D Fix hAcc 9.9 m；240 s hold、10 m/s，终点 39.34111 |
 | 8 | BeiDou B1I | ✅ | ✅ | 静态 10/10 3D Fix hAcc 9.9 m；150 s 路线跟随到终点 |
 | 13 | GLONASS G1 | ✅ | ✅ | 静态 7 used / 3D Fix；路线运动已在 Mi 10 实测可用 |
-| 14 | QZSS L1 C/A | ✅ GPS+QZSS 组合 | 🟡 待测 | 静态 QZS 3 used / 3D Fix；QZSS-only 无 fix；动态待测 |
+| 14 | QZSS L1 C/A | ✅ GPS+QZSS 组合 | ✅ 组合路线 300 s | QZS 3/3 used、eph=346；QZSS-only 无 fix |
 | 4 | GPS L5 | ⛔ 单发未捕获 | ⛔ | 需 L1+L5 诊断组合 |
 | 6 | Galileo E5a | ⛔ 单发未捕获 | ⛔ | 需 E1+E5a 诊断组合 |
 | 10 | BeiDou B2a | ⛔ 单发未捕获 | ⛔ | 需 B1I+B2a 诊断组合 |
@@ -50,15 +50,15 @@
 | 9 | BeiDou B1C | — | — | 手机无可用接收链 |
 | 11 | BeiDou B2b | — | — | 手机无可用接收链 |
 | 12 | BeiDou B3I | — | — | 手机无可用接收链 |
-| 15 | GLONASS G2 | — | — | 手机侧未验证/预期不支持 |
-| 16 | BeiDou B2I | — | — | 手机侧未验证/预期不支持 |
+| 15 | GLONASS G2 | ⛔ 1246 未见 | — | Mi 10 不支持 GLONASS L2 |
+| 16 | BeiDou B2I | ⛔ 1207 未见 | — | Mi 10 不支持 B2I |
 
 手机统计：
 
 - 静态独立端到端：**4/16**（GPS L1、GAL E1、BDS B1I、GLO G1）
 - 静态组合 PVT：**QZSS L1 + GPS L1 已通过**
-- 动态端到端：**4/16**（GPS L1、GAL E1、BDS B1I、GLO G1）
-- 动态待补：**QZSS（组合）、L5/E5a/B2a（组合后）**
+- 动态端到端：**5/16**（GPS L1、GAL E1、BDS B1I、GLO G1、QZSS 组合）
+- 动态待补：**L5/E5a/B2a（需第二台 SDR 才能主频+副频）**
 
 ## 3. 接收机 / 文件级：静态 vs 动态
 
@@ -110,8 +110,12 @@
 |---|---|---|---|
 | GPS L1 链路对照 | 静态 | ✅ PASS | 60 s，7 used，3D Fix，C/N0 47.0 |
 | QZSS 星历（早期构建） | 静态 | ✅ `eph=true` | 5 PRN，C/N0 49.4，150 s，`--require-eph QZS` PASS |
-| QZSS 星历（当前构建） | 静态 | 🟡 位级排查 | 6 星发射、手机 3 星可见、C/N0 54.5，但 `eph=0` |
+| QZSS 星历（当前构建） | 静态 | 🟡 QZSS-only `eph=0` | 手机引擎限制；组合诊断正常 |
 | QZSS 选星 | 静态 | ✅ 修复 | RINEX 仅 1 颗 L1 C/A 健康记录导致单星计划；自动回退后东京 6 星（mask 5°） |
+| QZSS + GPS 组合（东京） | 静态 | ✅ PASS | QZS 3/3 used、eph=259、GPS 7 used、3D Fix |
+| QZSS + GPS 组合（东京） | 动态 | ✅ PASS | 300 s 路线：QZS 3/3 used、eph=346、GPS 4 used、3D Fix |
+| GLONASS G2（莫斯科） | 静态 | ⛔ 手机未见 | 1246 MHz 无信号；Mi 10 不支持 GLONASS L2 |
+| BeiDou B2I（北京） | 静态 | ⛔ 手机未见 | 1207.14 MHz 无信号；Mi 10 不支持 B2I |
 | QZSS `used>0` | 静态 | ✅ GPS+QZSS 诊断 | QZS 3 used、3D Fix、`35.6762/139.6503` |
 | GLONASS G1 手机 | 静态 | ✅ PASS | 7 used，3D Fix，位置 `-1.2864/36.8172`，C/N0 50.6 |
 | GLONASS G1 手机 | 动态 | ✅ PASS | Mi 10 路线运动正常可用（2026-11-27 用户实测） |
@@ -127,8 +131,8 @@
 
 | 优先级 | 任务 | 验收 |
 |---|---|---|
-| P1 | QZSS 星历位级排查（导出子帧独立解码） | 手机 `eph=true`（6 星计划下） |
-| P1 | L5/E5a/B2a 主频+副频诊断组合 | 副频可见、C/N0 达标，最好出 fix |
+| P1 | L5/E5a/B2a 主频+副频诊断组合 | 副频可见、C/N0 达标，最好出 fix（需第二台 SDR） |
+| P2 | QZSS 生成侧 300 bit 子帧自检（可选） | 独立解码 subframe 1–3；QZSS-only 手机限制已记录 |
 | P1 | B2I UB482 射频验收 | B2I 跟踪或 PVT |
 | P2 | G2 手机/UB482 射频 | `eph=true` / `used>0` |
 | P2 | UB482 天线恢复 + QZSS signal group | QZSS/B1I/B2I 至少一项 PVT |
@@ -138,9 +142,8 @@
 
 | 优先级 | 任务 | 验收 |
 |---|---|---|
-| P1 | QZSS + GPS 组合动态 | QZS 持续 `used>0`，轨迹跟随 |
-| P1 | L5/E5a/B2a 组合动态 | 副频持续可见，轨迹跟随（若手机支持） |
-| P2 | G2/B2I 接收机动态 | GNSS-SDR/UB482 轨迹误差可量化 |
+| P1 | L5/E5a/B2a 组合动态 | 副频持续可见，轨迹跟随（需第二台 SDR） |
+| P2 | G2/B2I 接收机动态 | UB482/其他接收机，轨迹误差可量化 |
 | P2 | GPS/GAL/B1I 600 s 长时 + 跨分块 | fix 连续、无 underflow、终点误差 |
 | P3 | 高动态/加减速/停车转弯 | 速度/航向/终点误差达标 |
 | P3 | 静态 ↔ 动态切换 | 锁定后起步、终点停车不丢星 |
