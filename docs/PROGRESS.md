@@ -23,7 +23,7 @@
 | 10 | BeiDou B2a | ✅ | ✅ | ⛔ 无链路 | ⛔ | 🟡 单发未捕获 | 自检 only；手机需 B1I 辅助 |
 | 11 | BeiDou B2b | ✅ | ✅ | ⛔ 无链路 | ⛔ | ⛔ | 自检 only |
 | 12 | BeiDou B3I | ✅ | ✅ | ✅ 11.4 m | ⛔ | ⛔ | 文件级 PASS |
-| 13 | GLONASS G1 | ✅ | ✅ | ✅ 10.1 m | 🟡 | ✅ 7 used / 3D Fix | **2026-11-27 手机静态 PASS** |
+| 13 | GLONASS G1 | ✅ | ✅ | ✅ 10.1 m | 🟡 | ✅ 7 used / 3D Fix | **2026-11-27 手机静态 + 动态 PASS** |
 | 14 | QZSS L1 C/A | ✅ | ✅ | ⛔ 无链路 | ⛔ | ✅ GPS+QZSS：3 used / 3D Fix | **QZSS used>0 PASS**；QZSS-only 不支持 |
 | 15 | GLONASS G2 C/A | ✅ | ✅ | ✅ 25.9 m | 🟡 | — | **2026-11-27 文件级 PASS** |
 | 16 | BeiDou B2I | ✅ | ✅ | ✅ 66.7 m* | 🟡 | ⛔ | **2026-11-27 基带等效 PASS**（B1I 链） |
@@ -40,7 +40,7 @@
 | 1 | GPS L1 C/A | ✅ | ✅ | 静态 Nairobi 3D Fix hAcc 3.8 m；2.2 km 路线 43 km/h，终点误差约 1 m |
 | 5 | Galileo E1 | ✅ | ✅ | 静态 7/7 3D Fix hAcc 9.9 m；240 s hold、10 m/s，终点 39.34111 |
 | 8 | BeiDou B1I | ✅ | ✅ | 静态 10/10 3D Fix hAcc 9.9 m；150 s 路线跟随到终点 |
-| 13 | GLONASS G1 | ✅ | 🟡 待测 | 静态 7 used / 3D Fix；动态路线尚未跑 |
+| 13 | GLONASS G1 | ✅ | ✅ | 静态 7 used / 3D Fix；路线运动已在 Mi 10 实测可用 |
 | 14 | QZSS L1 C/A | ✅ GPS+QZSS 组合 | 🟡 待测 | 静态 QZS 3 used / 3D Fix；QZSS-only 无 fix；动态待测 |
 | 4 | GPS L5 | ⛔ 单发未捕获 | ⛔ | 需 L1+L5 诊断组合 |
 | 6 | Galileo E5a | ⛔ 单发未捕获 | ⛔ | 需 E1+E5a 诊断组合 |
@@ -57,8 +57,8 @@
 
 - 静态独立端到端：**4/16**（GPS L1、GAL E1、BDS B1I、GLO G1）
 - 静态组合 PVT：**QZSS L1 + GPS L1 已通过**
-- 动态端到端：**3/16**（GPS L1、GAL E1、BDS B1I）
-- 动态待补：**GLO G1、QZSS（组合）、L5/E5a/B2a（组合后）**
+- 动态端到端：**4/16**（GPS L1、GAL E1、BDS B1I、GLO G1）
+- 动态待补：**QZSS（组合）、L5/E5a/B2a（组合后）**
 
 ## 3. 接收机 / 文件级：静态 vs 动态
 
@@ -112,6 +112,7 @@
 | QZSS 星历 | 静态 | ✅ `eph=true` | 5 PRN，C/N0 49.4，150 s，`--require-eph QZS` PASS |
 | QZSS `used>0` | 静态 | ✅ GPS+QZSS 诊断 | QZS 3 used、3D Fix、`35.6762/139.6503` |
 | GLONASS G1 手机 | 静态 | ✅ PASS | 7 used，3D Fix，位置 `-1.2864/36.8172`，C/N0 50.6 |
+| GLONASS G1 手机 | 动态 | ✅ PASS | Mi 10 路线运动正常可用（2026-11-27 用户实测） |
 | GLONASS G2 文件级 | 静态 | ✅ PASS | 7 星，7275 PVT，2D 1.1 m / 3D 25.9 m |
 | BeiDou B2I 基带 | 静态 | ✅ PASS | 12 星，1929 PVT，2D 18.2 m / 3D 66.7 m（B1I 链） |
 | GPS L5 / E5a / B2a 单发手机 | 静态 | ⛔ 未捕获 | 需主频+副频诊断组合 |
@@ -134,7 +135,6 @@
 
 | 优先级 | 任务 | 验收 |
 |---|---|---|
-| P1 | GLONASS G1 路线运动 | 600 s、10 m/s、终点 ≤50 m、速度误差 ≤1 m/s |
 | P1 | QZSS + GPS 组合动态 | QZS 持续 `used>0`，轨迹跟随 |
 | P1 | L5/E5a/B2a 组合动态 | 副频持续可见，轨迹跟随（若手机支持） |
 | P2 | G2/B2I 接收机动态 | GNSS-SDR/UB482 轨迹误差可量化 |
