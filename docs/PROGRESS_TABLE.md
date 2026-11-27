@@ -25,7 +25,7 @@
 | 11 | BeiDou | B2b | 1207.14 | ✅ | ✅ | 静 ⛔ 无链<br>动 ⛔ 无链 | 静 ⛔ B2I≠B2b<br>动 ⛔ | 静 —<br>动 — | 自检 only |
 | 12 | BeiDou | B3I | 1268.52 | ✅ | ✅ | 静 ✅ 11.4 m<br>动 🟡 未跑 | 静 ⛔ 未启用<br>动 ⛔ | 静 —<br>动 — | 文件级 PASS |
 | 13 | GLONASS | G1 C/A | 1602 中心 | ✅ | ✅ | 静 ✅ 10.1 m<br>动 🟡 未跑 | 静 🟡 待测<br>动 🟡 待测 | 静 ✅ 7 used · 3D Fix<br>动 ✅ 路线运动可用 | **端到端完成**（手机静态+动态） |
-| 14 | QZSS | L1 C/A | 1575.42 | ✅ | ✅ | 静 ⛔ 无链<br>动 ⛔ 无链 | 静 ⛔ 0 星<br>动 ⛔ | 静 ✅ GPS+QZSS 3 used<br>动 ✅ 组合路线 300 s | **静态+动态组合 PASS**；QZSS-only 手机 `eph=0` |
+| 14 | QZSS | L1 C/A | 1575.42 | ✅ | ✅ | 静 ⛔ 无链<br>动 ⛔ 无链 | 静 ⛔ 0 星<br>动 ⛔ | 静 ⛔ `eph=0`<br>动 ⛔ 无 fix | **QZSS 单系统未适配**；GPS+QZSS 仅诊断参考 |
 | 15 | GLONASS | G2 C/A | 1246 中心 | ✅ | ✅ | 静 ✅ 25.9 m<br>动 🟡 未跑 | 静 🟡 待测<br>动 🟡 待测 | 静 ⛔ 1246 未见<br>动 — | 文件级 PASS；Mi 10 不支持 L2 |
 | 16 | BeiDou | B2I | 1207.14 | ✅ | ✅ | 静 ✅ 66.7 m*<br>动 🟡 未跑 | 静 🟡 待测<br>动 🟡 待测 | 静 ⛔ 1207 未见<br>动 — | 基带等效 PASS；Mi 10 不支持 B2I |
 
@@ -40,9 +40,9 @@
 | GNSS-SDR 静态 PASS | **11 / 16**（L1C/B1C/B2a/B2b 无链，QZSS 无 QZSS 链） |
 | UB482 静态 PASS | **1 / 16**（仅 GPS L1；B1I 跟踪无 PVT） |
 | 手机静态独立端到端 | **4 / 16**（GPS L1、GAL E1、BDS B1I、GLO G1） |
-| 手机静态组合 PVT | **QZSS + GPS：QZS 3 used / 3D Fix** |
-| 手机动态端到端 | **5 / 16**（GPS L1、GAL E1、BDS B1I、GLO G1、QZSS 组合） |
-| 手机动态待补 | L5/E5a/B2a（需第二台 SDR 才能主频+副频） |
+| 手机静态组合 PVT（诊断，不计入） | **QZSS + GPS：QZS 3 used / 3D Fix**（QZSS-only 仍 `eph=0`） |
+| 手机动态端到端 | **4 / 16**（GPS L1、GAL E1、BDS B1I、GLO G1） |
+| 手机动态待补 | QZSS（单系统未适配）；L5/E5a/B2a（需第二台 SDR） |
 | 接收机动态明确 PASS | **1 / 16**（GNSS-SDR Galileo E1） |
 
 ## 3. 下一轮计划
@@ -51,9 +51,9 @@
 
 | 优先级 | 任务 | 验收 |
 |---|---|---|
-| P1 | L5 / E5a / B2a 主频+副频诊断组合 | 副频可见、C/N0 达标，最好出 fix |
 | P1 | B2I UB482 射频验收 | B2I 跟踪或 PVT |
 | P2 | G2 / B2I UB482 射频（Mi 10 已确认不支持） | 跟踪或 PVT |
+| P2 | QZSS 单系统手机适配（阻塞：Mi 10 `eph=0`） | QZSS-only fix 或 `used>0` |
 | P2 | UB482 天线恢复 + QZSS signal group | QZSS/B1I/B2I 至少一项 PVT |
 | P3 | 各信号冷启动 TTFF / hAcc 统计 | 每个手机可定位信号 ≥10 次 |
 
@@ -61,8 +61,7 @@
 
 | 优先级 | 任务 | 验收 |
 |---|---|---|
-| P1 | L5/E5a/B2a 组合动态 | 副频持续可见，轨迹跟随（需第二台 SDR） |
+| P1 | GPS/GAL/B1I/GLO 600 s 长时 + 跨分块（单系统） | fix 连续、无 underflow、终点与速度误差可量化 |
 | P2 | G2/B2I 接收机动态 | UB482/其他接收机，轨迹误差可量化 |
-| P2 | GPS/GAL/B1I/GLO 600 s 长时 + 跨分块 | fix 连续、无 underflow、终点误差达标 |
-| P3 | 高动态 / 加减速 / 停车转弯 | 速度/航向/终点误差达标 |
+| P2 | 高动态 / 加减速 / 停车转弯 | 速度/航向/终点误差达标 |
 | P3 | 静态 ↔ 动态切换 | 锁定后起步、终点停车不丢星 |

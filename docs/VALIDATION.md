@@ -408,9 +408,9 @@ PASS：`QZS 1575.420 MHz` 出现 ≥10 个 state、C/N0 达标，且 `eph` 记�
 
 - 码、载波、捕获、C/N0 都正常，问题不在链路余量；
 - QZSS-only 下手机不保存 QZSS 星历，与此前记录一致（QZSS-only 不出 fix）；
-- **组合诊断 `--with-gps` 才能让手机 `eph`+`used>0`（历史结果 QZS 3 used / 3D Fix）**；
-- 下一步：把 GPS+QZSS 组合诊断接进 quick/Web（明确标注 diagnostic），再做组合动态；
-  同时给生成侧加 300 bit 子帧导出 + 独立解码，排除电文位级问题。
+- **组合诊断 `--with-gps` 才能让手机 `eph`+`used>0`（历史结果 QZS 3 used / 3D Fix），但它不计入 QZSS 单系统适配**；
+- 单系统优先：先完成 GPS/GAL/B1I/GLO 的静态+动态，再考虑组合诊断（低优先级，暂缓）；
+- 生成侧可补 300 bit 子帧导出 + 独立解码，排除电文位级问题（可选）。
 
 ### 8.2 2026-11-27 手机分地区测试（静态 / 动态）
 
@@ -418,16 +418,19 @@ PASS：`QZS 1575.420 MHz` 出现 ≥10 个 state、C/N0 达标，且 `eph` 记�
 
 | 信号 | 地点 | 模式 | 结果 |
 |---|---|---|---|
-| QZSS + GPS 组合（`with_gps=true`） | 东京 35.6762/139.6503 | 静态 200 s | ✅ QZS 3/3 used、eph=259、GPS 7 used、3D Fix，C/N0 48.9 |
-| QZSS + GPS 组合（`with_gps=true`） | 东京 35.6762/139.6503 | 动态 300 s 路线 | ✅ QZS 3/3 used、eph=346、GPS 4 used、3D Fix，C/N0 51.6 |
+| QZSS 单系统 | 东京 35.6762/139.6503 | 静态 200 s ×2 档增益 | ⛔ 3 颗 QZS 可见、C/N0 48–54.5，仍 `eph=0`、`used=0`、无 fix |
+| QZSS + GPS 诊断组合（`with_gps=true`，**不计入单系统**） | 东京 35.6762/139.6503 | 静态 200 s | 参考：QZS 3/3 used、eph=259、GPS 7 used、3D Fix |
+| QZSS + GPS 诊断组合（`with_gps=true`，**不计入单系统**） | 东京 35.6762/139.6503 | 动态 300 s 路线 | 参考：QZS 3/3 used、eph=346、GPS 4 used、3D Fix |
 | GLONASS G2 C/A | 莫斯科 55.7558/37.6173 | 静态 200 s | ⛔ 1246 MHz 未出现（手机不支持 GLO L2） |
 | BeiDou B2I | 北京 39.9042/116.4074 | 静态 200 s | ⛔ 1207.14 MHz 未出现（手机不支持 B2I） |
 
 结论：
 
-- Mi 10 实际可用的仿真频点：GPS L1 C/A、Galileo E1、BeiDou B1I、GLONASS G1、QZSS L1（组合）。
-- QZSS 组合静态 + 动态均 PASS：`with_gps` 是手机解 QZSS 星历并纳入 PVT 的必要条件；
-  QZSS-only 即使 6 星、C/N0 54.5 仍 `eph=0`，属手机引擎限制。
+- **Mi 10 单系统可用的仿真信号只有 4 个**：GPS L1 C/A、Galileo E1、BeiDou B1I、GLONASS G1。
+- **QZSS 单系统未适配**：即使 6 星发射、3 星可见、C/N0 54.5，仍 `eph=0`、`used=0`；
+  早期 `eph=true` 记录来自旧构建，当前构建不可复现。
+- GPS+QZSS 诊断组合能出 PVT，但它依赖 GPS 提供时间/观测，**不能算 QZSS 单系统适配**；
+  组合动态按低优先级暂缓，先完成全部单系统。
 - G2 / B2I 的下一步只能靠 UB482 或其他接收机；手机侧判定为不支持。
 - L5 / E5a / B2a 需要主频+副频同时发射，一台 B210 共 LO 无法实现，需第二台 SDR。
 
