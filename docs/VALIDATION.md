@@ -79,15 +79,17 @@
 | BeiDou | B2b | 1207.14 | 20.46 | 40.92 | ✅ | ✅ | ⛔ 无链 | ⛔ B2I≠B2b | ⛔ | 仅自检 |
 | BeiDou | B3I | 1268.52 | 20.46 | 40.92 | ✅ | ✅ | ✅ 11.4 m | ⛔ | ⛔ | IQ 层 PASS；USB3 已恢复，待复测 |
 | GLONASS | G1 C/A | 1602.0 中心 | 10 | 40 | ✅ | ✅ | ✅ 10.1 m | 🟡 待测 | ✅ 7 used / 3D Fix | **2026-11-27 手机端到端 PASS**；USB3 10 Msps underflows=0 |
-| QZSS | L1 C/A | 1575.42 | 2.5 | 40 | ✅ | ✅ | 待测 | 待测 | 🟡 5 颗/eph=true/used=0 | 专用 C/A 码 + LNAV 历书/UTC/iono 已实现；手机已解星历，PVT 不单用 QZSS |
+| GLONASS | G2 C/A | 1246.0 中心 | 10 | 40 | ✅ | ✅ | ✅ 25.9 m | 🟡 | — | **2026-11-27 GNSS-SDR PASS**（7 星、7275 PVT） |
+| QZSS | L1 C/A | 1575.42 | 2.5 | 40 | ✅ | ✅ | ⛔ 无链 | ⛔ | ✅ GPS+QZSS：3 used / 3D Fix | **2026-11-27 QZSS used>0 PASS**；QZSS-only 手机不支持 |
+| BeiDou | B2I | 1207.14 | 4.092 | 40.92 | ✅ | ✅ | ✅ 66.7 m* | 🟡 | ⛔ | **2026-11-27 基带等效 PASS**（B1I 链；同 2046 码 + D1/NH20） |
 
 统计：
 
-- 代码实现：14/14。
-- 自研自检：14/14。
-- GNSS-SDR：9/14 PASS；4 个无接收链（L1C/B1C/B2a/B2b），QZSS 当前版本无捕获链，按自检 + 手机可见性判定。
-- 真实硬件端到端定位：4/14（GPS L1、GAL E1、BDS B1I、**GLO G1**）；QZSS 手机已到“可见 + 解星历”，但 `used=0`，PVT 待 UB482/组合场景。
-- 可通过现有两台接收机新增的硬件验证：**GPS L2C、GAL E5b、GLO G1、GPS L1、GAL E1、BDS B1I**（UB482 + 手机），以及 L5/E5a/B2a 的“主频+副频”可见性验证和 QZSS 的“可见 + 星历”验证。
+- 代码实现：16/16。
+- 自研自检：16/16。
+- GNSS-SDR：11/16 PASS；5 个无接收链/仅自检（L1C/B1C/B2a/B2b；QZSS 无链路）。
+- 真实硬件端到端定位：4/16（GPS L1、GAL E1、BDS B1I、**GLO G1**）；QZSS 已通过 GPS+QZSS 组合达到 **3 used / 3D Fix**。
+- 可通过现有两台接收机新增的硬件验证：**GPS L2C、GAL E5b、GLO G1/G2、GPS L1、GAL E1、BDS B1I/B2I**（UB482 + 手机），以及 L5/E5a/B2a 的“主频+副频”可见性验证。
 
 ## 4. 验证计划
 
@@ -358,7 +360,8 @@ SigMF: gnss:constellation=QZSS, gnss:signal=L1 C/A
 | GPS 码（错误实现，早期） | 识别为 GPS 8，eph=true，不定位 |
 | QZSS 专用码 + 历书 | 识别为 QZS，eph=0 |
 | 加 QZO 解析、UTC/iono 页、AODO=31 | **QZS 5 颗可见，C/N0 最高 49.4，eph=true（2010 条记录，5 PRN），alm=true** |
-| 同一次采集 | `used=0`、无 fix（手机 PVT 不单独使用 QZSS） |
+| QZSS-only 采集 | `used=0`、无 fix（手机 PVT 不单独使用 QZSS） |
+| **GPS+QZSS 同频诊断**（`--with-gps`） | **QZS 3 used、GPS 7 used、3D Fix @ 35.676205/139.650325，QZS eph=351、C/N0 47.4** |
 
 自动判定：
 
@@ -373,26 +376,29 @@ PASS：`QZS 1575.420 MHz` 出现 ≥10 个 state、C/N0 达标，且 `eph` 记�
 
 - QZSS 码、LNAV 历书、epoch/health、UTC/电离层页、IODC/AODO 已按 ICD 打通；
   手机能够解出 QZSS 星历，这是此前 `eph=0` 的根因修复。
-- Mi 10 的 PVT 仍不把 QZSS 单独纳入解算（`used=0`），因此 QZSS-only 无法用手机
-  验收定位；`used>0` 需要 UB482/QZSS 接收机或 GPS+QZSS 组合场景（当前单信号原则不启用）。
+- **GPS+QZSS 同频诊断（`--with-gps`）已让手机把 QZSS 纳入 PVT：QZS 3 used、3D Fix。**
+  QZSS-only 仍不出 fix，因为 Mi 10 的 PVT 不单独使用 QZSS；组合诊断只用于验证，不改变默认单系统行为。
 - UB482 当前 5001 可连接但 0 星、仅 `GPGSA/GPGSV`，QZSS signal group 仍未生效；
-  QZSS 硬件定位验收继续挂在 UB482/其他接收机上。
+  QZSS 独立接收机验收继续挂在 UB482/其他接收机上。
 
 ## 9. 下一步计划表（2026-11-27）
 
-环境备注：B210 当前 `uhd_usrp_probe` 报 **USB 2.0**（480 Mbps），2.5 Msps QZSS/GPS 可用，20.46 Msps 需恢复 USB3；B210 两路 TX 共 LO，`--channel 0|1` 只选端口；手机走 USB ADB `e03e3272`；UB482 `192.168.100.237` 已在线（5001/5002 可连），但当前 0 星、仅 `GPGSA/GPGSV`。
+环境备注：B210 已恢复 **USB 3.0（5000M）**；2.5 Msps QZSS/GPS、10 Msps GLONASS G1/G2、20.46 Msps 均已实测 underflows=0。B210 两路 TX 共 LO，`--channel 0|1` 只选端口；手机走 USB ADB `e03e3272`；UB482 `192.168.100.237` 已在线（5001/5002 可连），但当前 0 星、仅 `GPGSA/GPGSV`。
 
 | 优先级 | 任务 | 验收 | 依赖 |
 |---|---|---|---|
-| P0 | 交接自检：`doctor.sh`、`build.sh`、`pytest`、`npm build`；确认 `library/ephemeris` | 服务健康、测试全绿、`quick/defaults` 路径正确 | main `81c3d3a` 或更新 |
+| P0 | 交接自检：`doctor.sh`、`build.sh`、`pytest`、`npm build`；确认 `library/ephemeris` | 服务健康、测试全绿、`quick/defaults` 路径正确 | main `4efcd8b` 或更新 |
 | ~~P1~~ | ~~QZSS 剩余页：UTC/电离层（SV56/61）~~ | **已完成**：QZO e>0.05、AODO=31、SV56/61、`--qzss-ignore-health`；手机 `eph=true`（5 PRN） | 2026-11-27 |
-| P1 | QZSS PVT/`used>0`：UB482 `unmask QZSS` + `MODE ROVER`，或 GPS+QZSS 组合场景 | UB482/手机至少 1 颗 QZS `used>0` | 手机 PVT 不单用 QZSS；UB482 当前 0 星 |
-| P2 | GLONASS G2：复用 G1 码/GNAV，1246 MHz，10 Msps | 生成 IQ；GNSS-SDR/UB482 捕获/跟踪 | 新增 profile/CLI/API/Web |
-| P2 | BeiDou B2I（BDS-2，1207.14 MHz） | UB482（支持 B2I）跟踪/PVT | 不要与 B2b 混淆 |
+| ~~P1~~ | ~~QZSS PVT/`used>0`~~ | **已完成**：`--with-gps` 诊断组合，QZS 3 used / 3D Fix | 2026-11-27 |
+| P1 | GPS L5 / GAL E5a / BDS B2a：主频+副频诊断组合 | 副频可见且 C/N0 达标 | 需要 `--with-l5` / `--with-e5a` / `--with-b2a` 类似诊断 |
+| ~~P2~~ | ~~GLONASS G2~~ | **已完成**：GNSS-SDR PASS，7 星，7275 PVT，3D 25.9 m | 2026-11-27 |
+| ~~P2~~ | ~~BeiDou B2I~~ | **基带等效 PASS**：12 星，1929 PVT，3D 66.7 m；RF 待 UB482 | 2026-11-27 |
+| P2 | BeiDou B2I 射频验收 | UB482（支持 B2I）跟踪/PVT | UB482 当前天线 OFF/0 星 |
 | P2 | SBAS L1：合成 GEO + 250 bps 电文 | 手机/UB482 可见 SBAS | 中等工作量 |
-| P3 | L2C/E5b 硬件：同系统主频辅助 | UB482/其他接收机锁定 L2C/E5b | 需同系统双频或第二台 SDR；一台 B210 不能发两个远隔频点 |
+| P3 | L2C/E5b 硬件：同系统主频辅助 | UB482/其他接收机锁定 L2C/E5b | 需同系统双频或第二台 SDR |
 | P3 | B1I UB482 PVT：星历/UTC/健康页 | `BESTPOSA` 不再是 `INSUFFICIENT_OBS` | GNSS-SDR 已 PASS |
-| P3 | GLONASS G1 手机/UB482 星历与 PVT | `used>0` 或 GNSS-SDR 复核 | 手机只见 6 频点、`eph=0` |
+| ~~P3~~ | ~~GLONASS G1 手机/UB482 星历与 PVT~~ | **已完成**：手机 7 used / 3D Fix | 2026-11-27 |
+| P3 | SDR 抽象：HackRF/bladeRF/Pluto 实际驱动 | 至少一个非 UHD 驱动能发射 | 当前仅 uhd 实现 |
 | P4 | 动态/长时：≥600 s 路线、持续流 | fix 连续、终点 ≤50 m、速度 ≤1 m/s | 无 GPSDO，按相对值 |
 | P4 | 校准：功率/群时延/频偏/相位 | 校准表 + 报告 | 回环/外部参考 |
 | P5 | PocketSDR / UM980/UM982 | L1C/B1C/B2a/B2b/QZSS 端到端 | 当前无商用接收链 |

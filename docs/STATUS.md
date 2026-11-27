@@ -4,8 +4,8 @@
 >
 > **2026-11-27 摘要**
 >
-> - 单信号 14 个：GPS L1 C/A/L1C/L2C/L5；Galileo E1/E5a/E5b；BeiDou B1I/B1C/B2a/B2b/B3I；GLONASS G1；QZSS L1 C/A。
-> - GNSS-SDR PASS 9 个；手机端到端 4 个（GPS L1、Galileo E1、B1I、**GLONASS G1**）；QZSS 已实现手机可见 + `eph=true`（`used=0`）；UB482 目前只跟踪 GPS。
+> - 单信号 16 个：GPS L1 C/A/L1C/L2C/L5；Galileo E1/E5a/E5b；BeiDou B1I/B1C/B2I/B2a/B2b/B3I；GLONASS G1/G2；QZSS L1 C/A。
+> - GNSS-SDR PASS 11 个；手机端到端 4 个（GPS L1、Galileo E1、B1I、GLONASS G1）；QZSS 已通过 GPS+QZSS 诊断组合达到 `used=3 / 3D Fix`；QZSS-only/GLONASS G2 手机待测。
 > - 存储 v2：`config/inputs/library/runs/tmp/archive`；星历 `library/ephemeris/`；任务 `runs/`。
 > - B210 USB3 5000M；`gnss-tx --channel 0|1`；QZSS 电文（专用码/历书/epoch-health/IODC/AODO）已实现。
 > - **手机验证链**：GNSScope 1.2.0（ADB Intent + tag + 前台锁屏采集），`phone_validate.py` 一键安装/采集/拉日志/判定，`receiver_probe.py phone --truth` 对 truth.csv 做时间匹配与水平/速度误差。
@@ -128,6 +128,10 @@
 - **2026-11-27 QZSS 手机验证突破**：修复 RINEX QZO 偏心率上限（0.05→0.10）、retime 保留全部 QZSS、AODO 改为 ICD 的 `11111`（31）、补 SV56/61 UTC/电离层页，并新增 `--qzss-ignore-health` 台架选项。B210 以东京 35.6762/139.6503、6 颗 QZSS、gain 85、C/N0 50 发射 150 s；Mi 10 看到 **5 颗 QZS、C/N0 最高 49.4、`eph=true`（2010 条、5 PRN）、`alm=true`**，`phone_validate --require-eph QZS` PASS；但 `used=0`、无 fix，手机 PVT 不单独使用 QZSS。
 - **2026-11-27 GLONASS G1 手机端到端 PASS**：B210 10 Msps / 1602 MHz / gain 85 / C/N0 50，Nairobi；Mi 10 在 150 s 内 **GLO 7 used、3D Fix、C/N0 50.6**，位置 -1.2864/36.8172；USB3 下 10 Msps underflows=0。`phone_validate --band-only --require GLO:1602 --require-eph GLO` PASS。
 - **2026-11-27 GPS L5 / GAL E5a / BDS B2a 单发手机负结果**：B210 20.46 Msps，USB3 underflows=0，但 Mi 10 均未出现 1176.45 MHz 对应信号，只见 L1/B1I 泄漏。判断手机副频搜索需要 L1/E1/B1I 辅助，或当前天线/滤波器不覆盖 L5；信号本身 GNSS-SDR PASS。
+- **2026-11-27 QZSS `used>0` 达成**：新增 `--with-gps` 同频诊断组合（默认仍单系统），B210 同时发 12 GPS + 5 QZSS，Mi 10 **QZS 3 used、GPS 7 used、3D Fix @ 35.676205/139.650325**，QZS C/N0 47.4、`eph=351`。QZSS-only 仍不出 fix（手机 PVT 不单用 QZSS）。
+- **2026-11-27 GLONASS G2 文件级 PASS**：1246 MHz / 10 Msps / 7 星；GNSS-SDR `2G` 链 7275 PVT，末次 2D 1.1 m / 3D 25.9 m。
+- **2026-11-27 BeiDou B2I 基带等效 PASS**：1207.14 MHz / 4.092 Msps / 12 星；复用 B1I 2046 码 + D1/NH20，GNSS-SDR B1I 链 1929 PVT，2D 18.2 m / 3D 66.7 m；RF 载波待 UB482。
+- **2026-11-27 SDR 抽象层**：新增 `gnss-tx --driver`（active: uhd；planned: hackrf/bladerf/pluto/limesdr/uhd_x310）、后端驱动注册表 `/devices`、TX 安全审计 `tx_audit.ndjson`、FPGA 预检、shutdown 清理；C++/后端/前端测试通过。
 
 ## 下一步
 

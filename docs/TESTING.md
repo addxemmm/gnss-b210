@@ -37,13 +37,14 @@ Signals and their GNSS-SDR templates:
 | `GPS_L2C` | `presets/gnss-sdr_GPS_L2C.conf` | GPS L2C CM/CL, CNAV 12 s |
 | `GPS_L5` | `presets/gnss-sdr_GPS_L5.conf` | GPS L5 I5/Q5, CNAV |
 | `GLONASS_L1` | `presets/gnss-sdr_GLONASS_L1.conf` | GLONASS G1 C/A, FDMA 1602 MHz, 10 Msps |
+| `GLONASS_G2` | `presets/gnss-sdr_GLONASS_G2.conf` | GLONASS G2 C/A, FDMA 1246 MHz, 10 Msps |
 | `GAL_E1` | `gnss-sdr_Galileo_E1_ishort.conf` | Galileo E1-B/E1-C, I/NAV |
 | `GAL_E5A` | `presets/gnss-sdr_GAL_E5A.conf` | Galileo E5a-I/Q, F/NAV + CS20/CS100 |
 | `GAL_E5B` | `presets/gnss-sdr_GAL_E5B.conf` | Galileo E5b-I/Q, I/NAV + CS100 |
 | `BDS_B1I` | `gnss-sdr_BDS_B1I_byte.conf` | adapted from `byte` to `ishort` |
+| `BDS_B2I` | `gnss-sdr_BDS_B1I_byte.conf` | baseband-equivalent: same 2046 code + D1/NH20; RF 1207.14 MHz pending |
 | `BDS_B2A` | — | **self-check only** — no GNSS-SDR B2a chain |
 | `BDS_B3I` | `gnss-sdr_BDS_B3I_short.conf` | B3I (D1/NH20) |
-| `BDS_B2A` | — | **self-check only** — no GNSS-SDR B2a chain |
 | `BDS_B2B` | — | **self-check only** — no GNSS-SDR B2b chain |
 | `QZSS_L1CA` | — | **self-check only** — no GNSS-SDR QZSS acquisition chain; verify with `cargo test -p gnss-core ca::tests` and phone/UB482 |
 

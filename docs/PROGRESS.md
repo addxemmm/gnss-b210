@@ -22,15 +22,20 @@
 | 11 | BeiDou B2b | ✅ | ✅ | ⛔ 无链路 | ⛔ | ⛔ | 自检 only |
 | 12 | BeiDou B3I | ✅ | ✅ | ✅ 11.4 m | ⛔ | ⛔ | 文件级 PASS |
 | 13 | GLONASS G1 | ✅ | ✅ | ✅ 10.1 m | 🟡 | ✅ 7 used / 3D Fix | **2026-11-27 手机端到端 PASS** |
-| 14 | QZSS L1 C/A | ✅ | ✅ | ⛔ 无链路 | ⛔ | 🟡 5 星 / eph=true / used=0 | **2026-11-27 手机解星历 PASS** |
+| 14 | QZSS L1 C/A | ✅ | ✅ | ⛔ 无链路 | ⛔ | ✅ GPS+QZSS：3 used / 3D Fix | **2026-11-27 QZSS used>0 PASS**；QZSS-only 不支持 |
+| 15 | GLONASS G2 C/A | ✅ | ✅ | ✅ 25.9 m | 🟡 | — | **2026-11-27 文件级 PASS** |
+| 16 | BeiDou B2I | ✅ | ✅ | ✅ 66.7 m* | 🟡 | ⛔ | **2026-11-27 基带等效 PASS**（B1I 链） |
 
 统计：
 
-- 代码实现：14/14
-- 自研自检：14/14
-- GNSS-SDR 文件级 PASS：9/14
-- 手机端到端定位：4/14（GPS L1、GAL E1、BDS B1I、**GLO G1**）
-- 手机可见性/星历：GPS L5、GAL E5a、BDS B2a、**QZSS L1（eph=true）**
+- 代码实现：16/16
+- 自研自检：16/16
+- GNSS-SDR 文件级 PASS：11/16
+- 手机端到端定位：4/16（GPS L1、GAL E1、BDS B1I、GLO G1）
+- 手机组合 PVT：QZSS L1 + GPS L1（QZSS 3 used / 3D Fix）
+- 手机可见性/星历：GPS L5、GAL E5a、BDS B2a、QZSS L1
+
+> `*` B2I 使用 B1I 接收链做基带等效验证（同 2046 码 + D1/NH20）；1207.14 MHz 射频载波仍需 UB482/其他接收机验证。
 
 ## 2. 工具与适配
 
@@ -51,8 +56,10 @@
 |---|---|---|
 | GPS L1 链路对照 | ✅ PASS | 60 s，7 used，3D Fix，C/N0 47.0 |
 | QZSS 星历 | ✅ 手机 `eph=true` | 5 PRN，C/N0 49.4，150 s，`--require-eph QZS` PASS |
-| QZSS PVT | 🟡 `used=0` | 手机 PVT 不单独使用 QZSS |
+| QZSS `used>0` | ✅ GPS+QZSS 诊断 | QZS 3 used、3D Fix、`35.6762/139.6503` |
 | GLONASS G1 手机 | ✅ PASS | 7 used，3D Fix，位置 -1.2864/36.8172，C/N0 50.6 |
+| GLONASS G2 文件级 | ✅ PASS | 7 星，7275 PVT，2D 1.1 m / 3D 25.9 m |
+| BeiDou B2I 基带 | ✅ PASS | 12 星，1929 PVT，2D 18.2 m / 3D 66.7 m（B1I 链） |
 | GPS L5 单发手机 | ⛔ 未捕获 | 手机 L5 需要 L1 辅助/双频场景 |
 | GAL E5a 单发手机 | ⛔ 未捕获 | 20.46 Msps underflows=0，但手机无 E5a |
 | BDS B2a 单发手机 | ⛔ 未捕获 | 20.46 Msps underflows=0，但手机无 B2a |
@@ -63,8 +70,9 @@
 
 | 优先级 | 任务 | 验收 |
 |---|---|---|
-| P1 | QZSS `used>0`：UB482 QZSS signal group，或 GPS+QZSS 诊断组合 | 至少 1 颗 QZS `used>0` |
-| P1 | GPS L5 / GAL E5a / BDS B2a：主频+副频诊断场景 | 副频可见且 C/N0 达标 |
+| P1 | GPS L5 / GAL E5a / BDS B2a：主频+副频诊断组合（L1+L5、E1+E5a、B1I+B2a） | 副频可见且 C/N0 达标 |
+| P2 | B2I 射频验收：UB482 B2I 跟踪/PVT（当前天线 OFF） | B2I 跟踪或 PVT |
 | P2 | GLONASS G1 动态/长时 | 轨迹/速度误差达标 |
-| P2 | GLONASS G2 | 生成 + GNSS-SDR/接收机 |
+| P2 | GLONASS G2 手机/UB482 射频验收 | `eph=true` / `used>0` |
+| P3 | SDR 抽象落地：HackRF / bladeRF / Pluto 实际驱动 | 至少一个非 UHD 驱动能发射 |
 | P3 | L1C/B1C/B2b | PocketSDR/UM98x 接收链 |
