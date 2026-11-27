@@ -384,11 +384,13 @@ fn qzss_almanac_words(
     let e_ref = if geo { 0.0 } else { 0.06 };
     let i_ref = if geo { 0.0 } else { 0.25 };
     let toa = ((sf_start_tow / 4096.0).round() as i64).rem_euclid(256) as u32;
-    put(0, 6); // L1 C/A healthy
-    put(signed(eph.e - e_ref, 2f64.powi(-21), 16), 16);
+    // QZSS almanac page order differs from GPS:
+    // toa, e, di, OmegaDot, SV health (8 bits), A, Omega0, omega, M0, af0, af1.
     put(toa, 8);
+    put(signed(eph.e - e_ref, 2f64.powi(-21), 16), 16);
     put(signed(eph.i0 / PI - i_ref, 2f64.powi(-19), 16), 16);
     put(signed(eph.omega_dot / PI, 2f64.powi(-38), 16), 16);
+    put(0, 8); // SV health: L1 C/A healthy
     put(((eph.sqrt_a / 2f64.powi(-11)) as u32) & 0xFF_FFFF, 24);
     put(signed(eph.omega0 / PI, 2f64.powi(-23), 24), 24);
     put(signed(eph.omega / PI, 2f64.powi(-23), 24), 24);
