@@ -34,6 +34,7 @@ class QuickStart(BaseModel):
     gain: float | None = Field(default=None, ge=0, le=89.75)
     atten_db: float | None = Field(default=None, ge=0, le=90)
     tx: bool | None = None
+    tx_channel: int | None = Field(default=None, ge=0, le=1)
     loop: bool | None = None
     start: str | None = None
     name: str | None = None

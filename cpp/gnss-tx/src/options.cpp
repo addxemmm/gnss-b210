@@ -103,6 +103,12 @@ Options parse_options(int argc, char** argv) {
             opts.start_delay = parse_number("--start-delay", take_value("--start-delay"));
         } else if (name == "--mcr") {
             opts.mcr = parse_number("--mcr", take_value("--mcr"));
+        } else if (name == "--channel") {
+            const double channel = parse_number("--channel", take_value("--channel"));
+            if (channel != 0.0 && channel != 1.0) {
+                throw UsageError("--channel must be 0 or 1");
+            }
+            opts.channel = static_cast<std::size_t>(channel);
         } else if (name == "--tx") {
             if (has_inline_value) {
                 throw UsageError("--tx takes no value");
@@ -231,6 +237,7 @@ std::string usage_text() {
         "  --duration <s>     Transmission duration (default: 30)\n"
         "  --start-delay <s>  Timed-start delay from now (default: 3)\n"
         "  --mcr <hz>         Master clock rate; 0 or omitted = UHD default\n"
+        "  --channel <0|1>    TX channel (0 = TX/RX A, 1 = TX/RX B; default 0)\n"
         "  --loop             Repeat the file until --duration is reached\n"
         "  --tx               Actually transmit (requires GNSS_ALLOW_TX=1)\n"
         "  --dry-run          Validate only; this is the default (device is not opened)\n"

@@ -25,6 +25,7 @@ struct Options {
     double duration = 30.0;
     double start_delay = 3.0;
     double mcr = 0.0;  // 0 = leave the UHD default master clock rate
+    std::size_t channel = 0;  // B210 TX channel (0 = TX/RX A, 1 = TX/RX B)
     bool tx = false;
     bool loop = false;
     bool dry_run = true;

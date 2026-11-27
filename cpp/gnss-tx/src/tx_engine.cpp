@@ -45,26 +45,26 @@ void TxEngine::configure() {
     if (opts_.mcr > 0.0) {
         usrp_->set_master_clock_rate(opts_.mcr);
     }
-    usrp_->set_tx_rate(opts_.rate);
-    usrp_->set_tx_freq(uhd::tune_request_t(opts_.freq));
-    usrp_->set_tx_gain(opts_.gain);
-    usrp_->set_tx_bandwidth(opts_.bandwidth);
-    usrp_->set_tx_antenna("TX/RX");
+    usrp_->set_tx_rate(opts_.rate, opts_.channel);
+    usrp_->set_tx_freq(uhd::tune_request_t(opts_.freq), opts_.channel);
+    usrp_->set_tx_gain(opts_.gain, opts_.channel);
+    usrp_->set_tx_bandwidth(opts_.bandwidth, opts_.channel);
+    usrp_->set_tx_antenna("TX/RX", opts_.channel);
 
-    const auto tx_info = usrp_->get_usrp_tx_info(0);
+    const auto tx_info = usrp_->get_usrp_tx_info(opts_.channel);
     std::cout << "device: " << usrp_->get_mboard_name(0)
               << " serial=" << serial_from_info(tx_info) << "\n";
 
     const double actual_mcr = usrp_->get_master_clock_rate();
-    const double actual_rate = usrp_->get_tx_rate();
-    const double actual_freq = usrp_->get_tx_freq();
-    const double actual_gain = usrp_->get_tx_gain();
-    const double actual_bw = usrp_->get_tx_bandwidth();
-    const std::string actual_antenna = usrp_->get_tx_antenna();
+    const double actual_rate = usrp_->get_tx_rate(opts_.channel);
+    const double actual_freq = usrp_->get_tx_freq(opts_.channel);
+    const double actual_gain = usrp_->get_tx_gain(opts_.channel);
+    const double actual_bw = usrp_->get_tx_bandwidth(opts_.channel);
+    const std::string actual_antenna = usrp_->get_tx_antenna(opts_.channel);
 
-    std::cout << "tx0: mcr=" << format_sps(actual_mcr)
+    std::cout << "tx" << opts_.channel << ": mcr=" << format_sps(actual_mcr)
               << " (requested " << (opts_.mcr > 0.0 ? format_sps(opts_.mcr) : "auto") << ")\n";
-    std::cout << "tx0: rate=" << format_sps(actual_rate)
+    std::cout << "tx" << opts_.channel << ": rate=" << format_sps(actual_rate)
               << " freq=" << format_hz(actual_freq)
               << " gain=" << std::fixed << std::setprecision(2) << actual_gain << " dB"
               << " bw=" << format_hz(actual_bw)
@@ -79,7 +79,7 @@ void TxEngine::configure() {
     }
 
     uhd::stream_args_t stream_args("sc16", "sc16");
-    stream_args.channels = std::vector<std::size_t>{0};
+    stream_args.channels = std::vector<std::size_t>{opts_.channel};
     tx_stream_ = usrp_->get_tx_stream(stream_args);
     max_samps_ = tx_stream_->get_max_num_samps();
 

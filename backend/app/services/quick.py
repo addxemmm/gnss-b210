@@ -416,6 +416,9 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "beidou_b3i": b3i,
         "no_gps": signal.startswith(("Galileo", "BeiDou", "GLONASS", "QZSS")),
         "atten_db": atten,
+        "tx_channel": int(
+            req.get("tx_channel") if req.get("tx_channel") is not None else 0
+        ),
         "quick": True,
         "mode": req["mode"],
         "loop": bool(req.get("loop") if req.get("loop") is not None else doc["loop"]),
@@ -771,6 +774,8 @@ def _spawn_live_tx(
         str(LIVE_TX_CAP_S),
         "--mcr",
         str(mcr),
+        "--channel",
+        str(int(params.get("tx_channel", 0))),
         "--start-delay",
         "2",
         "--tx",
@@ -981,6 +986,8 @@ def _launch_tx(
         str(duration),
         "--mcr",
         str(mcr),
+        "--channel",
+        str(int(params.get("tx_channel", 0))),
         "--start-delay",
         "2",
         "--tx",
