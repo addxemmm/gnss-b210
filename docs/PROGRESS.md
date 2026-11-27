@@ -3,6 +3,8 @@
 > 最后更新：2026-11-27
 > 维护规则：每轮任务结束后更新本表；详细证据见 `docs/VALIDATION.md`，实现细节见 `docs/STATUS.md`。
 >
+> 可视化大表：`docs/PROGRESS_TABLE.html` · Markdown 大表：`docs/PROGRESS_TABLE.md`
+>
 > 图例：✅ 通过 · 🟡 部分通过/待补测 · ⛔ 未通过/不支持 · — 硬件不适用
 
 ## 1. 信号总览

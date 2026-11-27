@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GNSS-B210 开发 / 适配 / 验证总表</title>
+<style>
+  :root {
+    --bg: #f4f7fb;
+    --card: #ffffff;
+    --ink: #0f172a;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --head: #0f172a;
+    --accent: #2563eb;
+    --ok-bg: #dcfce7;
+    --ok-ink: #166534;
+    --part-bg: #fef3c7;
+    --part-ink: #92400e;
+    --no-bg: #fee2e2;
+    --no-ink: #991b1b;
+    --na-bg: #e2e8f0;
+    --na-ink: #475569;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: linear-gradient(180deg, #eef4ff 0, var(--bg) 260px);
+    color: var(--ink);
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1500px; margin: 0 auto; padding: 28px 22px 60px; }
+  header.hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #0e7490 100%);
+    color: #fff;
+    border-radius: 20px;
+    padding: 28px 30px;
+    box-shadow: 0 18px 40px rgba(15, 23, 42, .18);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  header.hero h1 { margin: 0; font-size: 27px; letter-spacing: .02em; }
+  header.hero p { margin: 8px 0 0; color: #c7d2fe; font-size: 13px; }
+  .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 10px; border-radius: 999px;
+    background: rgba(255,255,255,.14); color: #e0e7ff;
+    font-size: 12px; border: 1px solid rgba(255,255,255,.18);
+    white-space: nowrap;
+  }
+  .summary {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px; margin: 20px 0 24px;
+  }
+  .stat {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; padding: 16px 18px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, .05);
+  }
+  .stat .label { color: var(--muted); font-size: 12px; }
+  .stat .value { font-size: 26px; font-weight: 700; letter-spacing: -.02em; margin-top: 4px; }
+  .stat .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .stat.accent { background: linear-gradient(135deg, #eff6ff, #ffffff); border-color: #bfdbfe; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 16px; box-shadow: 0 8px 24px rgba(15, 23, 42, .06);
+    overflow: hidden; margin-top: 22px;
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #ffffff, #f8fafc);
+  }
+  .card-head h2 { margin: 0; font-size: 17px; }
+  .card-head .sub { color: var(--muted); font-size: 12px; }
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 1320px; }
+  thead th {
+    position: sticky; top: 0; z-index: 2;
+    background: var(--head); color: #e2e8f0;
+    font-size: 12px; font-weight: 600; letter-spacing: .02em;
+    padding: 11px 10px; text-align: center; white-space: nowrap;
+    border-bottom: 1px solid #1e293b;
+  }
+  thead th.left { text-align: left; }
+  tbody td {
+    padding: 10px; border-bottom: 1px solid var(--line);
+    text-align: center; vertical-align: middle;
+    background: #fff;
+  }
+  tbody td.left { text-align: left; }
+  tbody tr:nth-child(even) td { background: #f8fafc; }
+  tbody tr:hover td { background: #eff6ff; }
+  tbody tr:last-child td { border-bottom: 0; }
+  .num { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .signal { font-weight: 650; white-space: nowrap; }
+  .sys { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .freq { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .note { text-align: left; min-width: 260px; color: #334155; font-size: 12.5px; }
+  .tag {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 34px; padding: 3px 8px; border-radius: 999px;
+    font-size: 12px; font-weight: 650; white-space: nowrap;
+  }
+  .ok   { background: var(--ok-bg);   color: var(--ok-ink); }
+  .part { background: var(--part-bg); color: var(--part-ink); }
+  .no   { background: var(--no-bg);   color: var(--no-ink); }
+  .na   { background: var(--na-bg);   color: var(--na-ink); }
+  .cell { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .cell small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .cell.left { align-items: flex-start; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; padding: 14px 20px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); background: #fbfdff; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .dot.ok { background: #22c55e; } .dot.part { background: #f59e0b; }
+  .dot.no { background: #ef4444; } .dot.na { background: #94a3b8; }
+  .foot { color: var(--muted); font-size: 12px; margin-top: 18px; }
+  .foot code { background: #e2e8f0; border-radius: 5px; padding: 1px 5px; }
+  @media (max-width: 720px) {
+    .wrap { padding: 16px 10px 40px; }
+    header.hero { padding: 20px; border-radius: 14px; }
+    header.hero h1 { font-size: 21px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div>
+      <h1>GNSS-B210 开发 / 适配 / 验证总表</h1>
+      <p>静态定位与动态运动分开统计 · 接收机 / 手机 / 16 个信号 · 2026-11-27</p>
+    </div>
+    <div class="hero-meta">
+      <span class="chip">USRP B210 · USB 3.0</span>
+      <span class="chip">Mi 10 · Android 13</span>
+      <span class="chip">UB482 · 在线</span>
+      <span class="chip">16 信号</span>
+    </div>
+  </header>
+
+  <section class="summary">
+    <div class="stat"><div class="label">代码实现</div><div class="value">16 / 16</div><div class="hint">全部完成</div></div>
+    <div class="stat"><div class="label">自研自检</div><div class="value">16 / 16</div><div class="hint">码 / 电文 / 相关峰</div></div>
+    <div class="stat accent"><div class="label">接收机静态 PASS</div><div class="value">11 / 16</div><div class="hint">GNSS-SDR 文件级</div></div>
+    <div class="stat"><div class="label">手机静态端到端</div><div class="value">4 / 16</div><div class="hint">+ QZSS 组合 PVT</div></div>
+    <div class="stat"><div class="label">手机动态端到端</div><div class="value">3 / 16</div><div class="hint">GPS / GAL / B1I</div></div>
+    <div class="stat"><div class="label">QZSS used</div><div class="value">3</div><div class="hint">GPS+QZSS 3D Fix</div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>总表：代码、接收机、手机（静态 / 动态）</h2>
+      <div class="sub">绿色=通过 · 黄色=待补测 · 红色=未通过 · 灰色=硬件不适用</div>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th class="left">系统 / 信号</th>
+            <th>频点<br>MHz</th>
+            <th>最小 fs<br>Msps</th>
+            <th>代码</th>
+            <th>自检</th>
+            <th>接收机<br>静态</th>
+            <th>接收机<br>动态</th>
+            <th>手机<br>静态</th>
+            <th>手机<br>动态</th>
+            <th class="left">结论 / 下一步</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="num">1</td>
+            <td class="left"><div class="signal">GPS L1 C/A</div><div class="sys">GPS</div></td>
+            <td class="freq">1575.42</td><td>2.5</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>SDR / UB482 24 m</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>3D Fix · 3.8 m</small></div></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>2.2 km · 43 km/h</small></div></td>
+            <td class="note"><b>端到端完成</b><br>静态与动态均已实测</td>
+          </tr>
+          <tr>
+            <td class="num">2</td>
+            <td class="left"><div class="signal">GPS L1C</div><div class="sys">GPS</div></td>
+            <td class="freq">1575.42</td><td>2.046</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><span class="tag no">⛔</span></td><td><span class="tag no">⛔</span></td>
+            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td class="note">自检 only；需 PocketSDR / UM98x</td>
+          </tr>
+          <tr>
+            <td class="num">3</td>
+            <td class="left"><div class="signal">GPS L2C</div><div class="sys">GPS</div></td>
+            <td class="freq">1227.60</td><td>2.046</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 26.9 m</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td class="note">文件级 PASS；UB482 需 L1 辅助</td>
+          </tr>
+          <tr>
+            <td class="num">4</td>
+            <td class="left"><div class="signal">GPS L5</div><div class="sys">GPS</div></td>
+            <td class="freq">1176.45</td><td>20.46</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 80.3 m</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td><div class="cell"><span class="tag no">⛔</span><small>单发未捕获</small></div></td>
+            <td><span class="tag no">⛔</span></td>
+            <td class="note">需 L1+L5 诊断组合</td>
+          </tr>
+          <tr>
+            <td class="num">5</td>
+            <td class="left"><div class="signal">Galileo E1</div><div class="sys">Galileo</div></td>
+            <td class="freq">1575.42</td><td>2.5</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>静态 + 动态</small></div></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>7/7 · 9.9 m</small></div></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>240 s · 10 m/s</small></div></td>
+            <td class="note"><b>端到端完成</b><br>静态与动态均已实测</td>
+          </tr>
+          <tr>
+            <td class="num">6</td>
+            <td class="left"><div class="signal">Galileo E5a</div><div class="sys">Galileo</div></td>
+            <td class="freq">1176.45</td><td>20.46</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 12.8 m</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td><div class="cell"><span class="tag no">⛔</span><small>单发未捕获</small></div></td>
+            <td><span class="tag no">⛔</span></td>
+            <td class="note">需 E1+E5a 诊断组合</td>
+          </tr>
+          <tr>
+            <td class="num">7</td>
+            <td class="left"><div class="signal">Galileo E5b</div><div class="sys">Galileo</div></td>
+            <td class="freq">1207.14</td><td>20.46</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 36.5 m</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td class="note">文件级 PASS；UB482 可试 E5b</td>
+          </tr>
+          <tr>
+            <td class="num">8</td>
+            <td class="left"><div class="signal">BeiDou B1I</div><div class="sys">BeiDou</div></td>
+            <td class="freq">1561.098</td><td>4.092</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>SDR</small><small>UB482 8 星 / PVT 不足</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>10/10 · 9.9 m</small></div></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>150 s 路线</small></div></td>
+            <td class="note"><b>端到端完成</b><br>UB482 PVT 待查</td>
+          </tr>
+          <tr>
+            <td class="num">9</td>
+            <td class="left"><div class="signal">BeiDou B1C</div><div class="sys">BeiDou</div></td>
+            <td class="freq">1575.42</td><td>2.046</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><span class="tag no">⛔</span></td><td><span class="tag no">⛔</span></td>
+            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td class="note">自检 only</td>
+          </tr>
+          <tr>
+            <td class="num">10</td>
+            <td class="left"><div class="signal">BeiDou B2a</div><div class="sys">BeiDou</div></td>
+            <td class="freq">1176.45</td><td>20.46</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><span class="tag no">⛔</span></td><td><span class="tag no">⛔</span></td>
+            <td><div class="cell"><span class="tag no">⛔</span><small>单发未捕获</small></div></td>
+            <td><span class="tag no">⛔</span></td>
+            <td class="note">需 B1I+B2a 诊断组合</td>
+          </tr>
+          <tr>
+            <td class="num">11</td>
+            <td class="left"><div class="signal">BeiDou B2b</div><div class="sys">BeiDou</div></td>
+            <td class="freq">1207.14</td><td>20.46</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><span class="tag no">⛔</span></td><td><span class="tag no">⛔</span></td>
+            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td class="note">自检 only</td>
+          </tr>
+          <tr>
+            <td class="num">12</td>
+            <td class="left"><div class="signal">BeiDou B3I</div><div class="sys">BeiDou</div></td>
+            <td class="freq">1268.52</td><td>20.46</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 11.4 m</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td class="note">文件级 PASS</td>
+          </tr>
+          <tr>
+            <td class="num">13</td>
+            <td class="left"><div class="signal">GLONASS G1 C/A</div><div class="sys">GLONASS</div></td>
+            <td class="freq">1602 中心</td><td>10</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 10.1 m</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>7 used / 3D Fix</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td class="note">静态 PASS；<b>动态下一轮 P1</b></td>
+          </tr>
+          <tr>
+            <td class="num">14</td>
+            <td class="left"><div class="signal">QZSS L1 C/A</div><div class="sys">QZSS</div></td>
+            <td class="freq">1575.42</td><td>2.5</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag no">⛔</span><small>SDR 无链</small><small>UB482 0 星</small></div></td>
+            <td><span class="tag no">⛔</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>QZS 3 used</small><small>GPS+QZSS</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td class="note"><b>QZSS used&gt;0 已过</b><br>动态下一轮 P1</td>
+          </tr>
+          <tr>
+            <td class="num">15</td>
+            <td class="left"><div class="signal">GLONASS G2 C/A</div><div class="sys">GLONASS</div></td>
+            <td class="freq">1246 中心</td><td>10</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 25.9 m</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td class="note">文件级 PASS；手机/UB482 待测</td>
+          </tr>
+          <tr>
+            <td class="num">16</td>
+            <td class="left"><div class="signal">BeiDou B2I</div><div class="sys">BeiDou</div></td>
+            <td class="freq">1207.14</td><td>4.092</td>
+            <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
+            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 66.7 m*</small></div></td>
+            <td><span class="tag part">🟡</span></td>
+            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td class="note">基带等效 PASS；RF 待 UB482</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="legend">
+      <span><i class="dot ok"></i>✅ 通过</span>
+      <span><i class="dot part"></i>🟡 部分通过 / 待补测</span>
+      <span><i class="dot no"></i>⛔ 未通过 / 不支持</span>
+      <span><i class="dot na"></i>— 硬件不适用</span>
+    </div>
+  </section>
+
+  <p class="foot">
+    * B2I 复用 B1I 2046 码 + D1/NH20，当前用 B1I 接收链做基带等效验证；1207.14 MHz 射频载波仍需 UB482/其他接收机。<br>
+    数据来源：<code>docs/PROGRESS.md</code> · <code>docs/VALIDATION.md</code> · <code>docs/STATUS.md</code>
+  </p>
+
+</div>
+</body>
+</html>
