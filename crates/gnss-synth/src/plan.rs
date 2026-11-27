@@ -262,6 +262,8 @@ pub fn select_qzss(
         let mut eph = eph.clone();
         // L1 C/A is healthy (bit 0 clear); the LNAV health word is a single bit.
         eph.health = 0;
+        // QZSS fixes the two IODC MSBs to 00 (IS-QZSS 4.1.2.7).
+        eph.iodc &= 0xFF;
         let g = solve_geometry(&eph, rx, start.absolute(), (lat, lon));
         if g.el < elevation_mask_deg {
             continue;
