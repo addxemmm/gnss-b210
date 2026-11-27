@@ -5,7 +5,7 @@
 > **2026-11-27 摘要**
 >
 > - 单信号 14 个：GPS L1 C/A/L1C/L2C/L5；Galileo E1/E5a/E5b；BeiDou B1I/B1C/B2a/B2b/B3I；GLONASS G1；QZSS L1 C/A。
-> - GNSS-SDR PASS 9 个；手机端到端 3 个（GPS L1、Galileo E1、B1I）；QZSS/GLONASS 只到可见性；UB482 目前只跟踪 GPS。
+> - GNSS-SDR PASS 9 个；手机端到端 3 个（GPS L1、Galileo E1、B1I）；QZSS 已实现手机可见 + `eph=true`（`used=0`）；GLONASS 只到可见性；UB482 目前只跟踪 GPS。
 > - 存储 v2：`config/inputs/library/runs/tmp/archive`；星历 `library/ephemeris/`；任务 `runs/`。
 > - B210 USB3 5000M；`gnss-tx --channel 0|1`；QZSS 电文（专用码/历书/epoch-health/IODC/AODO）已实现。
 > - **手机验证链**：GNSScope 1.2.0（ADB Intent + tag + 前台锁屏采集），`phone_validate.py` 一键安装/采集/拉日志/判定，`receiver_probe.py phone --truth` 对 truth.csv 做时间匹配与水平/速度误差。
@@ -125,10 +125,11 @@
 - **2026-11-24 逐段运动**：路径队列每段可单独设置速度与停留秒数；后端按段限制速度、在停留点减速停车再起步，非停留段连续通过；保存/加载路线会保留逐段参数。非持续任务自动把 duration 延长到覆盖整条路线，避免路线被截断。已用两段路线（10 m/s + 停 20 s + 3 m/s）验证 truth 速度/位置与时间戳严格递增。
 - 默认参数：自动使用最新星历（当前 `eph_3a7775a968`），起始时间选“当前时间”；2.5 Msps、gain 85、数字衰减 0、MCR 40；右键菜单可一键启动静态持续模拟。
 - **2026-11-27 手机验证链实测（Mi 10 / Android 13 / adb `e03e3272`）**：GNSScope 1.2.0 通过显式 Intent 启停；`tag` 写入 session_start 和每条 state；锁屏 15 s 期间仍每秒写 state（`bg_smoke` 24 条）；`phone_validate.py` 全流程（安装→授权→采集 35 s→锁屏→停止→拉日志→判定）PASS，`--band-only --require GPS:1575.42` 在室内真实天空看到 1 颗 GPS、C/N0 26.8；`python -m pytest python/tests -q` 13 项通过。
+- **2026-11-27 QZSS 手机验证突破**：修复 RINEX QZO 偏心率上限（0.05→0.10）、retime 保留全部 QZSS、AODO 改为 ICD 的 `11111`（31）、补 SV56/61 UTC/电离层页，并新增 `--qzss-ignore-health` 台架选项。B210 以东京 35.6762/139.6503、6 颗 QZSS、gain 85、C/N0 50 发射 150 s；Mi 10 看到 **5 颗 QZS、C/N0 最高 49.4、`eph=true`（2010 条、5 PRN）、`alm=true`**，`phone_validate --require-eph QZS` PASS；但 `used=0`、无 fix，手机 PVT 不单独使用 QZSS。
 
 ## 下一步
 
-1. Galileo：修 word 5 的 IONO/健康字段；做 10–30 分钟长时、高动态验证；确认手机完整 12 分钟历书周期后 `alm=true`。
+1. QZSS：手机已能解星历（`eph=true`，5 PRN），下一步做 `used>0`：恢复 UB482 QZSS signal group，或在允许时做 GPS+QZSS 组合场景。
 2. 继续多星座：BeiDou D1 UTC/系统时差、子帧 5 第 7/8 页的 1–30 健康字、GEO D2；B1C/B2a/B2b 接收机验收（PocketSDR / 商用终端）；GPS L1C、Galileo E5a 已完成。
 3. GPS L5 已通过 GNSS-SDR 静态 90 s（80.3 m 3D）；下一步做 150 s 运动轨迹、长时/多星和手机 L5 验收（需支持 L1+L5 的机型）。
 4. BeiDou B1I 静态/动态已确认；下一步固化 89.75 dB / `bds_max_sat=10` 推荐参数，并做长时间稳定性。

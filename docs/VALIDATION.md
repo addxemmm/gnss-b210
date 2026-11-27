@@ -77,15 +77,15 @@
 | BeiDou | B2b | 1207.14 | 20.46 | 40.92 | ✅ | ✅ | ⛔ 无链 | ⛔ B2I≠B2b | ⛔ | 仅自检 |
 | BeiDou | B3I | 1268.52 | 20.46 | 40.92 | ✅ | ✅ | ✅ 11.4 m | ⛔ | ⛔ | IQ 层 PASS；USB3 已恢复，待复测 |
 | GLONASS | G1 C/A | 1602.0 中心 | 10 | 40 | ✅ | ✅ | ✅ 10.1 m | 🟡 待测 | 🟡 真星空已用 | IQ 层 PASS；USB3 可用，手机仅见频点 |
-| QZSS | L1 C/A | 1575.42 | 2.5 | 40 | ✅ | ✅ | 待测 | 待测 | 🟡 可见 1–5/eph=0 | 专用 C/A 码 + LNAV 历书已实现；手机未解星历 |
+| QZSS | L1 C/A | 1575.42 | 2.5 | 40 | ✅ | ✅ | 待测 | 待测 | 🟡 5 颗/eph=true/used=0 | 专用 C/A 码 + LNAV 历书/UTC/iono 已实现；手机已解星历，PVT 不单用 QZSS |
 
 统计：
 
 - 代码实现：14/14。
 - 自研自检：14/14。
 - GNSS-SDR：9/14 PASS；4 个无接收链（L1C/B1C/B2a/B2b），QZSS 当前版本无捕获链，按自检 + 手机可见性判定。
-- 真实硬件端到端定位：3/14（GPS L1、GAL E1、BDS B1I）；GLONASS G1 仅真星空可用，仿真待测。
-- 可通过现有两台接收机新增的硬件验证：**GPS L2C、GAL E5b、GLO G1、GPS L1、GAL E1、BDS B1I**（UB482 + 手机），以及 L5/E5a/B2a 的“可见性”验证。
+- 真实硬件端到端定位：3/14（GPS L1、GAL E1、BDS B1I）；GLONASS G1 仅真星空可用，仿真待测；QZSS 手机已到“可见 + 解星历”，但 `used=0`，PVT 待 UB482/组合场景。
+- 可通过现有两台接收机新增的硬件验证：**GPS L2C、GAL E5b、GLO G1、GPS L1、GAL E1、BDS B1I**（UB482 + 手机），以及 L5/E5a/B2a 的“可见性”验证和 QZSS 的“可见 + 星历”验证。
 
 ## 4. 验证计划
 
@@ -320,49 +320,71 @@ date,signal,fs,freq,receiver,fix,used,cn0_max,err_3d_m,result,log
 
 实现内容：
 
-- RINEX `J` 记录解析（PRN 1–10），纳入 retime，并优先保留 L1 C/A 健康记录。
+- RINEX `J` 记录解析（PRN 1–10），纳入 retime；QZO 轨道偏心率可达 0.075，
+  因此 QZSS 记录使用 0.10 的上限（GPS 仍为 0.05）。
 - QZSS 专用 C/A 码（PRN 193–202），按 IS-QZSS-PNT Table 3.2.2-2 的 G2 初始状态生成；
   单测 `qzss_first_chips_match_icd` 对 193–202 的前 10 chip 全部通过，且确认不等于 GPS 8 码。
-- QZSS LNAV 子帧 4/5：
-  - Data ID = 3，SV ID = 8（PRN 200）历书页；
-  - Data ID = 3，SV ID = 51 的历书 epoch/health 页；
-  - IODC 两个 MSB 固定为 00；AODO 使用 QZSS 合法值 30（27000 s）。
-- `gnss-sim --qzss`、CLI/API/Web 的 `QZSS L1 C/A` 选项、profile、MCR 40 MHz。
+- QZSS LNAV 子帧 4/5（Data ID = 3）：
+  - SV ID 1–10：各 QZSS 卫星历书页；
+  - SV ID 51：历书 epoch/health 页；
+  - SV ID 56/61：广域/日本近邻电离层 + UTC 参数页（与 GPS 页 18 布局相同）；
+  - 四帧循环覆盖历书、UTC、电离层页。
+- IODC 两个 MSB 固定为 00；**AODO 固定为 `11111`（31，未使用）**，与
+  IS-QZSS-PNT Table 4.1.2-16 一致（此前误用 30，会导致手机不解星历）。
+- `--qzss-ignore-health`：台架测试时忽略 RINEX 的 L1 C/A health 位并强制健康，
+  用于在只有 2 颗健康 QZSS 的星历日也能验证码/电文/PVT 链路。
+- `gnss-sim --qzss`、CLI/API/Web 的 `QZSS L1 C/A` 选项、profile、MCR 40 MHz；
+  `quick/start` 支持 `qzss_ignore_health`。
 
-服务器生成验证（东京 35.6762N, 139.6503E）：
+服务器生成验证（东京 35.6762N, 139.6503E，`--qzss-ignore-health`）：
 
 ```text
-PRN 200  az 221.25  el 48.75  range 37149 km  C/N0 45
-truth: QZSS,L1 C/A,200
+PRN 194  az 162.5  el 70.4  C/N0 45
+PRN 196  az 202.5  el 53.2
+PRN 199  az 201.0  el 46.5
+PRN 201  az 120.0  el 27.4
+PRN 200  az 243.3  el 24.2
+PRN 195  az 178.6  el  5.6
+truth: QZSS,L1 C/A,194/195/196/199/200/201
 SigMF: gnss:constellation=QZSS, gnss:signal=L1 C/A
 ```
 
-手机（Mi 10 / GNSScope）验证：
+手机（Mi 10 / GNSScope 1.2.0）验证（2026-11-27，gain 85 / C/N0 50 / 150 s）：
 
 | 阶段 | 手机结果 |
 |---|---|
-| 使用 GPS 码（错误实现） | 识别为 GPS 8，eph=true，不定位 |
-| 改为 QZSS 专用码 | 识别为 SBA 135/137，C/N0≈35 |
-| 加 QZSS 历书页 | 偶发出现 QZS 1–2，eph=0 |
-| 加历书 epoch/health + IODC + AODO | gain 75 时 QZS 1–5，C/N0 28–30，eph=0，used=0 |
+| GPS 码（错误实现，早期） | 识别为 GPS 8，eph=true，不定位 |
+| QZSS 专用码 + 历书 | 识别为 QZS，eph=0 |
+| 加 QZO 解析、UTC/iono 页、AODO=31 | **QZS 5 颗可见，C/N0 最高 49.4，eph=true（2010 条记录，5 PRN），alm=true** |
+| 同一次采集 | `used=0`、无 fix（手机 PVT 不单独使用 QZSS） |
+
+自动判定：
+
+```powershell
+python python/phone_validate.py --serial e03e3272 --seconds 120 --tag qzss `
+  --band-only --require QZS:1575.42 --require-eph QZS --min-cn0 15
+```
+
+PASS：`QZS 1575.420 MHz` 出现 ≥10 个 state、C/N0 达标，且 `eph` 记录 >0。
 
 结论：
 
-- QZSS 信号在手机侧确实被接收（QZS 出现、SBS 也抢占），但 QZSS 引擎没有解出星历；
-- 手机同时看到 8 颗真实 SBAS，模拟 QZSS 的 C/N0 只有 28–30，明显低于真实 SBAS 的 36；
-  说明当前 B210→手机的耦合偏弱，不能把“未解星历”单独归因于 QZSS 电文；
-- QZSS 的码、历书、epoch/health、IODC/AODO 已按 ICD 补齐，剩余待验证项是手机 QZSS
-  解码器/耦合，以及 UB482 的 QZSS 跟踪（需要先恢复其 signal group 或换 UB482 验证）。
+- QZSS 码、LNAV 历书、epoch/health、UTC/电离层页、IODC/AODO 已按 ICD 打通；
+  手机能够解出 QZSS 星历，这是此前 `eph=0` 的根因修复。
+- Mi 10 的 PVT 仍不把 QZSS 单独纳入解算（`used=0`），因此 QZSS-only 无法用手机
+  验收定位；`used>0` 需要 UB482/QZSS 接收机或 GPS+QZSS 组合场景（当前单信号原则不启用）。
+- UB482 当前 5001 可连接但 0 星、仅 `GPGSA/GPGSV`，QZSS signal group 仍未生效；
+  QZSS 硬件定位验收继续挂在 UB482/其他接收机上。
 
 ## 9. 下一步计划表（2026-11-27）
 
-环境备注：B210 已恢复 **USB3 5000M**，20.46 Msps 可用（underflow≈0–1）；B210 两路 TX 共 LO，`--channel 0|1` 只选端口；手机走 USB ADB `e03e3272`；UB482 `192.168.100.237` 目前连接超时，需恢复在线。
+环境备注：B210 当前 `uhd_usrp_probe` 报 **USB 2.0**（480 Mbps），2.5 Msps QZSS/GPS 可用，20.46 Msps 需恢复 USB3；B210 两路 TX 共 LO，`--channel 0|1` 只选端口；手机走 USB ADB `e03e3272`；UB482 `192.168.100.237` 已在线（5001/5002 可连），但当前 0 星、仅 `GPGSA/GPGSV`。
 
 | 优先级 | 任务 | 验收 | 依赖 |
 |---|---|---|---|
-| P0 | 交接自检：`doctor.sh`、`build.sh`、`pytest`、`npm build`；确认 `library/ephemeris` | 服务健康、测试全绿、`quick/defaults` 路径正确 | main `7d2f356` |
-| P1 | QZSS 剩余页：UTC/电离层（SV56/61）；必要时补 QZSS TLM/ISF | QZSS IQ 中 `eph=true`，手机/UB482 至少 1 颗 QZS `used>0` | 手机 QZSS 当前 `eph=0` |
-| P1 | QZSS 硬件验收：UB482 `unmask QZSS` + `MODE ROVER`；或手机稳定耦合重跑 | UB482/手机 QZS fix/`eph=true` | UB482 在线；手机靠近天线 |
+| P0 | 交接自检：`doctor.sh`、`build.sh`、`pytest`、`npm build`；确认 `library/ephemeris` | 服务健康、测试全绿、`quick/defaults` 路径正确 | main `81c3d3a` 或更新 |
+| ~~P1~~ | ~~QZSS 剩余页：UTC/电离层（SV56/61）~~ | **已完成**：QZO e>0.05、AODO=31、SV56/61、`--qzss-ignore-health`；手机 `eph=true`（5 PRN） | 2026-11-27 |
+| P1 | QZSS PVT/`used>0`：UB482 `unmask QZSS` + `MODE ROVER`，或 GPS+QZSS 组合场景 | UB482/手机至少 1 颗 QZS `used>0` | 手机 PVT 不单用 QZSS；UB482 当前 0 星 |
 | P2 | GLONASS G2：复用 G1 码/GNAV，1246 MHz，10 Msps | 生成 IQ；GNSS-SDR/UB482 捕获/跟踪 | 新增 profile/CLI/API/Web |
 | P2 | BeiDou B2I（BDS-2，1207.14 MHz） | UB482（支持 B2I）跟踪/PVT | 不要与 B2b 混淆 |
 | P2 | SBAS L1：合成 GEO + 250 bps 电文 | 手机/UB482 可见 SBAS | 中等工作量 |
