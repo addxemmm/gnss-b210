@@ -434,6 +434,29 @@ PASS：`QZS 1575.420 MHz` 出现 ≥10 个 state、C/N0 达标，且 `eph` 记�
 - G2 / B2I 的下一步只能靠 UB482 或其他接收机；手机侧判定为不支持。
 - L5 / E5a / B2a 需要主频+副频同时发射，一台 B210 共 LO 无法实现，需第二台 SDR。
 
+### 8.3 单系统 600 s 路线（2026-11-27）
+
+方法：非 loop，一次生成完整 600 s IQ（带 `truth.csv`），B210 连续发射，
+手机 `phone_validate.py --truth ... --truth-tolerance-m 50 --truth-speed-tolerance-mps 2`。
+
+| 信号 | 地点 | 匹配历元 | 水平 | 3D | 速度误差 |
+|---|---|---:|---:|---:|---:|
+| GPS L1 C/A | 内罗毕 | 5 | 4.7 m | 32.9 m | −0.02 m/s |
+| Galileo E1 | 内罗毕 | 333 | 1.0 m | 25.8 m | +0.02 m/s |
+| BeiDou B1I | 北京 | 272 | 9.3 m | 10.8 m | −0.12 m/s |
+| GLONASS G1 | 莫斯科 | 196 | 8.4 m | 23.3 m | −0.88 m/s |
+
+关键问题与结论：
+
+1. **B1I 首次失败不是生成问题**：09:42 的 600 s 运行中手机 BDS 11–13 颗、C/N0 49.7，
+   但 `eph=0`、`used=0`；同一时段生成的 120 s B1I IQ 用 GNSS-SDR 验证为
+   `Ephemeris saved / 2374 PVT / PASS`。**重启手机后重跑同一 B1I 600 s 立即 PASS**
+   （272 历元、水平 9.3 m）。说明 Mi 10 从 Galileo 切到 B1I 时 GNSS 引擎会卡在旧状态。
+2. GLONASS G1 在莫斯科 600 s 正常：7 个 FDMA 频点全部 used，速度误差 −0.88 m/s。
+3. GPS 600 s 只匹配 5 个 fix 历元（cold start + 城市路线，fix 间歇），但误差与速度达标；
+   跨分块持续流仍作为 P2 单列。
+4. 跨系统测试建议：**每次切换星座前重启手机**，否则可能出现“信号可见但 `eph=0`”的假失败。
+
 ## 9. 下一步计划表（2026-11-27）
 
 环境备注：B210 已恢复 **USB 3.0（5000M）**；2.5 Msps QZSS/GPS、10 Msps GLONASS G1/G2、20.46 Msps 均已实测 underflows=0。B210 两路 TX 共 LO，`--channel 0|1` 只选端口；手机走 USB ADB `e03e3272`；UB482 `192.168.100.237` 已在线（5001/5002 可连），但当前 0 星、仅 `GPGSA/GPGSV`。

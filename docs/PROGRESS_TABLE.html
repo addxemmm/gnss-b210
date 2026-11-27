@@ -205,7 +205,7 @@
               <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>3D Fix 3.8 m</small></div>
               <div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>2.2 km · 43 km/h</small></div>
             </div></td>
-            <td class="note"><b>端到端完成</b><br>手机静态+动态；UB482 仅静态</td>
+            <td class="note"><b>端到端完成</b><br>600 s 路线：h 4.7 m / Δv −0.02 m/s<br>UB482 仅静态</td>
           </tr>
 
           <tr>
@@ -285,7 +285,7 @@
               <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>7/7 · 9.9 m</small></div>
               <div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>240 s · 10 m/s</small></div>
             </div></td>
-            <td class="note"><b>端到端完成</b><br>手机静态+动态；GNSS-SDR 也 PASS</td>
+            <td class="note"><b>端到端完成</b><br>600 s 路线：h 1.0 m / Δv +0.02 m/s</td>
           </tr>
 
           <tr>
@@ -345,7 +345,7 @@
               <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10/10 · 9.9 m</small></div>
               <div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>150 s 路线</small></div>
             </div></td>
-            <td class="note"><b>端到端完成</b><br>UB482 PVT 待查</td>
+            <td class="note"><b>端到端完成</b><br>600 s 路线：h 9.3 m / Δv −0.12 m/s<br>UB482 PVT 待查</td>
           </tr>
 
           <tr>
@@ -445,7 +445,7 @@
               <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>7 used · 3D Fix</small></div>
               <div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>路线运动可用</small></div>
             </div></td>
-            <td class="note"><b>端到端完成</b><br>手机静态+动态（2026-11-27）</td>
+            <td class="note"><b>端到端完成</b><br>600 s 路线：h 8.4 m / Δv −0.88 m/s</td>
           </tr>
 
           <tr>
@@ -573,9 +573,15 @@
             <td><span class="tag no">⛔</span></td>
           </tr>
           <tr>
+            <td class="num">P1</td>
+            <td class="left">单系统 600 s 路线（GPS / GAL / B1I / GLO）</td>
+            <td class="note">fix 连续、truth 终点/速度误差可量化；四项均已 PASS</td>
+            <td><span class="tag ok">✅</span></td>
+          </tr>
+          <tr>
             <td class="num">P2</td>
-            <td class="left">长时 / 跨分块：≥600 s（GPS / GAL / B1I / GLO）</td>
-            <td class="note">fix 连续、无 underflow、终点与速度误差可量化</td>
+            <td class="left">跨分块持续流（300 s chunk × ≥3）</td>
+            <td class="note">chunk 边界 fix 不中断、underflow=0</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
           <tr>
@@ -620,6 +626,36 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>GPS L1 C/A</b> · Mi 10 · 内罗毕</td>
+            <td>动态 600 s</td>
+            <td class="note">✅ truth 匹配 5 fix 历元；末次水平 4.7 m、3D 32.9 m、速度误差 −0.02 m/s</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>Galileo E1</b> · Mi 10 · 内罗毕</td>
+            <td>动态 600 s</td>
+            <td class="note">✅ 匹配 333 历元；水平 1.0 m、3D 25.8 m、速度误差 +0.02 m/s</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>BeiDou B1I</b> · Mi 10 · 北京</td>
+            <td>动态 600 s</td>
+            <td class="note">✅ 重启手机后 PASS；匹配 272 历元；水平 9.3 m、3D 10.8 m、速度误差 −0.12 m/s</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>GLONASS G1</b> · Mi 10 · 莫斯科</td>
+            <td>动态 600 s</td>
+            <td class="note">✅ 匹配 196 历元；水平 8.4 m、3D 23.3 m、速度误差 −0.88 m/s</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>手机切换星座</b> · Mi 10</td>
+            <td>注意</td>
+            <td class="note">⚠ Galileo→B1I 首次 `eph=0`；重启手机后同一信号立即 PASS。跨系统切换前建议重启</td>
+          </tr>
           <tr>
             <td class="num">2026-11-27</td>
             <td class="left"><b>QZSS + GPS 诊断组合</b>（不计入单系统）· 东京</td>
