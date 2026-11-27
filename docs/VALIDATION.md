@@ -53,6 +53,8 @@
 - B1C 在 Mi 10 上基本不可见；B2b/B3I 完全不可见。
 - 手机日志里的 `location` 在 cold start 前可能还是上一次缓存位置，验收时要同时看 `fix/used`、`satellites[].used`、`nmea_utc`，并用 `--since` 限定本次测试窗口。
 - **2026-11-27（GNSScope 1.2.0）**：室内真实天空 90 min / 5175 条 state，可见 28、无 fix、最大 C/N0 36.4；新解析器把 BDS 拆成 B1I 1561.098 与 B1C 1575.42 两个频点（旧版只显示主频点）。ADB 启停、`tag`、锁屏采集和 `phone_validate.py` 全流程已验证。
+- **2026-11-27 GLONASS G1 手机端到端**：B210 10 Msps / 1602 MHz / gain 85 / C/N0 50，Nairobi；Mi 10 在 150 s 内 **GLO 7 used、3D Fix、C/N0 50.6**，位置 -1.2864/36.8172，`--band-only --require GLO:1602 --require-eph GLO` PASS。USB3 下 underflows=0。
+- **2026-11-27 GPS L5 单发手机负结果**：20.46 Msps / 1176.45 MHz，手机未出现 GPS L5（只见 L1/B1I 泄漏），说明 Mi 10 的 L5 搜索需要 L1 辅助或双频场景；信号本身 GNSS-SDR 仍 PASS。
 
 ### 2.3 GNSS-SDR（服务器）
 
@@ -67,7 +69,7 @@
 | GPS | L1 C/A | 1575.42 | 2.5 | 40 | ✅ | ✅ | ✅ | ✅ 24 m | ✅ 3D Fix | 端到端完成（UB482 本轮复测） |
 | GPS | L1C | 1575.42 | 2.046 | 40 | ✅ | ✅ | ⛔ 无链 | ⛔ | ⛔ | 仅自检 |
 | GPS | L2C | 1227.60 | 2.046 | 40.92 | ✅ | ✅ | ✅ 26.9 m | ⛔ 单发不锁 | ⛔ | IQ 层 PASS；UB482 需 L1 辅助 |
-| GPS | L5 | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ✅ 80.3 m | ⛔ | 🟡 可见未用 | IQ 层 PASS；USB3 已恢复，待复测 |
+| GPS | L5 | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ✅ 80.3 m | ⛔ | 🟡 单发未捕获 | IQ 层 PASS；USB3 20.46 Msps underflows=0；手机需 L1 辅助 |
 | Galileo | E1 | 1575.42 | 2.5 | 40 | ✅ | ✅ | ✅ | ⛔ 本轮 0 星 | ✅ 3D Fix | 端到端完成（手机）；UB482 待配置 |
 | Galileo | E5a | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ✅ 12.8 m | ⛔ E5b only | 🟡 可见未用 | IQ 层 PASS；USB3 已恢复，待复测 |
 | Galileo | E5b | 1207.14 | 20.46 | 40.92 | ✅ | ✅ | ✅ 36.5 m | 🟡 待配置 | ⛔ | IQ 层 PASS；USB3 已恢复，待 UB482 配置 |
@@ -76,7 +78,7 @@
 | BeiDou | B2a | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ⛔ 无链 | ⛔ | 🟡 可见未用 | 仅自检；手机可验可见 |
 | BeiDou | B2b | 1207.14 | 20.46 | 40.92 | ✅ | ✅ | ⛔ 无链 | ⛔ B2I≠B2b | ⛔ | 仅自检 |
 | BeiDou | B3I | 1268.52 | 20.46 | 40.92 | ✅ | ✅ | ✅ 11.4 m | ⛔ | ⛔ | IQ 层 PASS；USB3 已恢复，待复测 |
-| GLONASS | G1 C/A | 1602.0 中心 | 10 | 40 | ✅ | ✅ | ✅ 10.1 m | 🟡 待测 | 🟡 真星空已用 | IQ 层 PASS；USB3 可用，手机仅见频点 |
+| GLONASS | G1 C/A | 1602.0 中心 | 10 | 40 | ✅ | ✅ | ✅ 10.1 m | 🟡 待测 | ✅ 7 used / 3D Fix | **2026-11-27 手机端到端 PASS**；USB3 10 Msps underflows=0 |
 | QZSS | L1 C/A | 1575.42 | 2.5 | 40 | ✅ | ✅ | 待测 | 待测 | 🟡 5 颗/eph=true/used=0 | 专用 C/A 码 + LNAV 历书/UTC/iono 已实现；手机已解星历，PVT 不单用 QZSS |
 
 统计：
@@ -84,8 +86,8 @@
 - 代码实现：14/14。
 - 自研自检：14/14。
 - GNSS-SDR：9/14 PASS；4 个无接收链（L1C/B1C/B2a/B2b），QZSS 当前版本无捕获链，按自检 + 手机可见性判定。
-- 真实硬件端到端定位：3/14（GPS L1、GAL E1、BDS B1I）；GLONASS G1 仅真星空可用，仿真待测；QZSS 手机已到“可见 + 解星历”，但 `used=0`，PVT 待 UB482/组合场景。
-- 可通过现有两台接收机新增的硬件验证：**GPS L2C、GAL E5b、GLO G1、GPS L1、GAL E1、BDS B1I**（UB482 + 手机），以及 L5/E5a/B2a 的“可见性”验证和 QZSS 的“可见 + 星历”验证。
+- 真实硬件端到端定位：4/14（GPS L1、GAL E1、BDS B1I、**GLO G1**）；QZSS 手机已到“可见 + 解星历”，但 `used=0`，PVT 待 UB482/组合场景。
+- 可通过现有两台接收机新增的硬件验证：**GPS L2C、GAL E5b、GLO G1、GPS L1、GAL E1、BDS B1I**（UB482 + 手机），以及 L5/E5a/B2a 的“主频+副频”可见性验证和 QZSS 的“可见 + 星历”验证。
 
 ## 4. 验证计划
 

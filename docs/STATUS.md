@@ -5,7 +5,7 @@
 > **2026-11-27 摘要**
 >
 > - 单信号 14 个：GPS L1 C/A/L1C/L2C/L5；Galileo E1/E5a/E5b；BeiDou B1I/B1C/B2a/B2b/B3I；GLONASS G1；QZSS L1 C/A。
-> - GNSS-SDR PASS 9 个；手机端到端 3 个（GPS L1、Galileo E1、B1I）；QZSS 已实现手机可见 + `eph=true`（`used=0`）；GLONASS 只到可见性；UB482 目前只跟踪 GPS。
+> - GNSS-SDR PASS 9 个；手机端到端 4 个（GPS L1、Galileo E1、B1I、**GLONASS G1**）；QZSS 已实现手机可见 + `eph=true`（`used=0`）；UB482 目前只跟踪 GPS。
 > - 存储 v2：`config/inputs/library/runs/tmp/archive`；星历 `library/ephemeris/`；任务 `runs/`。
 > - B210 USB3 5000M；`gnss-tx --channel 0|1`；QZSS 电文（专用码/历书/epoch-health/IODC/AODO）已实现。
 > - **手机验证链**：GNSScope 1.2.0（ADB Intent + tag + 前台锁屏采集），`phone_validate.py` 一键安装/采集/拉日志/判定，`receiver_probe.py phone --truth` 对 truth.csv 做时间匹配与水平/速度误差。
@@ -126,6 +126,8 @@
 - 默认参数：自动使用最新星历（当前 `eph_3a7775a968`），起始时间选“当前时间”；2.5 Msps、gain 85、数字衰减 0、MCR 40；右键菜单可一键启动静态持续模拟。
 - **2026-11-27 手机验证链实测（Mi 10 / Android 13 / adb `e03e3272`）**：GNSScope 1.2.0 通过显式 Intent 启停；`tag` 写入 session_start 和每条 state；锁屏 15 s 期间仍每秒写 state（`bg_smoke` 24 条）；`phone_validate.py` 全流程（安装→授权→采集 35 s→锁屏→停止→拉日志→判定）PASS，`--band-only --require GPS:1575.42` 在室内真实天空看到 1 颗 GPS、C/N0 26.8；`python -m pytest python/tests -q` 13 项通过。
 - **2026-11-27 QZSS 手机验证突破**：修复 RINEX QZO 偏心率上限（0.05→0.10）、retime 保留全部 QZSS、AODO 改为 ICD 的 `11111`（31）、补 SV56/61 UTC/电离层页，并新增 `--qzss-ignore-health` 台架选项。B210 以东京 35.6762/139.6503、6 颗 QZSS、gain 85、C/N0 50 发射 150 s；Mi 10 看到 **5 颗 QZS、C/N0 最高 49.4、`eph=true`（2010 条、5 PRN）、`alm=true`**，`phone_validate --require-eph QZS` PASS；但 `used=0`、无 fix，手机 PVT 不单独使用 QZSS。
+- **2026-11-27 GLONASS G1 手机端到端 PASS**：B210 10 Msps / 1602 MHz / gain 85 / C/N0 50，Nairobi；Mi 10 在 150 s 内 **GLO 7 used、3D Fix、C/N0 50.6**，位置 -1.2864/36.8172；USB3 下 10 Msps underflows=0。`phone_validate --band-only --require GLO:1602 --require-eph GLO` PASS。
+- **2026-11-27 GPS L5 单发手机负结果**：B210 20.46 Msps / 1176.45 MHz / gain 85；USB3 underflows=0，但 Mi 10 未出现 GPS L5，只见 L1/B1I 泄漏。判断手机 L5 搜索需要 L1 辅助或双频场景；信号本身 GNSS-SDR PASS。
 
 ## 下一步
 
