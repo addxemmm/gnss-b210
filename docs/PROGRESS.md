@@ -48,6 +48,7 @@
 | 后端 pytest | ✅ 150 | 服务器 `.venv/bin/pytest -q` |
 | Rust | ✅ 249 | `cargo test`（183 + 49 + 17） |
 | B210 USB | ✅ USB 3.0 | `uhd_usrp_probe` → Operating over USB 3；20.46 Msps underflows=0 |
+| SDR 抽象层 | ✅ | `gnss-tx --driver`（active: uhd；planned: hackrf/bladerf/pluto/limesdr/uhd_x310）；`/devices` 能力表；TX 审计 `tx_audit.ndjson` |
 | Mi 10 ADB | ✅ | `e03e3272`，Android 13 / MIUI V140 |
 
 ## 3. 本轮关键结果（2026-11-27）
