@@ -56,6 +56,8 @@ pub struct SimConfig {
     pub glonass: bool,
     /// Transmit QZSS L1 C/A (GPS-compatible code, QZSS ephemeris).
     pub qzss: bool,
+    /// Select QZSS satellites even when L1 C/A health bit 0 is set (bench diagnostics).
+    pub qzss_ignore_health: bool,
     /// Suppress GPS L1 C/A (used for Galileo-only scenarios).
     pub no_gps: bool,
     /// Broadcast/generate zero Galileo clock and group delay (diagnostic).
@@ -361,6 +363,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.max_satellites,
             cfg.cn0_dbhz,
+            cfg.qzss_ignore_health,
         )?;
         if qzss.is_empty() {
             bail!(
@@ -1173,6 +1176,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             gps_l1c: false,
             glonass: false,
             qzss: false,
+            qzss_ignore_health: false,
             no_gps: false,
             gal_simple_clock: false,
             galileo_max_satellites: 0,

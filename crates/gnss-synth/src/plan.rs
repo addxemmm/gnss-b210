@@ -247,6 +247,7 @@ pub fn select_qzss(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    ignore_health: bool,
 ) -> Result<Vec<ChannelSetup>> {
     if max_satellites == 0 {
         bail!("--qzss-max-sat must be at least 1");
@@ -256,7 +257,7 @@ pub fn select_qzss(
     let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
     let mut candidates = Vec::new();
     for code_prn in 1..=10u8 {
-        let Some(eph) = nav.best_qzss(code_prn, &start) else {
+        let Some(eph) = nav.best_qzss(code_prn, &start, ignore_health) else {
             continue;
         };
         let mut eph = eph.clone();
@@ -302,6 +303,7 @@ pub fn build_qzss_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    ignore_health: bool,
 ) -> Result<Vec<Channel>> {
     let setups = select_qzss(
         nav,
@@ -310,6 +312,7 @@ pub fn build_qzss_channels(
         elevation_mask_deg,
         max_satellites,
         cn0_dbhz,
+        ignore_health,
     )?;
     let utc = UtcParams::from_header(
         nav.utc_a0,

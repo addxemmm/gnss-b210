@@ -36,6 +36,7 @@ class QuickStart(BaseModel):
     tx: bool | None = None
     tx_channel: int | None = Field(default=None, ge=0, le=1)
     loop: bool | None = None
+    qzss_ignore_health: bool | None = None
     start: str | None = None
     name: str | None = None
 

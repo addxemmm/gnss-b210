@@ -108,6 +108,10 @@ struct Args {
     #[arg(long)]
     qzss: bool,
 
+    /// Include QZSS satellites whose RINEX L1 C/A health bit is set (bench diagnostics)
+    #[arg(long)]
+    qzss_ignore_health: bool,
+
     /// Suppress GPS L1 C/A (Galileo-only or BeiDou-only scenario)
     #[arg(long)]
     no_gps: bool,
@@ -475,6 +479,7 @@ fn main() -> Result<()> {
         gps_l1c: args.gps_l1c,
         glonass: args.glonass,
         qzss: args.qzss,
+        qzss_ignore_health: args.qzss_ignore_health,
         no_gps: args.no_gps,
         gal_simple_clock: args.gal_simple_clock,
         galileo_max_satellites: args.gal_max_sat,

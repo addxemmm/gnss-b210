@@ -597,12 +597,12 @@ impl RinexNav {
     }
 
     /// Select the QZSS ephemeris for `prn` (RINEX 1-10) closest to `t`.
-    pub fn best_qzss(&self, prn: u8, t: &GpsTime) -> Option<&Ephemeris> {
+    pub fn best_qzss(&self, prn: u8, t: &GpsTime, ignore_health: bool) -> Option<&Ephemeris> {
         let target = t.absolute();
         let mut best: Option<(&Ephemeris, f64)> = None;
         for eph in self.qzss.iter().filter(|e| e.prn == prn) {
             // QZSS RINEX health is a signal bitmask; bit 0 is L1 C/A.
-            if eph.health & 0x01 != 0 {
+            if !ignore_health && eph.health & 0x01 != 0 {
                 continue;
             }
             let dt = (eph.toe_abs() - target).abs();

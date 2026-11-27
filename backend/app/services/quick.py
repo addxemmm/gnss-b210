@@ -409,6 +409,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "gps_l1c": gps_l1c,
         "glonass": glonass,
         "qzss": qzss,
+        "qzss_ignore_health": bool(req.get("qzss_ignore_health") or False),
         "beidou": beidou,
         "beidou_b2a": b2a,
         "beidou_b1c": b1c,
@@ -694,6 +695,8 @@ def _generate_live_chunk(
         cmd += ["--glonass"]
     if params.get("qzss"):
         cmd += ["--qzss"]
+        if params.get("qzss_ignore_health"):
+            cmd += ["--qzss-ignore-health"]
     if params.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("beidou_b2a"):
