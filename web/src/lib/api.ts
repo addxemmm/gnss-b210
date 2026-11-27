@@ -362,6 +362,8 @@ export type QuickSession = {
     | 'failed'
     | 'stopped'
   mode: 'static' | 'route'
+  signal?: string
+  tx_channel?: number
   preset?: string | null
   lat: number
   lon: number
@@ -411,6 +413,8 @@ export type QuickStatus = {
 export type QuickStartPayload = {
   mode: 'static' | 'route'
   signal?: string
+  tx_channel?: 0 | 1
+  qzss_ignore_health?: boolean
   lat: number
   lon: number
   alt: number
@@ -462,6 +466,13 @@ export async function startQuickSim(payload: QuickStartPayload): Promise<QuickSe
 
 export async function stopQuickSim(): Promise<{ stopped: boolean; session?: QuickSession }> {
   return json(await fetch('/api/v1/quick/stop', { method: 'POST' }))
+}
+
+export async function getQuickLog(lines = 80): Promise<string> {
+  const r = await json<{ log: string }>(
+    await fetch(`/api/v1/quick/log?lines=${lines}`, { cache: 'no-store' }),
+  )
+  return r.log
 }
 
 export async function saveQuickDefaults(

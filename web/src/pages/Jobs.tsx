@@ -1,31 +1,37 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Alert,
+  App as AntApp,
   Button,
   Card,
   Col,
-  Divider,
   Dropdown,
   Form,
   Input,
   InputNumber,
+  List,
   Modal,
   Popconfirm,
+  Progress,
   Row,
   Select,
   Space,
-  Statistic,
+  Switch,
   Table,
   Tag,
   Tooltip,
   Typography,
-  message,
 } from 'antd'
 import {
+  CheckCircleOutlined,
   ClearOutlined,
   ControlOutlined,
+  CopyOutlined,
+  DatabaseOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   EditOutlined,
+  FileOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
   MoreOutlined,
@@ -33,7 +39,11 @@ import {
   PlayCircleOutlined,
   ReloadOutlined,
   SearchOutlined,
+  SyncOutlined,
+  UnorderedListOutlined,
 } from '@ant-design/icons'
+import PageHeader from '../components/common/PageHeader'
+import StatCard from '../components/common/StatCard'
 import {
   bulkDeleteJobs,
   deleteJob,
@@ -45,16 +55,9 @@ import {
   stopJob,
   type Job,
 } from '../lib/api'
+import { JOB_STATE_META, formatBytes, formatTime } from '../lib/format'
 
 const { Text } = Typography
-
-const STATE_META: Record<string, { label: string; color: string }> = {
-  queued: { label: '排队中', color: 'default' },
-  running: { label: '运行中', color: 'processing' },
-  finished: { label: '已完成', color: 'success' },
-  failed: { label: '失败', color: 'error' },
-  stopped: { label: '已停止', color: 'warning' },
-}
 
 const STATE_OPTIONS = [
   { value: 'all', label: '全部状态' },
@@ -65,31 +68,22 @@ const STATE_OPTIONS = [
   { value: 'stopped', label: '已停止' },
 ]
 
-function formatBytes(n?: number): string {
-  if (!n || n <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let value = n
-  let index = 0
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024
-    index += 1
-  }
-  const digits = index === 0 || value >= 100 ? 0 : 1
-  return `${value.toFixed(digits)} ${units[index]}`
-}
-
-function formatTime(value?: string | null): string {
-  if (!value) return '-'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('zh-CN', { hour12: false })
+function getArtifactMeta(name: string): { label: string; color: string } {
+  const lower = name.toLowerCase()
+  if (lower.endsWith('.iq')) return { label: 'IQ 基带', color: 'geekblue' }
+  if (lower.includes('truth') || lower.endsWith('.csv')) return { label: '真值轨迹', color: 'cyan' }
+  if (lower.endsWith('.log') || lower.endsWith('.txt')) return { label: '日志', color: 'default' }
+  if (lower.endsWith('.json')) return { label: '元数据', color: 'purple' }
+  return { label: '产物', color: 'blue' }
 }
 
 export default function Jobs() {
+  const { message, modal } = AntApp.useApp()
   const [items, setItems] = useState<Job[]>([])
   const [loading, setLoading] = useState(false)
   const [logs, setLogs] = useState('')
   const [logOpen, setLogOpen] = useState(false)
+  const [logAutoRefresh, setLogAutoRefresh] = useState(true)
   const [active, setActive] = useState<Job | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [filter, setFilter] = useState('all')
@@ -106,7 +100,7 @@ export default function Jobs() {
   const [editOpen, setEditOpen] = useState(false)
   const [editSaving, setEditSaving] = useState(false)
 
-  const load = async (silent = false) => {
+  const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     try {
       const next = await getJobs()
@@ -117,13 +111,23 @@ export default function Jobs() {
     } finally {
       if (!silent) setLoading(false)
     }
-  }
+  }, [message])
 
   useEffect(() => {
-    load()
-    const timer = setInterval(() => load(true), 3000)
-    return () => clearInterval(timer)
-  }, [])
+    void load()
+    const timer = window.setInterval(() => void load(true), 3000)
+    return () => window.clearInterval(timer)
+  }, [load])
+
+  useEffect(() => {
+    if (!logOpen || !logAutoRefresh || !active) return
+    const timer = window.setInterval(() => {
+      void getJobLogs(active.id)
+        .then((text) => setLogs(text))
+        .catch(() => {})
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [logOpen, logAutoRefresh, active])
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase()
@@ -141,6 +145,7 @@ export default function Jobs() {
     () => items.reduce((sum, job) => sum + (job.disk_bytes ?? 0), 0),
     [items],
   )
+
   const counts = useMemo(() => {
     const result: Record<string, number> = {
       running: 0,
@@ -169,7 +174,21 @@ export default function Jobs() {
   }
 
   const refreshLogs = async () => {
-    if (active) setLogs(await getJobLogs(active.id))
+    if (!active) return
+    try {
+      setLogs(await getJobLogs(active.id))
+    } catch (e) {
+      message.error(String(e))
+    }
+  }
+
+  const copyLogs = async () => {
+    try {
+      await navigator.clipboard.writeText(logs || '')
+      message.success('日志已复制到剪贴板')
+    } catch {
+      message.error('复制失败，请手动选择复制')
+    }
   }
 
   const removeOne = async (job: Job) => {
@@ -215,7 +234,7 @@ export default function Jobs() {
   }
 
   const confirmCleanup = (states: string[], label: string) => {
-    Modal.confirm({
+    modal.confirm({
       title: label,
       content: '将删除这些任务的 IQ/truth/日志文件，无法恢复。',
       okText: '清理',
@@ -292,59 +311,18 @@ export default function Jobs() {
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <Alert
-        type="info"
-        showIcon
-        message="任务管理只负责生成/停止/查看/删除 IQ 任务；发射在「任务台」一键完成，避免手动误发。"
-      />
-
-      <Row gutter={[16, 16]}>
-        <Col xs={12} md={6}>
-          <Card size="small" className="jobs-stat-card">
-            <Statistic title="任务总数" value={items.length} suffix="个" />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small" className="jobs-stat-card">
-            <Statistic
-              title="运行中"
-              value={counts.running}
-              valueStyle={{ color: '#1677ff' }}
-              suffix="个"
-            />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small" className="jobs-stat-card">
-            <Statistic
-              title="已完成 / 失败"
-              value={`${counts.finished} / ${counts.failed + counts.stopped}`}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small" className="jobs-stat-card">
-            <Statistic
-              title="磁盘占用"
-              value={formatBytes(totalBytes)}
-              valueStyle={{ color: totalBytes > 50 * 1024 ** 3 ? '#fa541c' : undefined }}
-            />
-          </Card>
-        </Col>
-      </Row>
-
-      <Card
-        title={
-          <Space size={8}>
-            <span>任务列表</span>
-            <Tag color="blue">
-              {filtered.length} / {items.length}
-            </Tag>
-          </Space>
+      <PageHeader
+        icon={<UnorderedListOutlined />}
+        title="任务管理"
+        subtitle="生成与离线基带任务队列、实时日志追踪、参数编辑及产物管理"
+        badge={
+          <Tag color="blue" className="mono-num">
+            {filtered.length} / {items.length}
+          </Tag>
         }
         extra={
           <Space wrap>
-            <Button icon={<ReloadOutlined />} onClick={() => load()} loading={loading}>
+            <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
               刷新
             </Button>
             <Dropdown
@@ -393,7 +371,56 @@ export default function Jobs() {
             </Popconfirm>
           </Space>
         }
-      >
+      />
+
+      <Alert
+        type="info"
+        showIcon
+        message="任务管理只负责生成/停止/查看/删除 IQ 任务；射频发射请在「任务台」一键完成，避免手动误发。"
+      />
+
+      <Row gutter={[16, 16]}>
+        <Col xs={12} md={6}>
+          <StatCard
+            title="任务总数"
+            value={items.length}
+            suffix="个"
+            icon={<UnorderedListOutlined />}
+            tone="primary"
+            meta={`排队中 ${counts.queued} 个`}
+          />
+        </Col>
+        <Col xs={12} md={6}>
+          <StatCard
+            title="运行中"
+            value={counts.running}
+            suffix="个"
+            icon={<SyncOutlined spin={counts.running > 0} />}
+            tone={counts.running > 0 ? 'primary' : 'default'}
+            meta={counts.running > 0 ? '正在生成基带或处理' : '当前无运行任务'}
+          />
+        </Col>
+        <Col xs={12} md={6}>
+          <StatCard
+            title="已完成 / 失败"
+            value={`${counts.finished} / ${counts.failed + counts.stopped}`}
+            icon={<CheckCircleOutlined />}
+            tone={counts.failed > 0 ? 'warning' : 'success'}
+            meta={`失败 ${counts.failed} · 已停止 ${counts.stopped}`}
+          />
+        </Col>
+        <Col xs={12} md={6}>
+          <StatCard
+            title="磁盘占用"
+            value={formatBytes(totalBytes)}
+            icon={<DatabaseOutlined />}
+            tone={totalBytes > 50 * 1024 ** 3 ? 'warning' : 'default'}
+            meta="含 IQ、truth 与运行日志"
+          />
+        </Col>
+      </Row>
+
+      <Card>
         <Space style={{ marginBottom: 12 }} wrap>
           <Input
             allowClear
@@ -409,7 +436,7 @@ export default function Jobs() {
             options={STATE_OPTIONS}
             style={{ width: 140 }}
           />
-          <Text type="secondary">
+          <Text type="secondary" className="mono-num">
             正在运行 {counts.running} 个 · 总占用 {formatBytes(totalBytes)}
           </Text>
         </Space>
@@ -420,7 +447,7 @@ export default function Jobs() {
           loading={loading}
           size="middle"
           tableLayout="fixed"
-          scroll={{ x: 600 }}
+          scroll={{ x: 760 }}
           rowSelection={{
             selectedRowKeys: selected,
             onChange: (keys) => setSelected(keys as string[]),
@@ -432,14 +459,15 @@ export default function Jobs() {
               key: 'name',
               width: 240,
               render: (_: unknown, row: Job) => (
-                <Space direction="vertical" size={0} style={{ maxWidth: 240 }}>
-                  <Text strong ellipsis={{ tooltip: row.name }} style={{ maxWidth: 230 }}>
+                <Space direction="vertical" size={0} style={{ maxWidth: 230 }}>
+                  <Text strong ellipsis={{ tooltip: row.name }} style={{ maxWidth: 220 }}>
                     {row.name}
                   </Text>
                   <Text
                     type="secondary"
+                    className="mono-num"
                     ellipsis={{ tooltip: row.id }}
-                    style={{ fontSize: 11, maxWidth: 230 }}
+                    style={{ fontSize: 11, maxWidth: 220 }}
                   >
                     {row.id}
                   </Text>
@@ -447,31 +475,73 @@ export default function Jobs() {
               ),
             },
             {
+              title: '信号 / 模式',
+              key: 'signal_mode',
+              width: 150,
+              render: (_: unknown, row: Job) => {
+                const signal =
+                  typeof row.params?.signal === 'string' && row.params.signal
+                    ? row.params.signal
+                    : '—'
+                const isTrajectory = Boolean(row.params?.trajectory)
+                return (
+                  <Space size={4} wrap>
+                    <Tag color="blue" className="mono-num">
+                      {signal}
+                    </Tag>
+                    <Tag color={isTrajectory ? 'cyan' : 'default'}>
+                      {isTrajectory ? '轨迹' : '静态'}
+                    </Tag>
+                  </Space>
+                )
+              },
+            },
+            {
               title: '状态',
               dataIndex: 'state',
               key: 'state',
-              width: 90,
+              width: 130,
               render: (state: string, row: Job) => {
-                const meta = STATE_META[state] ?? { label: state, color: 'default' }
+                const meta = JOB_STATE_META[state] ?? { label: state, color: 'default' }
                 const tag = <Tag color={meta.color}>{meta.label}</Tag>
-                return row.error ? <Tooltip title={row.error}>{tag}</Tooltip> : tag
+                const pct =
+                  (row.progress ?? 0) <= 1
+                    ? Math.round((row.progress ?? 0) * 100)
+                    : Math.round(row.progress ?? 0)
+                return (
+                  <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                    {row.error ? <Tooltip title={row.error}>{tag}</Tooltip> : tag}
+                    {row.state === 'running' && (
+                      <Progress
+                        percent={Math.min(100, Math.max(0, pct))}
+                        size="small"
+                        status="active"
+                        style={{ margin: 0, width: 105 }}
+                      />
+                    )}
+                  </Space>
+                )
               },
             },
             {
               title: '创建时间',
               dataIndex: 'created_at',
               key: 'created_at',
-              width: 160,
+              width: 165,
               responsive: ['xl'],
-              render: (value: string) => <Text type="secondary">{formatTime(value)}</Text>,
+              render: (value: string) => (
+                <Text type="secondary" className="mono-num">
+                  {formatTime(value)}
+                </Text>
+              ),
             },
             {
               title: '大小',
               dataIndex: 'disk_bytes',
               key: 'disk_bytes',
-              width: 80,
+              width: 90,
               responsive: ['md'],
-              render: (value: number) => formatBytes(value),
+              render: (value: number) => <span className="mono-num">{formatBytes(value)}</span>,
             },
             {
               title: '操作',
@@ -487,9 +557,13 @@ export default function Jobs() {
                       danger={running}
                       icon={running ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
                       onClick={async () => {
-                        if (running) await stopJob(row.id)
-                        else await startJob(row.id)
-                        await load()
+                        try {
+                          if (running) await stopJob(row.id)
+                          else await startJob(row.id)
+                          await load()
+                        } catch (e) {
+                          message.error(String(e))
+                        }
                       }}
                     >
                       {running ? '停止' : '启动'}
@@ -512,11 +586,11 @@ export default function Jobs() {
                         ],
                         onClick: ({ key }) => {
                           if (key === 'artifacts') openArtifacts(row)
-                          else if (key === 'logs') openLogs(row)
+                          else if (key === 'logs') void openLogs(row)
                           else if (key === 'edit') openEdit(row)
                           else if (key === 'rename') startRename(row)
                           else if (key === 'delete') {
-                            Modal.confirm({
+                            modal.confirm({
                               title: `删除「${row.name}」？`,
                               content: `将释放 ${formatBytes(row.disk_bytes)}，无法恢复。`,
                               okText: '删除',
@@ -540,11 +614,24 @@ export default function Jobs() {
 
       <Modal
         open={logOpen}
-        title={active ? `日志 · ${active.name}` : '日志'}
+        title={
+          <Space wrap style={{ width: '100%', justifyContent: 'space-between', paddingRight: 28 }}>
+            <span>{active ? `日志 · ${active.name}` : '日志'}</span>
+            <Space size={8}>
+              <Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
+                自动刷新 (3s)
+              </Text>
+              <Switch size="small" checked={logAutoRefresh} onChange={setLogAutoRefresh} />
+            </Space>
+          </Space>
+        }
         width={900}
         onCancel={() => setLogOpen(false)}
         footer={[
-          <Button key="refresh" onClick={refreshLogs}>
+          <Button key="copy" icon={<CopyOutlined />} onClick={() => void copyLogs()}>
+            复制日志
+          </Button>,
+          <Button key="refresh" icon={<ReloadOutlined />} onClick={() => void refreshLogs()}>
             刷新
           </Button>,
           <Button key="close" type="primary" onClick={() => setLogOpen(false)}>
@@ -552,7 +639,7 @@ export default function Jobs() {
           </Button>,
         ]}
       >
-        <pre style={{ maxHeight: 480, overflow: 'auto', fontSize: 12 }}>{logs || '（空）'}</pre>
+        <pre className="log-terminal">{logs || '（空）'}</pre>
       </Modal>
 
       <Modal
@@ -576,7 +663,7 @@ export default function Jobs() {
       <Modal
         open={artifactsOpen}
         title={artifactsJob ? `产物 · ${artifactsJob.name}` : '产物'}
-        width={560}
+        width={600}
         onCancel={() => setArtifactsOpen(false)}
         footer={
           <Button type="primary" onClick={() => setArtifactsOpen(false)}>
@@ -584,28 +671,57 @@ export default function Jobs() {
           </Button>
         }
       >
-        <Space direction="vertical" size={8}>
-          {(artifactsJob?.artifacts ?? []).map((name) => (
-            <span key={name}>
-              <a
-                href={`/api/v1/jobs/${artifactsJob?.id}/artifacts/${name}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {name}
-              </a>
-              {name === 'rf.iq' && (
-                <Text type="secondary" style={{ marginLeft: 8, fontSize: 11 }}>
-                  原始 IQ，占用 {formatBytes(artifactsJob?.disk_bytes)}
-                </Text>
-              )}
-            </span>
-          ))}
-          {!artifactsJob?.artifacts.length && (
-            <Text type="secondary">该任务还没有产物（可能尚未启动）。</Text>
-          )}
-        </Space>
+        {artifactsJob?.artifacts.length ? (
+          <List
+            size="small"
+            bordered
+            dataSource={artifactsJob.artifacts}
+            renderItem={(name) => {
+              const meta = getArtifactMeta(name)
+              const isIq = name.toLowerCase().endsWith('.iq')
+              return (
+                <List.Item
+                  actions={[
+                    <Button
+                      key="download"
+                      type="link"
+                      size="small"
+                      icon={<DownloadOutlined />}
+                      href={`/api/v1/jobs/${artifactsJob.id}/artifacts/${encodeURIComponent(name)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      下载
+                    </Button>,
+                  ]}
+                >
+                  <List.Item.Meta
+                    avatar={<FileOutlined style={{ color: '#2563eb' }} />}
+                    title={
+                      <Space size={8} wrap>
+                        <Text code className="mono-num">
+                          {name}
+                        </Text>
+                        <Tag color={meta.color}>{meta.label}</Tag>
+                      </Space>
+                    }
+                    description={
+                      isIq && typeof artifactsJob.disk_bytes === 'number' ? (
+                        <Text type="secondary" className="mono-num" style={{ fontSize: 12 }}>
+                          任务总占用 {formatBytes(artifactsJob.disk_bytes)}（主要为原始 IQ 文件）
+                        </Text>
+                      ) : undefined
+                    }
+                  />
+                </List.Item>
+              )
+            }}
+          />
+        ) : (
+          <Text type="secondary">该任务还没有产物（可能尚未启动）。</Text>
+        )}
       </Modal>
+
       <Modal
         open={editOpen}
         title={editTarget ? `编辑参数 · ${editTarget.name}` : '编辑参数'}

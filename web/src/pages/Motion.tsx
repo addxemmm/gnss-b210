@@ -4,20 +4,32 @@ import {
   Button,
   Card,
   Col,
-  Descriptions,
+  Collapse,
   Form,
   InputNumber,
   Row,
   Select,
   Space,
-  Statistic,
   Table,
   Tag,
   Typography,
   message,
 } from 'antd'
-import { DeleteOutlined, PlusOutlined, PlayCircleOutlined, SaveOutlined } from '@ant-design/icons'
+import {
+  ClockCircleOutlined,
+  DashboardOutlined,
+  DeleteOutlined,
+  DotChartOutlined,
+  EnvironmentOutlined,
+  ExperimentOutlined,
+  LineChartOutlined,
+  PlayCircleOutlined,
+  PlusOutlined,
+  SaveOutlined,
+} from '@ant-design/icons'
 import SpeedChart from '../components/SpeedChart'
+import PageHeader from '../components/common/PageHeader'
+import StatCard from '../components/common/StatCard'
 import {
   getMotionPresets,
   getRoutes,
@@ -28,6 +40,7 @@ import {
   type TrajectoryRequest,
   type TrajectoryResponse,
 } from '../lib/api'
+import { useAppStore } from '../store/appStore'
 
 const { Text } = Typography
 
@@ -134,6 +147,8 @@ export default function Motion() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const setPage = useAppStore((s) => s.setPage)
+
   const loadRoutes = () =>
     getRoutes()
       .then((rs) => {
@@ -143,7 +158,7 @@ export default function Motion() {
       .catch(() => setRoutes([]))
 
   useEffect(() => {
-    loadRoutes()
+    void loadRoutes()
     getMotionPresets()
       .then((p) => {
         setPresets(p)
@@ -162,6 +177,20 @@ export default function Motion() {
   }, [presetId, presets])
 
   const route = useMemo(() => routes.find((r) => r.id === routeId), [routes, routeId])
+
+  const maxSpeedMps = useMemo(() => {
+    if (!preview?.points.length) return 0
+    let max = 0
+    for (const pt of preview.points) {
+      if (pt.speed_mps > max) max = pt.speed_mps
+    }
+    return max
+  }, [preview])
+
+  const uniquePhases = useMemo(() => {
+    if (!preview?.points.length) return []
+    return Array.from(new Set(preview.points.map((p) => p.phase).filter(Boolean)))
+  }, [preview])
 
   const applyTemplate = (id: string) => {
     setTemplateId(id)
@@ -214,7 +243,7 @@ export default function Motion() {
 
   const runPreview = async () => {
     if (!route) {
-      message.warning('先选择一条已保存路线（或点“示例路线”）')
+      message.warning('先选择一条已保存路线（或点“示例”）')
       return
     }
     setLoading(true)
@@ -279,9 +308,15 @@ export default function Motion() {
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+      <PageHeader
+        icon={<LineChartOutlined />}
+        title="运动剖面"
+        subtitle="基于路线几何配置动力学预设与加减速阶段，预览速度曲线并导出 10 Hz 轨迹 CSV 供离线 IQ 生成。"
+      />
+
       {error && <Alert type="error" showIcon message="预览失败" description={error} />}
 
-      <Card title="运动配置">
+      <Card title="运动配置" size="small">
         <Form layout="vertical">
           <Row gutter={16}>
             <Col xs={24} md={12} xl={5}>
@@ -324,26 +359,59 @@ export default function Motion() {
             </Col>
             <Col xs={12} md={6} xl={3}>
               <Form.Item label="目标速度 m/s">
-                <InputNumber min={0.5} max={60} step={0.5} value={targetSpeed} onChange={(v) => setTargetSpeed(v ?? 0)} style={{ width: '100%' }} />
+                <InputNumber
+                  className="mono-num"
+                  min={0.5}
+                  max={60}
+                  step={0.5}
+                  value={targetSpeed}
+                  onChange={(v) => setTargetSpeed(v ?? 0)}
+                  style={{ width: '100%' }}
+                />
               </Form.Item>
             </Col>
             <Col xs={12} md={6} xl={3}>
               <Form.Item label="加速度 m/s²">
-                <InputNumber min={0.1} max={5} step={0.1} value={accel} onChange={(v) => setAccel(v ?? 0)} style={{ width: '100%' }} />
+                <InputNumber
+                  className="mono-num"
+                  min={0.1}
+                  max={5}
+                  step={0.1}
+                  value={accel}
+                  onChange={(v) => setAccel(v ?? 0)}
+                  style={{ width: '100%' }}
+                />
               </Form.Item>
             </Col>
             <Col xs={12} md={6} xl={3}>
               <Form.Item label="减速度 m/s²">
-                <InputNumber min={0.1} max={5} step={0.1} value={decel} onChange={(v) => setDecel(v ?? 0)} style={{ width: '100%' }} />
+                <InputNumber
+                  className="mono-num"
+                  min={0.1}
+                  max={5}
+                  step={0.1}
+                  value={decel}
+                  onChange={(v) => setDecel(v ?? 0)}
+                  style={{ width: '100%' }}
+                />
               </Form.Item>
             </Col>
             <Col xs={12} md={6} xl={2}>
               <Form.Item label="终点停止 s">
-                <InputNumber min={0} max={120} step={1} value={stopAtEnd} onChange={(v) => setStopAtEnd(v ?? 0)} style={{ width: '100%' }} />
+                <InputNumber
+                  className="mono-num"
+                  min={0}
+                  max={120}
+                  step={1}
+                  value={stopAtEnd}
+                  onChange={(v) => setStopAtEnd(v ?? 0)}
+                  style={{ width: '100%' }}
+                />
               </Form.Item>
             </Col>
           </Row>
-          <Space>
+
+          <Space wrap>
             <Button type="primary" icon={<PlayCircleOutlined />} loading={loading} onClick={runPreview}>
               预览轨迹
             </Button>
@@ -354,61 +422,41 @@ export default function Motion() {
               保存剖面
             </Button>
           </Space>
+
           {savedPath && (
-            <div style={{ marginTop: 8 }}>
-              <Text type="secondary">轨迹文件：{savedPath}</Text>
-            </div>
+            <Alert
+              style={{ marginTop: 12 }}
+              type="success"
+              showIcon
+              message={
+                <Space wrap>
+                  <span>轨迹文件已保存：</span>
+                  <Text code className="mono-num">
+                    {savedPath}
+                  </Text>
+                </Space>
+              }
+              action={
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<ExperimentOutlined />}
+                  onClick={() => setPage('gnss')}
+                >
+                  去离线生成
+                </Button>
+              }
+            />
           )}
         </Form>
-      </Card>
-
-      <Card title="预设参数" size="small">
-        <Table
-          rowKey="id"
-          size="small"
-          pagination={false}
-          dataSource={presets}
-          columns={[
-            { title: '预设', dataIndex: 'name', key: 'name' },
-            {
-              title: '目标速度 m/s',
-              dataIndex: 'target_speed_mps',
-              key: 'v',
-              render: (v: number) => v.toFixed(1),
-            },
-            {
-              title: '加速度 m/s²',
-              dataIndex: 'accel_mps2',
-              key: 'a',
-              render: (v: number) => v.toFixed(2),
-            },
-            {
-              title: '减速度 m/s²',
-              dataIndex: 'decel_mps2',
-              key: 'd',
-              render: (v: number) => v.toFixed(2),
-            },
-            {
-              title: '横向加速度',
-              dataIndex: 'max_lat_accel',
-              key: 'lat',
-              render: (v: number) => v.toFixed(1),
-            },
-            {
-              title: '偏航率 °/s',
-              dataIndex: 'max_yaw_rate_dps',
-              key: 'yaw',
-              render: (v: number) => v.toFixed(0),
-            },
-          ]}
-        />
       </Card>
 
       {templateId !== 'auto' && (
         <Card
           title="分阶段参数"
+          size="small"
           extra={
-            <Button icon={<PlusOutlined />} onClick={addPhase}>
+            <Button size="small" icon={<PlusOutlined />} onClick={addPhase}>
               添加阶段
             </Button>
           }
@@ -426,7 +474,7 @@ export default function Motion() {
                 render: (v: PhaseType, _r, i) => (
                   <Select
                     value={v}
-                    style={{ width: 100 }}
+                    style={{ width: 108 }}
                     options={PHASE_OPTIONS}
                     onChange={(nv) => updatePhase(i, { type: nv })}
                   />
@@ -437,8 +485,15 @@ export default function Motion() {
                 dataIndex: 'duration_s',
                 width: 100,
                 render: (v: number | undefined, _r, i) => (
-                  <InputNumber min={0} step={0.5} value={v} placeholder="自动"
-                    onChange={(nv) => updatePhase(i, { duration_s: nv ?? undefined })} style={{ width: '100%' }} />
+                  <InputNumber
+                    className="mono-num"
+                    min={0}
+                    step={0.5}
+                    value={v}
+                    placeholder="自动"
+                    onChange={(nv) => updatePhase(i, { duration_s: nv ?? undefined })}
+                    style={{ width: '100%' }}
+                  />
                 ),
               },
               {
@@ -446,8 +501,14 @@ export default function Motion() {
                 dataIndex: 'target_speed_mps',
                 width: 120,
                 render: (v: number | undefined, _r, i) => (
-                  <InputNumber min={0} step={0.5} value={v}
-                    onChange={(nv) => updatePhase(i, { target_speed_mps: nv ?? undefined })} style={{ width: '100%' }} />
+                  <InputNumber
+                    className="mono-num"
+                    min={0}
+                    step={0.5}
+                    value={v}
+                    onChange={(nv) => updatePhase(i, { target_speed_mps: nv ?? undefined })}
+                    style={{ width: '100%' }}
+                  />
                 ),
               },
               {
@@ -455,8 +516,14 @@ export default function Motion() {
                 dataIndex: 'accel_mps2',
                 width: 90,
                 render: (v: number | undefined, _r, i) => (
-                  <InputNumber min={0.1} step={0.1} value={v}
-                    onChange={(nv) => updatePhase(i, { accel_mps2: nv ?? undefined })} style={{ width: '100%' }} />
+                  <InputNumber
+                    className="mono-num"
+                    min={0.1}
+                    step={0.1}
+                    value={v}
+                    onChange={(nv) => updatePhase(i, { accel_mps2: nv ?? undefined })}
+                    style={{ width: '100%' }}
+                  />
                 ),
               },
               {
@@ -464,8 +531,14 @@ export default function Motion() {
                 dataIndex: 'decel_mps2',
                 width: 90,
                 render: (v: number | undefined, _r, i) => (
-                  <InputNumber min={0.1} step={0.1} value={v}
-                    onChange={(nv) => updatePhase(i, { decel_mps2: nv ?? undefined })} style={{ width: '100%' }} />
+                  <InputNumber
+                    className="mono-num"
+                    min={0.1}
+                    step={0.1}
+                    value={v}
+                    onChange={(nv) => updatePhase(i, { decel_mps2: nv ?? undefined })}
+                    style={{ width: '100%' }}
+                  />
                 ),
               },
               {
@@ -473,8 +546,14 @@ export default function Motion() {
                 dataIndex: 'stop_s',
                 width: 90,
                 render: (v: number | undefined, _r, i) => (
-                  <InputNumber min={0} step={0.5} value={v}
-                    onChange={(nv) => updatePhase(i, { stop_s: nv ?? undefined })} style={{ width: '100%' }} />
+                  <InputNumber
+                    className="mono-num"
+                    min={0}
+                    step={0.5}
+                    value={v}
+                    onChange={(nv) => updatePhase(i, { stop_s: nv ?? undefined })}
+                    style={{ width: '100%' }}
+                  />
                 ),
               },
               {
@@ -494,20 +573,69 @@ export default function Motion() {
         </Card>
       )}
 
-      <Card title="速度曲线">
-        {preview ? (
-          <>
-            <Row gutter={16} style={{ marginBottom: 12 }}>
-              <Col span={8}>
-                <Statistic title="距离" value={preview.distance_m / 1000} precision={2} suffix="km" />
-              </Col>
-              <Col span={8}>
-                <Statistic title="时长" value={preview.duration_s} precision={1} suffix="s" />
-              </Col>
-              <Col span={8}>
-                <Statistic title="采样点" value={preview.points.length} />
-              </Col>
-            </Row>
+      {preview ? (
+        <>
+          <Row gutter={[16, 16]}>
+            <Col xs={12} lg={6}>
+              <StatCard
+                title="轨迹距离"
+                value={(preview.distance_m / 1000).toFixed(2)}
+                suffix="km"
+                tone="primary"
+                icon={<EnvironmentOutlined />}
+                meta={<span className="mono-num">{Math.round(preview.distance_m)} m</span>}
+              />
+            </Col>
+            <Col xs={12} lg={6}>
+              <StatCard
+                title="总时长"
+                value={preview.duration_s.toFixed(1)}
+                suffix="s"
+                tone="default"
+                icon={<ClockCircleOutlined />}
+                meta={<span className="mono-num">约 {(preview.duration_s / 60).toFixed(1)} min</span>}
+              />
+            </Col>
+            <Col xs={12} lg={6}>
+              <StatCard
+                title="采样点数"
+                value={preview.points.length}
+                suffix="pts"
+                tone="success"
+                icon={<DotChartOutlined />}
+                meta="10 Hz 采样率"
+              />
+            </Col>
+            <Col xs={12} lg={6}>
+              <StatCard
+                title="最高速度"
+                value={maxSpeedMps.toFixed(2)}
+                suffix="m/s"
+                tone="warning"
+                icon={<DashboardOutlined />}
+                meta={<span className="mono-num">{(maxSpeedMps * 3.6).toFixed(1)} km/h</span>}
+              />
+            </Col>
+          </Row>
+
+          <Card
+            title="速度曲线"
+            size="small"
+            extra={
+              uniquePhases.length ? (
+                <Space size={4} wrap>
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    包含阶段：
+                  </Text>
+                  {uniquePhases.map((ph) => (
+                    <Tag key={ph} color="blue" style={{ marginInlineEnd: 0 }}>
+                      {ph}
+                    </Tag>
+                  ))}
+                </Space>
+              ) : null
+            }
+          >
             <SpeedChart data={preview.points} />
             {preview.warnings?.length ? (
               <Alert
@@ -518,17 +646,66 @@ export default function Motion() {
                 description={preview.warnings.join('; ')}
               />
             ) : null}
-            <Descriptions size="small" column={4} style={{ marginTop: 12 }}>
-              {Array.from(new Set(preview.points.map((p) => p.phase))).map((ph) => (
-                <Descriptions.Item key={ph} label="阶段">
-                  <Tag>{ph}</Tag>
-                </Descriptions.Item>
-              ))}
-            </Descriptions>
-          </>
-        ) : (
-          <Text type="secondary">选择路线和预设后点击“预览轨迹”。</Text>
-        )}
+          </Card>
+        </>
+      ) : (
+        <Card title="速度曲线" size="small">
+          <Text type="secondary">选择路线和预设后点击「预览轨迹」，将显示关键运动指标与速度剖面图。</Text>
+        </Card>
+      )}
+
+      <Card size="small" bodyStyle={{ padding: '4px 12px' }}>
+        <Collapse
+          ghost
+          defaultActiveKey={[]}
+          items={[
+            {
+              key: 'presets',
+              label: `预设参数参考表（${presets.length} 种车型/运动体）`,
+              children: (
+                <Table
+                  rowKey="id"
+                  size="small"
+                  pagination={false}
+                  dataSource={presets}
+                  columns={[
+                    { title: '预设', dataIndex: 'name', key: 'name' },
+                    {
+                      title: '目标速度 m/s',
+                      dataIndex: 'target_speed_mps',
+                      key: 'v',
+                      render: (v: number) => <span className="mono-num">{v.toFixed(1)}</span>,
+                    },
+                    {
+                      title: '加速度 m/s²',
+                      dataIndex: 'accel_mps2',
+                      key: 'a',
+                      render: (v: number) => <span className="mono-num">{v.toFixed(2)}</span>,
+                    },
+                    {
+                      title: '减速度 m/s²',
+                      dataIndex: 'decel_mps2',
+                      key: 'd',
+                      render: (v: number) => <span className="mono-num">{v.toFixed(2)}</span>,
+                    },
+                    {
+                      title: '横向加速度',
+                      dataIndex: 'max_lat_accel',
+                      key: 'lat',
+                      render: (v: number) => <span className="mono-num">{v.toFixed(1)}</span>,
+                    },
+                    {
+                      title: '偏航率 °/s',
+                      dataIndex: 'max_yaw_rate_dps',
+                      key: 'yaw',
+                      render: (v: number) => <span className="mono-num">{v.toFixed(0)}</span>,
+                    },
+                  ]}
+                />
+              ),
+            },
+          ]}
+        />
       </Card>
     </Space>
   )

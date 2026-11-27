@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Button,
@@ -6,6 +6,7 @@ import {
   Col,
   Descriptions,
   Divider,
+  Empty,
   InputNumber,
   List,
   Row,
@@ -19,9 +20,13 @@ import {
 import {
   AimOutlined,
   DeleteOutlined,
-  EnvironmentOutlined,
   ExperimentOutlined,
+  EyeOutlined,
+  GlobalOutlined,
+  LineChartOutlined,
+  ReloadOutlined,
   SaveOutlined,
+  SendOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons'
 import {
@@ -33,8 +38,10 @@ import {
   useMapEvents,
 } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
-import { DEFAULT_PROVIDER, MAP_PROVIDERS, providerById, type MapProviderId } from '../lib/mapProviders'
+import PageHeader from '../components/common/PageHeader'
+import { getRoutes, type RouteItem } from '../lib/api'
 import { fromWgs84, toWgs84, type LatLon } from '../lib/coords'
+import { DEFAULT_PROVIDER, MAP_PROVIDERS, providerById, type MapProviderId } from '../lib/mapProviders'
 import { useAppStore } from '../store/appStore'
 
 const { Text } = Typography
@@ -87,9 +94,18 @@ function FlyTo({ lat, lon }: { lat: number; lon: number }) {
   return null
 }
 
+function fmtDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0 s'
+  if (seconds < 90) return `${Math.round(seconds)} s`
+  return `${Math.round(seconds / 60)} min`
+}
+
 export default function Scene() {
   const [providerId, setProviderId] = useState<MapProviderId>(
-    (DEFAULT_POINT.lon < 72.004 || DEFAULT_POINT.lon > 137.8347 || DEFAULT_POINT.lat < 0.8293 || DEFAULT_POINT.lat > 55.8271)
+    DEFAULT_POINT.lon < 72.004 ||
+      DEFAULT_POINT.lon > 137.8347 ||
+      DEFAULT_POINT.lat < 0.8293 ||
+      DEFAULT_POINT.lat > 55.8271
       ? 'osm'
       : DEFAULT_PROVIDER.id,
   )
@@ -97,43 +113,75 @@ export default function Scene() {
   const [mode, setMode] = useState<'driving' | 'walking' | 'cycling'>('driving')
   const [waypoints, setWaypoints] = useState<Waypoint[]>([DEFAULT_POINT])
   const [plan, setPlan] = useState<RoutePlan | null>(null)
+  const [savedRoutes, setSavedRoutes] = useState<RouteItem[]>([])
+  const [routesLoading, setRoutesLoading] = useState(false)
+  const [previewRoute, setPreviewRoute] = useState<RouteItem | null>(null)
   const [loading, setLoading] = useState(false)
+  const [savingRoute, setSavingRoute] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
   const staticPoint = useAppStore((s) => s.staticPoint)
   const setStaticPoint = useAppStore((s) => s.setStaticPoint)
+  const setPendingRoute = useAppStore((s) => s.setPendingRoute)
   const setPage = useAppStore((s) => s.setPage)
+
+  const loadRoutes = useCallback(async () => {
+    setRoutesLoading(true)
+    try {
+      setSavedRoutes(await getRoutes())
+    } catch {
+      setSavedRoutes([])
+    } finally {
+      setRoutesLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadRoutes()
+  }, [loadRoutes])
 
   const point = staticPoint ?? DEFAULT_POINT
   const provider = providerById(providerId)
-  const centerWgs = sceneMode === 'static' ? point : waypoints[0] ?? DEFAULT_POINT
-  const center = fromWgs84(centerWgs.lat, centerWgs.lon, provider.crs)
 
+  const centerWgs = useMemo(() => {
+    if (sceneMode === 'static') return point
+    if (previewRoute?.geometry.coordinates.length) {
+      const [lon, lat] = previewRoute.geometry.coordinates[0]
+      return { lat, lon }
+    }
+    return waypoints[0] ?? DEFAULT_POINT
+  }, [sceneMode, point, previewRoute, waypoints])
+
+  const center = fromWgs84(centerWgs.lat, centerWgs.lon, provider.crs)
   const displayStatic = fromWgs84(point.lat, point.lon, provider.crs)
+
   const displayWaypoints = useMemo(
     () => waypoints.map((w) => fromWgs84(w.lat, w.lon, provider.crs)),
     [waypoints, provider.crs],
   )
 
-  const displayRoute = useMemo(() => {
-    if (!plan) return []
-    return plan.geometry.coordinates.map(([lon, lat]) => {
+  const activeRouteCoords = useMemo(() => {
+    const raw = plan?.geometry.coordinates ?? previewRoute?.geometry.coordinates
+    if (!raw?.length) return []
+    return raw.map(([lon, lat]) => {
       const p = fromWgs84(lat, lon, provider.crs)
       return [p.lat, p.lon] as [number, number]
     })
-  }, [plan, provider.crs])
+  }, [plan, previewRoute, provider.crs])
 
   const onMapPick = (p: Waypoint) => {
     if (sceneMode === 'static') {
       setStaticPoint({ lat: p.lat, lon: p.lon, alt: point.alt })
       message.success(`静态点：${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`)
     } else {
+      setPreviewRoute(null)
       setWaypoints((prev) => [...prev, p])
       setPlan(null)
     }
   }
 
   const removeWaypoint = (idx: number) => {
+    setPreviewRoute(null)
     setWaypoints((prev) => prev.filter((_, i) => i !== idx))
     setPlan(null)
   }
@@ -145,6 +193,7 @@ export default function Scene() {
     }
     setLoading(true)
     setNotice(null)
+    setPreviewRoute(null)
     try {
       const r = await fetch('/api/v1/routes/plan', {
         method: 'POST',
@@ -164,42 +213,68 @@ export default function Scene() {
 
   const saveRoute = async () => {
     if (!plan) return
-    const r = await fetch('/api/v1/routes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: `route-${new Date().toISOString().slice(0, 19)}`,
-        mode,
-        provider: plan.provider,
-        geometry: plan.geometry,
-        distance_m: plan.distance_m,
-        duration_s: plan.duration_s,
-        steps: plan.steps,
-        waypoints,
-      }),
-    })
-    if (r.ok) message.success('路线已保存，可去「运动剖面」配置速度/阶段')
-    else message.error('保存失败')
+    setSavingRoute(true)
+    try {
+      const r = await fetch('/api/v1/routes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: `route-${new Date().toISOString().slice(0, 19)}`,
+          mode,
+          provider: plan.provider,
+          geometry: plan.geometry,
+          distance_m: plan.distance_m,
+          duration_s: plan.duration_s,
+          steps: plan.steps,
+          waypoints,
+        }),
+      })
+      if (!r.ok) throw new Error(await r.text())
+      message.success('路线已保存至路线库')
+      await loadRoutes()
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '保存失败')
+    } finally {
+      setSavingRoute(false)
+    }
   }
 
-  const useStaticPoint = () => {
+  const sendStaticToConsole = () => {
+    setStaticPoint({ ...point })
+    setPage('console')
+    message.success('静态点已发送到任务台')
+  }
+
+  const sendStaticToGnss = () => {
     setStaticPoint({ ...point })
     setPage('gnss')
-    message.success('已带入 GNSS 配置，下一步选星历并生成任务')
+    message.success('已带入离线生成配置')
+  }
+
+  const handlePreviewSavedRoute = (route: RouteItem) => {
+    setSceneMode('route')
+    setPlan(null)
+    setPreviewRoute(route)
+    if (route.waypoints?.length) {
+      setWaypoints(route.waypoints)
+    }
+  }
+
+  const sendRouteToConsole = (route: RouteItem) => {
+    setPendingRoute(route)
+    setPage('console')
+    message.success(`路线「${route.name ?? route.id}」已发送到任务台`)
   }
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <Card
-        title={
-          <Space>
-            <EnvironmentOutlined />
-            <span>地图选点 / 路径规划</span>
-            <Tag color={provider.crs === 'WGS84' ? 'blue' : 'orange'}>{provider.crs}</Tag>
-          </Space>
-        }
+      <PageHeader
+        icon={<GlobalOutlined />}
+        title="场景与路线"
+        subtitle="高精度静态坐标点标定、多航点路径规划与已保存路线库管理，一键推送至任务台或离线生成。"
+        badge={<Tag color={provider.crs === 'WGS84' ? 'blue' : 'orange'}>{provider.crs}</Tag>}
         extra={
-          <Space>
+          <Space wrap>
             <Segmented
               value={sceneMode}
               onChange={(v) => {
@@ -208,12 +283,12 @@ export default function Scene() {
               }}
               options={[
                 { label: '静态点定位', value: 'static' },
-                { label: '路径运动', value: 'route' },
+                { label: '路径规划', value: 'route' },
               ]}
             />
             <Select
               value={providerId}
-              style={{ width: 220 }}
+              style={{ width: 210 }}
               onChange={(v) => {
                 setProviderId(v)
                 setPlan(null)
@@ -223,7 +298,7 @@ export default function Scene() {
             {sceneMode === 'route' && (
               <Select
                 value={mode}
-                style={{ width: 100 }}
+                style={{ width: 96 }}
                 onChange={(v) => setMode(v)}
                 options={[
                   { value: 'driving', label: '驾车' },
@@ -234,246 +309,414 @@ export default function Scene() {
             )}
           </Space>
         }
-      >
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 12 }}
-          message={
-            sceneMode === 'static'
-              ? '静态点定位：① 点击地图选接收机位置 → ② 调整海拔 → ③ 点「去 GNSS 配置」生成静态定位信号。'
-              : '路径运动：① 点击地图添加至少 2 个航点 → ② 规划路线 → ③ 保存后去「运动剖面」配置速度/阶段/轨迹。'
-          }
-        />
+      />
+
+      {notice && (
         <Alert
           type="warning"
           showIcon
-          style={{ marginBottom: 12 }}
-          message="免 key 底图：默认高德（国内，GCJ-02）；国外可切 OSM / Esri / Carto。Google 官方需要 API key，v1 不启用。"
+          closable
+          onClose={() => setNotice(null)}
+          message={notice}
         />
-        {notice && (
-          <Alert
-            type="warning"
-            showIcon
-            closable
-            onClose={() => setNotice(null)}
-            message={notice}
-            style={{ marginBottom: 12 }}
-          />
-        )}
-        <div className="map-wrap">
-          <MapContainer
-            key={provider.id}
-            center={[center.lat, center.lon] as [number, number]}
-            zoom={13}
-            className="map-canvas"
-            scrollWheelZoom
-          >
-            <TileLayer
-              key={provider.id}
-              url={provider.url}
-              subdomains={provider.subdomains ?? ['a', 'b', 'c']}
-              attribution={provider.attribution}
-              maxZoom={provider.maxZoom}
-            />
-            <ClickHandler crs={provider.crs} onPick={onMapPick} />
-            <FlyTo lat={center.lat} lon={center.lon} />
-            {sceneMode === 'static' ? (
-              <CircleMarker
-                center={[displayStatic.lat, displayStatic.lon] as [number, number]}
-                radius={9}
-                pathOptions={{ color: '#1677ff', fillColor: '#1677ff', fillOpacity: 0.9 }}
-              />
-            ) : (
-              <>
-                {displayWaypoints.map((p, i) => (
-                  <CircleMarker
-                    key={`${p.lat}-${p.lon}-${i}`}
-                    center={[p.lat, p.lon] as [number, number]}
-                    radius={7}
-                    pathOptions={{ color: '#1677ff', fillColor: '#1677ff', fillOpacity: 0.85 }}
-                  />
-                ))}
-                {displayRoute.length > 1 && (
-                  <Polyline positions={displayRoute} pathOptions={{ color: '#13c2c2', weight: 4 }} />
-                )}
-              </>
-            )}
-          </MapContainer>
-        </div>
-        <Text type="secondary" style={{ fontSize: 12 }}>
-          {sceneMode === 'static'
-            ? '点击地图设置接收机位置；内部始终保存 WGS84，高德底图显示时自动转 GCJ-02。'
-            : '点击地图添加航点；切换国内底图时坐标会自动按 GCJ-02 显示/存储转换。'}
-        </Text>
-      </Card>
+      )}
 
-      {sceneMode === 'static' ? (
-        <Card
-          title="静态定位点"
-          extra={
-            <Button type="primary" icon={<ExperimentOutlined />} onClick={useStaticPoint}>
-              去 GNSS 配置
-            </Button>
-          }
-        >
-          <Row gutter={16} align="bottom">
-            <Col xs={24} md={6}>
-              <Text type="secondary">纬度</Text>
-              <InputNumber
-                min={-90}
-                max={90}
-                step={0.000001}
-                value={point.lat}
-                style={{ width: '100%' }}
-                onChange={(v) => setStaticPoint({ ...point, lat: v ?? point.lat })}
-              />
-            </Col>
-            <Col xs={24} md={6}>
-              <Text type="secondary">经度</Text>
-              <InputNumber
-                min={-180}
-                max={180}
-                step={0.000001}
-                value={point.lon}
-                style={{ width: '100%' }}
-                onChange={(v) => setStaticPoint({ ...point, lon: v ?? point.lon })}
-              />
-            </Col>
-            <Col xs={24} md={6}>
-              <Text type="secondary">海拔 m</Text>
-              <InputNumber
-                min={-500}
-                max={20000}
-                step={1}
-                value={point.alt}
-                style={{ width: '100%' }}
-                onChange={(v) => setStaticPoint({ ...point, alt: v ?? point.alt })}
-              />
-            </Col>
-            <Col xs={24} md={6}>
-              <Button
-                icon={<AimOutlined />}
-                onClick={() => setStaticPoint({ ...DEFAULT_POINT })}
-                style={{ width: '100%' }}
+      <Row gutter={[16, 16]} align="top">
+        <Col xs={24} xl={14}>
+          <Card
+            size="small"
+            bodyStyle={{ padding: 12 }}
+            title={
+              <Space size={8}>
+                <Text strong>交互式地图</Text>
+                <Tag color={provider.crs === 'WGS84' ? 'blue' : 'orange'} style={{ marginInlineEnd: 0 }}>
+                  显示 {provider.crs}
+                </Tag>
+                <Tag color="default" style={{ marginInlineEnd: 0 }}>
+                  存储 WGS84
+                </Tag>
+              </Space>
+            }
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                padding: '6px 10px',
+                marginBottom: 10,
+                borderRadius: 8,
+                background: '#f8fafc',
+                border: '1px solid var(--border-subtle)',
+                fontSize: 12,
+                color: 'var(--text-secondary)',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span>
+                {sceneMode === 'static'
+                  ? '点击地图设置静态接收机位置；国内底图自动进行 GCJ-02 显示偏移校正。'
+                  : previewRoute
+                    ? `正在预览路线：${previewRoute.name ?? previewRoute.id}`
+                    : '点击地图依次添加航点（至少 2 点），规划后可保存至路线库。'}
+              </span>
+              <span className="mono-num" style={{ color: 'var(--text-muted)' }}>
+                {provider.name}
+              </span>
+            </div>
+
+            <div className="map-wrap">
+              <MapContainer
+                key={provider.id}
+                center={[center.lat, center.lon] as [number, number]}
+                zoom={13}
+                className="map-canvas"
+                scrollWheelZoom
               >
-                恢复默认点
-              </Button>
-            </Col>
-          </Row>
-          <Divider />
-          <Descriptions size="small" column={2}>
-            <Descriptions.Item label="WGS84">
-              {point.lat.toFixed(6)}, {point.lon.toFixed(6)}, {point.alt.toFixed(1)} m
-            </Descriptions.Item>
-            <Descriptions.Item label="显示坐标系">
-              {provider.crs} · {displayStatic.lat.toFixed(6)}, {displayStatic.lon.toFixed(6)}
-            </Descriptions.Item>
-          </Descriptions>
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginTop: 12 }}
-            message="下一步：点「去 GNSS 配置」后选星历、时长、CN0，生成静态定位 IQ；再到「任务管理」看产物。"
-          />
-        </Card>
-      ) : (
-        <Row gutter={[16, 16]}>
-          <Col xs={24} lg={12}>
+                <TileLayer
+                  key={provider.id}
+                  url={provider.url}
+                  subdomains={provider.subdomains ?? ['a', 'b', 'c']}
+                  attribution={provider.attribution}
+                  maxZoom={provider.maxZoom}
+                />
+                <ClickHandler crs={provider.crs} onPick={onMapPick} />
+                <FlyTo lat={center.lat} lon={center.lon} />
+                {sceneMode === 'static' ? (
+                  <CircleMarker
+                    center={[displayStatic.lat, displayStatic.lon] as [number, number]}
+                    radius={9}
+                    pathOptions={{ color: '#2563eb', fillColor: '#2563eb', fillOpacity: 0.9 }}
+                  />
+                ) : (
+                  <>
+                    {displayWaypoints.map((p, i) => (
+                      <CircleMarker
+                        key={`${p.lat}-${p.lon}-${i}`}
+                        center={[p.lat, p.lon] as [number, number]}
+                        radius={7}
+                        pathOptions={{ color: '#2563eb', fillColor: '#2563eb', fillOpacity: 0.85 }}
+                      />
+                    ))}
+                    {activeRouteCoords.length > 1 && (
+                      <Polyline
+                        positions={activeRouteCoords}
+                        pathOptions={{
+                          color: previewRoute ? '#0284c7' : '#2563eb',
+                          weight: 4,
+                        }}
+                      />
+                    )}
+                  </>
+                )}
+              </MapContainer>
+            </div>
+          </Card>
+        </Col>
+
+        <Col xs={24} xl={10}>
+          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+            {sceneMode === 'static' ? (
+              <Card
+                title="静态定位点 (WGS84)"
+                size="small"
+                extra={
+                  <Button
+                    size="small"
+                    icon={<AimOutlined />}
+                    onClick={() => setStaticPoint({ ...DEFAULT_POINT })}
+                  >
+                    恢复默认点
+                  </Button>
+                }
+              >
+                <Row gutter={[12, 12]}>
+                  <Col xs={24} sm={8}>
+                    <div className="section-label">纬度 Lat (°)</div>
+                    <InputNumber
+                      className="mono-num"
+                      min={-90}
+                      max={90}
+                      step={0.000001}
+                      value={point.lat}
+                      style={{ width: '100%' }}
+                      onChange={(v) => setStaticPoint({ ...point, lat: v ?? point.lat })}
+                    />
+                  </Col>
+                  <Col xs={24} sm={8}>
+                    <div className="section-label">经度 Lon (°)</div>
+                    <InputNumber
+                      className="mono-num"
+                      min={-180}
+                      max={180}
+                      step={0.000001}
+                      value={point.lon}
+                      style={{ width: '100%' }}
+                      onChange={(v) => setStaticPoint({ ...point, lon: v ?? point.lon })}
+                    />
+                  </Col>
+                  <Col xs={24} sm={8}>
+                    <div className="section-label">海拔 Alt (m)</div>
+                    <InputNumber
+                      className="mono-num"
+                      min={-500}
+                      max={20000}
+                      step={1}
+                      value={point.alt}
+                      style={{ width: '100%' }}
+                      onChange={(v) => setStaticPoint({ ...point, alt: v ?? point.alt })}
+                    />
+                  </Col>
+                </Row>
+
+                <Divider style={{ margin: '12px 0' }} />
+
+                <Descriptions size="small" column={1} bordered>
+                  <Descriptions.Item label="WGS84 基准">
+                    <span className="mono-num">
+                      {point.lat.toFixed(6)}, {point.lon.toFixed(6)}, {point.alt.toFixed(1)} m
+                    </span>
+                  </Descriptions.Item>
+                  <Descriptions.Item label={`显示 (${provider.crs})`}>
+                    <span className="mono-num">
+                      {displayStatic.lat.toFixed(6)}, {displayStatic.lon.toFixed(6)}
+                    </span>
+                  </Descriptions.Item>
+                </Descriptions>
+
+                <Space wrap style={{ marginTop: 14, width: '100%' }}>
+                  <Button type="primary" icon={<SendOutlined />} onClick={sendStaticToConsole}>
+                    发送到任务台
+                  </Button>
+                  <Button icon={<ExperimentOutlined />} onClick={sendStaticToGnss}>
+                    去离线生成
+                  </Button>
+                </Space>
+              </Card>
+            ) : (
+              <Card
+                title={`航点与路径规划（${waypoints.length} 点）`}
+                size="small"
+                extra={
+                  <Space size={6}>
+                    <Button
+                      size="small"
+                      icon={<AimOutlined />}
+                      onClick={() => {
+                        setWaypoints([DEFAULT_POINT])
+                        setPlan(null)
+                        setPreviewRoute(null)
+                      }}
+                    >
+                      重置
+                    </Button>
+                    <Button
+                      size="small"
+                      type="primary"
+                      icon={<ThunderboltOutlined />}
+                      loading={loading}
+                      onClick={planRoute}
+                    >
+                      规划路线
+                    </Button>
+                  </Space>
+                }
+              >
+                <div style={{ maxHeight: 168, overflowY: 'auto' }}>
+                  <List
+                    size="small"
+                    dataSource={waypoints}
+                    renderItem={(w, i) => (
+                      <List.Item
+                        style={{ padding: '6px 0' }}
+                        actions={[
+                          <Button
+                            key="del"
+                            type="text"
+                            danger
+                            size="small"
+                            icon={<DeleteOutlined />}
+                            onClick={() => removeWaypoint(i)}
+                          />,
+                        ]}
+                      >
+                        <Space size={6}>
+                          <Tag className="mono-num" style={{ marginInlineEnd: 0 }}>
+                            {i + 1}
+                          </Tag>
+                          <Text className="mono-num">
+                            {w.lat.toFixed(6)}, {w.lon.toFixed(6)}
+                          </Text>
+                        </Space>
+                      </List.Item>
+                    )}
+                  />
+                </div>
+
+                {plan && (
+                  <>
+                    <Divider style={{ margin: '10px 0' }} />
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        marginBottom: 8,
+                      }}
+                    >
+                      <Space size={12}>
+                        <Text strong className="mono-num">
+                          {(plan.distance_m / 1000).toFixed(2)} km
+                        </Text>
+                        <Text type="secondary" className="mono-num">
+                          {fmtDuration(plan.duration_s)}
+                        </Text>
+                        <Tag>{plan.provider}</Tag>
+                      </Space>
+                      <Button
+                        size="small"
+                        type="primary"
+                        icon={<SaveOutlined />}
+                        loading={savingRoute}
+                        onClick={saveRoute}
+                      >
+                        保存到路线库
+                      </Button>
+                    </div>
+                    <div style={{ maxHeight: 140, overflowY: 'auto' }}>
+                      <List
+                        size="small"
+                        dataSource={plan.steps}
+                        locale={{ emptyText: '无转向指令（手动/直线）' }}
+                        renderItem={(s) => (
+                          <List.Item style={{ padding: '4px 0' }}>
+                            <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                              <Text style={{ fontSize: 12 }}>
+                                {s.instruction || s.maneuver || '继续'}
+                              </Text>
+                              <Text type="secondary" className="mono-num" style={{ fontSize: 12 }}>
+                                {Math.round(s.distance_m)} m
+                              </Text>
+                            </Space>
+                          </List.Item>
+                        )}
+                      />
+                    </div>
+                  </>
+                )}
+              </Card>
+            )}
+
             <Card
-              title={`航点（${waypoints.length}）`}
+              title={`已保存路线库（${savedRoutes.length}）`}
+              size="small"
               extra={
-                <Space>
-                  <Button icon={<AimOutlined />} onClick={() => setWaypoints([DEFAULT_POINT])}>
-                    重置
+                <Space size={6}>
+                  <Button
+                    size="small"
+                    icon={<LineChartOutlined />}
+                    onClick={() => setPage('motion')}
+                  >
+                    去运动剖面
                   </Button>
-                  <Button type="primary" icon={<ThunderboltOutlined />} loading={loading} onClick={planRoute}>
-                    规划路线
-                  </Button>
+                  <Button
+                    size="small"
+                    icon={<ReloadOutlined />}
+                    loading={routesLoading}
+                    onClick={() => void loadRoutes()}
+                  />
                 </Space>
               }
             >
-              <List
-                size="small"
-                dataSource={waypoints}
-                renderItem={(w, i) => (
-                  <List.Item
-                    actions={[
-                      <Button
-                        key="del"
-                        type="text"
-                        danger
-                        size="small"
-                        icon={<DeleteOutlined />}
-                        onClick={() => removeWaypoint(i)}
-                      />,
-                    ]}
-                  >
-                    <Space>
-                      <Tag>{i + 1}</Tag>
-                      <Text>
-                        {w.lat.toFixed(6)}, {w.lon.toFixed(6)}
-                      </Text>
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        WGS84
-                      </Text>
-                    </Space>
-                  </List.Item>
-                )}
-              />
-              <Divider />
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                路线 provider：OSRM 公共实例（免 key）；失败时后端回退为直线。
-              </Text>
-            </Card>
-          </Col>
-          <Col xs={24} lg={12}>
-            <Card
-              title="路线结果"
-              extra={
-                <Button icon={<SaveOutlined />} disabled={!plan} onClick={saveRoute}>
-                  保存
-                </Button>
-              }
-            >
-              {plan ? (
-                <>
-                  <Descriptions column={2} size="small">
-                    <Descriptions.Item label="距离">
-                      {(plan.distance_m / 1000).toFixed(2)} km
-                    </Descriptions.Item>
-                    <Descriptions.Item label="时长">
-                      {Math.round(plan.duration_s / 60)} min
-                    </Descriptions.Item>
-                    <Descriptions.Item label="provider">{plan.provider}</Descriptions.Item>
-                    <Descriptions.Item label="模式">{plan.mode}</Descriptions.Item>
-                  </Descriptions>
-                  <Divider />
-                  <div style={{ maxHeight: 240, overflow: 'auto' }}>
-                    <List
-                      size="small"
-                      dataSource={plan.steps}
-                      locale={{ emptyText: '无转向指令（手动/直线）' }}
-                      renderItem={(s) => (
-                        <List.Item>
-                          <Space direction="vertical" size={0}>
-                            <Text>{s.instruction || s.maneuver || '继续'}</Text>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
-                              {Math.round(s.distance_m)} m
-                            </Text>
-                          </Space>
+              {savedRoutes.length ? (
+                <div style={{ maxHeight: 310, overflowY: 'auto' }}>
+                  <List
+                    size="small"
+                    loading={routesLoading}
+                    dataSource={savedRoutes}
+                    renderItem={(route) => {
+                      const isActive = previewRoute?.id === route.id
+                      return (
+                        <List.Item
+                          style={{
+                            padding: '8px 10px',
+                            marginBottom: 6,
+                            borderRadius: 8,
+                            border: isActive
+                              ? '1px solid var(--accent-primary)'
+                              : '1px solid var(--border-subtle)',
+                            background: isActive ? '#eff6ff' : '#ffffff',
+                          }}
+                        >
+                          <div style={{ width: '100%' }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                              }}
+                            >
+                              <Text strong ellipsis style={{ maxWidth: 210 }}>
+                                {route.name ?? route.id}
+                              </Text>
+                              <Space size={6} className="mono-num" style={{ fontSize: 12 }}>
+                                <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                                  {(route.distance_m / 1000).toFixed(2)} km
+                                </Tag>
+                                <Text type="secondary">{fmtDuration(route.duration_s)}</Text>
+                              </Space>
+                            </div>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                                marginTop: 6,
+                              }}
+                            >
+                              <Text type="secondary" className="mono-num" style={{ fontSize: 11.5 }}>
+                                轨迹点 {route.geometry.coordinates.length}
+                              </Text>
+                              <Space size={6}>
+                                <Button
+                                  size="small"
+                                  icon={<EyeOutlined />}
+                                  type={isActive ? 'primary' : 'default'}
+                                  ghost={isActive}
+                                  onClick={() => handlePreviewSavedRoute(route)}
+                                >
+                                  预览
+                                </Button>
+                                <Button
+                                  size="small"
+                                  type="primary"
+                                  icon={<SendOutlined />}
+                                  onClick={() => sendRouteToConsole(route)}
+                                >
+                                  发送到任务台
+                                </Button>
+                              </Space>
+                            </div>
+                          </div>
                         </List.Item>
-                      )}
-                    />
-                  </div>
-                </>
+                      )
+                    }}
+                  />
+                </div>
               ) : (
-                <Text type="secondary">点击「规划路线」后显示距离、时长和转向指令。</Text>
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="暂无已保存路线，可在「路径规划」中规划并保存"
+                />
               )}
             </Card>
-          </Col>
-        </Row>
-      )}
+          </Space>
+        </Col>
+      </Row>
     </Space>
   )
 }

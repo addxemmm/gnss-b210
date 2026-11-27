@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Alert,
+  App as AntApp,
   Button,
   Card,
   Col,
@@ -15,15 +16,17 @@ import {
   Switch,
   Tag,
   Typography,
-  message,
 } from 'antd'
 import {
+  ApiOutlined,
   CloudDownloadOutlined,
+  ExperimentOutlined,
   GlobalOutlined,
   ReloadOutlined,
   SaveOutlined,
   SettingOutlined,
 } from '@ant-design/icons'
+import PageHeader from '../components/common/PageHeader'
 import {
   fetchLatestEphemeris,
   getAppSettings,
@@ -34,8 +37,10 @@ import {
   type QuickDefaults,
   type QuickDefaultsResolved,
 } from '../lib/api'
+import { formatTime } from '../lib/format'
+import { useAppStore } from '../store/appStore'
 
-const { Text, Title } = Typography
+const { Text } = Typography
 
 const TIMEZONE_OPTIONS = Array.from({ length: 57 }, (_, i) => {
   const offset = (i - 24) * 30 // -720 .. +840 in 30-min steps
@@ -61,6 +66,10 @@ const TIMEZONE_OPTIONS = Array.from({ length: 57 }, (_, i) => {
 })
 
 export default function Settings() {
+  const { message } = AntApp.useApp()
+  const setPage = useAppStore((s) => s.setPage)
+  const refreshQuickStatus = useAppStore((s) => s.refreshQuickStatus)
+
   const [data, setData] = useState<AppSettings | null>(null)
   const [defaults, setDefaults] = useState<QuickDefaultsResolved | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -69,7 +78,7 @@ export default function Settings() {
   const [uiForm] = Form.useForm()
   const [defaultsForm] = Form.useForm<QuickDefaults>()
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const [s, d] = await Promise.all([getAppSettings(), getQuickDefaults()])
       setData(s)
@@ -80,12 +89,11 @@ export default function Settings() {
     } catch (e) {
       setError(String(e))
     }
-  }
+  }, [uiForm, defaultsForm])
 
   useEffect(() => {
-    load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    void load()
+  }, [load])
 
   const ephOptions = useMemo(
     () =>
@@ -101,8 +109,8 @@ export default function Settings() {
     try {
       const values = await uiForm.validateFields()
       const ui = await saveUiSettings(values)
-      message.success(`显示设置已保存：${ui.timezone_offset_min / 60} h 时区`)
-      await load()
+      message.success(`显示设置已保存：UTC${ui.timezone_offset_min >= 0 ? '+' : ''}${ui.timezone_offset_min / 60} 时区`)
+      await Promise.all([load(), refreshQuickStatus()])
     } catch (e) {
       message.error(String(e))
     } finally {
@@ -115,8 +123,8 @@ export default function Settings() {
     try {
       const values = await defaultsForm.validateFields()
       await saveQuickDefaults(values)
-      message.success('默认仿真参数已保存')
-      await load()
+      message.success('全局默认仿真参数已保存')
+      await Promise.all([load(), refreshQuickStatus()])
     } catch (e) {
       message.error(String(e))
     } finally {
@@ -130,7 +138,7 @@ export default function Settings() {
       const eph = await fetchLatestEphemeris()
       await saveQuickDefaults({ ephemeris_id: eph.id })
       message.success(`已获取最新星历：${eph.id}`)
-      await load()
+      await Promise.all([load(), refreshQuickStatus()])
     } catch (e) {
       message.error(String(e))
     } finally {
@@ -140,10 +148,21 @@ export default function Settings() {
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%', maxWidth: 980 }}>
+      <PageHeader
+        icon={<SettingOutlined />}
+        title="系统设置"
+        subtitle="全局显示偏好、兜底仿真默认参数与服务端环境信息；单信号专属默认值请在「信号与离线生成 -> 信号库」中精细调整"
+        extra={
+          <Button icon={<ReloadOutlined />} onClick={() => void load()}>
+            刷新
+          </Button>
+        }
+      />
+
       <Card
         title={
           <Space>
-            <GlobalOutlined style={{ color: '#1677ff' }} />
+            <GlobalOutlined style={{ color: '#2563eb' }} />
             <span>显示与时间</span>
           </Space>
         }
@@ -181,7 +200,7 @@ export default function Settings() {
               </Text>
             </Col>
           </Row>
-          <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={saveUi}>
+          <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void saveUi()}>
             保存显示设置
           </Button>
         </Form>
@@ -190,31 +209,62 @@ export default function Settings() {
       <Card
         title={
           <Space>
-            <SettingOutlined style={{ color: '#1677ff' }} />
-            <span>默认仿真参数</span>
+            <SettingOutlined style={{ color: '#2563eb' }} />
+            <span>全局默认仿真参数</span>
           </Space>
         }
         extra={
-          <Space>
+          <Space wrap>
+            <Button
+              size="small"
+              icon={<ExperimentOutlined />}
+              onClick={() => setPage('gnss')}
+            >
+              前往信号库
+            </Button>
+            <Button
+              size="small"
+              icon={<ApiOutlined />}
+              onClick={() => setPage('ephemeris')}
+            >
+              前往星历库
+            </Button>
             <Button
               size="small"
               icon={<CloudDownloadOutlined />}
               loading={fetching}
-              onClick={fetchLatest}
+              onClick={() => void fetchLatest()}
             >
               获取最新星历
-            </Button>
-            <Button size="small" icon={<ReloadOutlined />} onClick={load}>
-              刷新
             </Button>
           </Space>
         }
       >
-        <Text type="secondary">
-          这些是一次配置、后续任务复用的基础参数；任务台仍可按系统自动覆盖。
-        </Text>
-        <Form form={defaultsForm} layout="vertical" style={{ marginTop: 12 }}>
-          <Form.Item name="ephemeris_id" label="星历文件">
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 14 }}
+          message="全局默认 vs 单信号专属参数"
+          description={
+            <Space direction="vertical" size={6}>
+              <Text>
+                此处设置的是全局兜底默认参数；各个信号的专属默认采样率、CN0、发射增益、数字衰减与卫星上限等，可在{' '}
+                <Text strong>信号与离线生成 → 信号库</Text> 中按信号独立保存（开启「切换系统自动套参数」后任务台会优先套用对应信号档案）。
+              </Text>
+              <Space size={8} wrap>
+                <Button size="small" type="link" style={{ padding: 0 }} onClick={() => setPage('gnss')}>
+                  打开信号与离线生成 → 信号库
+                </Button>
+                <Button size="small" type="link" style={{ padding: 0 }} onClick={() => setPage('ephemeris')}>
+                  打开星历库管理
+                </Button>
+              </Space>
+            </Space>
+          }
+        />
+
+        <Form form={defaultsForm} layout="vertical">
+          <Form.Item name="ephemeris_id" label="默认星历文件">
             <Select allowClear options={ephOptions} placeholder="默认使用最新星历" />
           </Form.Item>
           <Row gutter={16}>
@@ -229,9 +279,9 @@ export default function Settings() {
                   options={[
                     { value: 2_046_000, label: '2.046（L1C/L2C/B1C）' },
                     { value: 2_500_000, label: '2.5' },
-                    { value: 4_092_000, label: '4.092（B1I）' },
+                    { value: 4_092_000, label: '4.092（B1I / B2I）' },
                     { value: 5_000_000, label: '5' },
-                    { value: 10_000_000, label: '10（GLONASS G1）' },
+                    { value: 10_000_000, label: '10（GLONASS G1 / G2）' },
                     { value: 20_460_000, label: '20.46（L5 / B1C / B2a / B2b / B3I / E5a/E5b）' },
                   ]}
                 />
@@ -302,27 +352,36 @@ export default function Settings() {
               ) : null
             }
           </Form.Item>
-          <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={saveDefaults}>
+          <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void saveDefaults()}>
             保存默认参数
           </Button>
         </Form>
       </Card>
 
-      <Card title="星历与系统">
+      <Card title="星历与服务端信息">
         {error ? (
           <Text type="danger">{error}</Text>
         ) : defaults?.ephemeris ? (
           <>
-            <Descriptions column={1} size="small">
+            <Descriptions column={1} size="small" bordered>
               <Descriptions.Item label="当前星历">
-                {defaults.ephemeris.filename} <Tag>{defaults.ephemeris.id}</Tag>
+                <Space size={8} wrap>
+                  <Text code className="mono-num">
+                    {defaults.ephemeris.filename}
+                  </Text>
+                  <Tag className="mono-num">{defaults.ephemeris.id}</Tag>
+                </Space>
               </Descriptions.Item>
               <Descriptions.Item label="覆盖范围">
-                {defaults.ephemeris.first_epoch?.replace('T', ' ').slice(0, 19) ?? '—'} ～{' '}
-                {defaults.ephemeris.last_epoch?.replace('T', ' ').slice(0, 19) ?? '—'}
+                <Text className="mono-num">
+                  {formatTime(defaults.ephemeris.first_epoch, 0)} ～{' '}
+                  {formatTime(defaults.ephemeris.last_epoch, 0)} UTC
+                </Text>
               </Descriptions.Item>
               <Descriptions.Item label="卫星记录">
-                {defaults.ephemeris.records_approx}
+                <Text code className="mono-num">
+                  {defaults.ephemeris.records_approx}
+                </Text>
               </Descriptions.Item>
             </Descriptions>
             <Alert
@@ -339,21 +398,37 @@ export default function Settings() {
         {data && (
           <>
             <Divider />
-            <Descriptions column={2} size="small">
-              <Descriptions.Item label="项目根">{data.root}</Descriptions.Item>
-              <Descriptions.Item label="监听">
-                {data.host}:{data.port}
+            <Descriptions column={{ xs: 1, sm: 2 }} size="small" bordered>
+              <Descriptions.Item label="项目根">
+                <Text code className="mono-num">
+                  {data.root}
+                </Text>
               </Descriptions.Item>
-              <Descriptions.Item label="设备序列号">{data.device_serial}</Descriptions.Item>
+              <Descriptions.Item label="监听">
+                <Text code className="mono-num">
+                  {data.host}:{data.port}
+                </Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="设备序列号">
+                <Text code className="mono-num">
+                  {data.device_serial}
+                </Text>
+              </Descriptions.Item>
               <Descriptions.Item label="TX">
-                <Tag color={data.allow_tx ? 'warning' : 'default'}>
+                <Tag color={data.allow_tx ? 'warning' : 'default'} className="mono-num">
                   {data.allow_tx ? 'GNSS_ALLOW_TX=1' : 'dry-run'}
                 </Tag>
               </Descriptions.Item>
               <Descriptions.Item label="FPGA MD5">
-                <Text code>{data.fpga_expected_md5}</Text>
+                <Text code className="mono-num">
+                  {data.fpga_expected_md5}
+                </Text>
               </Descriptions.Item>
-              <Descriptions.Item label="前端产物">{data.web_dist}</Descriptions.Item>
+              <Descriptions.Item label="前端产物">
+                <Text code className="mono-num">
+                  {data.web_dist}
+                </Text>
+              </Descriptions.Item>
             </Descriptions>
           </>
         )}

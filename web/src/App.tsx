@@ -1,15 +1,21 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ApiOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   ExperimentOutlined,
   GlobalOutlined,
-  PlayCircleOutlined,
+  HddOutlined,
+  LineChartOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
   SettingOutlined,
+  StopOutlined,
   ThunderboltOutlined,
+  UnorderedListOutlined,
+  UsbOutlined,
 } from '@ant-design/icons'
-import { Layout, Menu, Typography } from 'antd'
+import { App as AntApp, Button, Layout, Menu, Popconfirm, Tooltip, type MenuProps } from 'antd'
 import Console from './pages/Console'
 import Dashboard from './pages/Dashboard'
 import Scene from './pages/Scene'
@@ -19,62 +25,342 @@ import Ephemeris from './pages/Ephemeris'
 import Jobs from './pages/Jobs'
 import Settings from './pages/Settings'
 import Storage from './pages/Storage'
+import { stopQuickSim } from './lib/api'
+import { QUICK_STATE_META } from './lib/format'
 import { useAppStore, type PageKey } from './store/appStore'
 
 const { Header, Sider, Content } = Layout
-const { Text } = Typography
 
-const items = [
-  { key: 'console', icon: <ThunderboltOutlined />, label: '任务台' },
-  { type: 'group' as const, label: '监控', children: [
-    { key: 'dashboard', icon: <DashboardOutlined />, label: '设备状态' },
-    { key: 'jobs', icon: <PlayCircleOutlined />, label: '任务管理' },
-    { key: 'storage', icon: <DatabaseOutlined />, label: '存储 / 清理' },
-  ] },
-  { type: 'group' as const, label: '高级配置', children: [
-    { key: 'scene', icon: <GlobalOutlined />, label: '场景 / 地图' },
-    { key: 'motion', icon: <PlayCircleOutlined />, label: '运动剖面' },
-    { key: 'gnss', icon: <ExperimentOutlined />, label: 'GNSS 配置' },
-    { key: 'ephemeris', icon: <ApiOutlined />, label: '星历' },
-    { key: 'settings', icon: <SettingOutlined />, label: '设置' },
-  ] },
+type PageMeta = {
+  key: PageKey
+  label: string
+  subtitle: string
+  icon: ReactNode
+}
+
+const PAGE_META: Record<PageKey, PageMeta> = {
+  console: {
+    key: 'console',
+    label: '任务台',
+    subtitle: '地图选点、路线规划与多星座实时发射控制',
+    icon: <ThunderboltOutlined />,
+  },
+  scene: {
+    key: 'scene',
+    label: '场景与路线',
+    subtitle: '坐标点管理、路线检索与场景导入控制台',
+    icon: <GlobalOutlined />,
+  },
+  motion: {
+    key: 'motion',
+    label: '运动剖面',
+    subtitle: '速度、加速度曲线预览与轨迹动力学验证',
+    icon: <LineChartOutlined />,
+  },
+  gnss: {
+    key: 'gnss',
+    label: '信号与离线生成',
+    subtitle: '多星座频段参数配置与离线 IQ 基带生成',
+    icon: <ExperimentOutlined />,
+  },
+  ephemeris: {
+    key: 'ephemeris',
+    label: '星历库',
+    subtitle: 'RINEX 广播星历上传、自动拉取与有效期检查',
+    icon: <ApiOutlined />,
+  },
+  dashboard: {
+    key: 'dashboard',
+    label: '设备健康',
+    subtitle: 'USRP B210 硬件链路、FPGA 校验与时钟状态',
+    icon: <DashboardOutlined />,
+  },
+  jobs: {
+    key: 'jobs',
+    label: '任务管理',
+    subtitle: '生成与发射任务队列、日志追踪及产物管理',
+    icon: <UnorderedListOutlined />,
+  },
+  storage: {
+    key: 'storage',
+    label: '存储与清理',
+    subtitle: '磁盘与共享内存占用分析、自动清理策略',
+    icon: <DatabaseOutlined />,
+  },
+  settings: {
+    key: 'settings',
+    label: '系统设置',
+    subtitle: '时区显示、服务端配置与界面偏好',
+    icon: <SettingOutlined />,
+  },
+}
+
+const menuItems: MenuProps['items'] = [
+  {
+    type: 'group',
+    label: '实时发射',
+    children: [
+      { key: 'console', icon: <ThunderboltOutlined />, label: '任务台' },
+    ],
+  },
+  {
+    type: 'group',
+    label: '场景与信号',
+    children: [
+      { key: 'scene', icon: <GlobalOutlined />, label: '场景与路线' },
+      { key: 'motion', icon: <LineChartOutlined />, label: '运动剖面' },
+      { key: 'gnss', icon: <ExperimentOutlined />, label: '信号与离线生成' },
+      { key: 'ephemeris', icon: <ApiOutlined />, label: '星历库' },
+    ],
+  },
+  {
+    type: 'group',
+    label: '任务与运维',
+    children: [
+      { key: 'dashboard', icon: <DashboardOutlined />, label: '设备健康' },
+      { key: 'jobs', icon: <UnorderedListOutlined />, label: '任务管理' },
+      { key: 'storage', icon: <DatabaseOutlined />, label: '存储与清理' },
+    ],
+  },
+  {
+    type: 'group',
+    label: '系统',
+    children: [
+      { key: 'settings', icon: <SettingOutlined />, label: '系统设置' },
+    ],
+  },
 ]
 
-const flatItems = items.flatMap((i) =>
-  'children' in i && i.children ? i.children : [i],
-)
+const ACTIVE_TX_STATES = new Set(['queued', 'generating', 'starting_tx', 'transmitting'])
 
 export default function App() {
+  const { message } = AntApp.useApp()
   const page = useAppStore((s) => s.page)
   const setPage = useAppStore((s) => s.setPage)
-  const title = useMemo(
-    () => flatItems.find((i) => i.key === page)?.label ?? 'GNSS-B210',
-    [page],
-  )
+  const siderCollapsed = useAppStore((s) => s.siderCollapsed)
+  const setSiderCollapsed = useAppStore((s) => s.setSiderCollapsed)
+  const quickStatus = useAppStore((s) => s.quickStatus)
+  const refreshQuickStatus = useAppStore((s) => s.refreshQuickStatus)
+  const [stoppingTx, setStoppingTx] = useState(false)
+
+  useEffect(() => {
+    void refreshQuickStatus()
+    const timer = window.setInterval(() => {
+      void refreshQuickStatus()
+    }, 2500)
+    return () => window.clearInterval(timer)
+  }, [refreshQuickStatus])
+
+  const currentMeta = useMemo(() => PAGE_META[page] ?? PAGE_META.console, [page])
+
+  const device = quickStatus?.device
+  const session = quickStatus?.session
+  const isTxActive = Boolean(session && ACTIVE_TX_STATES.has(session.state))
+  const isTransmitting = session?.state === 'transmitting'
+  const txMeta = session ? (QUICK_STATE_META[session.state] ?? QUICK_STATE_META.idle) : null
+  const diskFreeGb = quickStatus?.disk_free_gb
+
+  const handleStopTx = async () => {
+    setStoppingTx(true)
+    try {
+      await stopQuickSim()
+      message.success('已发送停止信号')
+      await refreshQuickStatus()
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '停止失败')
+    } finally {
+      setStoppingTx(false)
+    }
+  }
 
   return (
     <Layout className="app-shell">
-      <Sider width={220} theme="dark" className="app-sider">
-        <div className="brand">
+      <Sider
+        width={228}
+        collapsedWidth={68}
+        collapsed={siderCollapsed}
+        onCollapse={setSiderCollapsed}
+        breakpoint="lg"
+        trigger={null}
+        theme="dark"
+        className="app-sider"
+      >
+        <div
+          className={`brand ${siderCollapsed ? 'brand-collapsed' : ''}`}
+          onClick={() => setPage('console')}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') setPage('console')
+          }}
+        >
           <span className="brand-mark">G</span>
-          <div>
-            <div className="brand-name">GNSS-B210</div>
-            <div className="brand-sub">local simulator</div>
-          </div>
+          {!siderCollapsed && (
+            <div className="brand-text">
+              <div className="brand-name">GNSS-B210</div>
+              <div className="brand-sub">RF Simulator</div>
+            </div>
+          )}
         </div>
         <Menu
           theme="dark"
           mode="inline"
           selectedKeys={[page]}
-          items={items}
+          items={menuItems}
           onClick={(e) => setPage(e.key as PageKey)}
         />
       </Sider>
-      <Layout>
+
+      <Layout className="app-main-layout">
         <Header className="app-header">
-          <Text strong>{title}</Text>
-          <Text type="secondary">B210 · UHD · local only</Text>
+          <div className="app-header-left">
+            <Button
+              type="text"
+              size="small"
+              className="sider-toggle-btn"
+              icon={siderCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={() => setSiderCollapsed(!siderCollapsed)}
+              aria-label={siderCollapsed ? '展开导航栏' : '收起导航栏'}
+            />
+            <div className="header-page-meta">
+              <span className="header-page-icon">{currentMeta.icon}</span>
+              <div className="header-page-titles">
+                <span className="header-page-title">{currentMeta.label}</span>
+                <span className="header-page-sub">{currentMeta.subtitle}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="app-header-right">
+            <Tooltip title="查看设备健康详情">
+              <button
+                type="button"
+                className={`status-pill ${
+                  !device
+                    ? 'status-pill-muted'
+                    : device.found
+                      ? 'status-pill-success'
+                      : 'status-pill-danger'
+                }`}
+                onClick={() => setPage('dashboard')}
+              >
+                <UsbOutlined />
+                <span className="mono-num">
+                  {!device
+                    ? 'B210 检测中'
+                    : device.found
+                      ? `B210 · ${device.serial || '在线'}`
+                      : 'B210 未连接'}
+                </span>
+              </button>
+            </Tooltip>
+
+            <Tooltip title="查看 FPGA 镜像校验状态">
+              <button
+                type="button"
+                className={`status-pill ${
+                  !device
+                    ? 'status-pill-muted'
+                    : device.fpga_ok
+                      ? 'status-pill-success'
+                      : 'status-pill-danger'
+                }`}
+                onClick={() => setPage('dashboard')}
+              >
+                <span
+                  className={`status-dot ${
+                    !device ? 'muted' : device.fpga_ok ? 'success' : 'danger'
+                  }`}
+                />
+                <span>{!device ? 'FPGA --' : device.fpga_ok ? 'FPGA OK' : 'FPGA 异常'}</span>
+              </button>
+            </Tooltip>
+
+            {isTxActive && session ? (
+              <div className="status-pill status-pill-live">
+                <button
+                  type="button"
+                  className="status-pill-link"
+                  onClick={() => setPage('console')}
+                  title="跳转到任务台"
+                >
+                  <span className="live-dot" />
+                  <span>
+                    {txMeta?.text ?? session.state}
+                    {session.signal ? ` · ${session.signal}` : ''}
+                  </span>
+                </button>
+                {isTransmitting || session.state === 'generating' || session.state === 'starting_tx' ? (
+                  <Popconfirm
+                    title="确认停止当前任务？"
+                    description="将终止当前射频发射或基带生成会话。"
+                    okText="停止"
+                    cancelText="取消"
+                    okButtonProps={{ danger: true, loading: stoppingTx }}
+                    onConfirm={handleStopTx}
+                  >
+                    <button
+                      type="button"
+                      className="status-pill-stop"
+                      onClick={(e) => e.stopPropagation()}
+                      title="停止当前发射/生成"
+                    >
+                      <StopOutlined />
+                      <span>停止</span>
+                    </button>
+                  </Popconfirm>
+                ) : null}
+              </div>
+            ) : (
+              <Tooltip title={quickStatus?.tx_allowed ? '允许实时 RF 发射' : '仅离线生成基带，禁止 RF 发射'}>
+                <button
+                  type="button"
+                  className={`status-pill ${
+                    !quickStatus
+                      ? 'status-pill-muted'
+                      : quickStatus.tx_allowed
+                        ? 'status-pill-info'
+                        : 'status-pill-warning'
+                  }`}
+                  onClick={() => setPage('console')}
+                >
+                  <span
+                    className={`status-dot ${
+                      !quickStatus ? 'muted' : quickStatus.tx_allowed ? 'info' : 'warning'
+                    }`}
+                  />
+                  <span>
+                    {!quickStatus
+                      ? 'TX --'
+                      : quickStatus.tx_allowed
+                        ? 'TX 已解锁'
+                        : '仅生成(dry-run)'}
+                  </span>
+                </button>
+              </Tooltip>
+            )}
+
+            <Tooltip title="查看磁盘与存储清理">
+              <button
+                type="button"
+                className={`status-pill ${
+                  typeof diskFreeGb !== 'number'
+                    ? 'status-pill-muted'
+                    : diskFreeGb < 20
+                      ? 'status-pill-warning'
+                      : 'status-pill-neutral'
+                }`}
+                onClick={() => setPage('storage')}
+              >
+                <HddOutlined />
+                <span className="mono-num">
+                  {typeof diskFreeGb === 'number' ? `${diskFreeGb.toFixed(1)} GB` : '-- GB'}
+                </span>
+              </button>
+            </Tooltip>
+          </div>
         </Header>
+
         <Content className="app-content">
           {page === 'console' ? (
             <Console />
@@ -94,11 +380,7 @@ export default function App() {
             <Storage />
           ) : page === 'settings' ? (
             <Settings />
-          ) : (
-            <div className="placeholder">
-              <Text type="secondary">{title} 将在后续里程碑实现。</Text>
-            </div>
-          )}
+          ) : null}
         </Content>
       </Layout>
     </Layout>

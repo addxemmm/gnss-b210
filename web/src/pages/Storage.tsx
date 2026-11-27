@@ -1,29 +1,38 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Alert,
+  App as AntApp,
   Button,
   Card,
   Col,
+  Divider,
   Form,
+  Input,
   InputNumber,
   Modal,
   Popconfirm,
   Progress,
   Row,
+  Segmented,
   Space,
-  Statistic,
   Switch,
   Table,
   Tag,
   Typography,
-  message,
 } from 'antd'
 import {
   ClearOutlined,
+  DatabaseOutlined,
   DeleteOutlined,
+  FileZipOutlined,
+  FolderOutlined,
+  HddOutlined,
   ReloadOutlined,
   SaveOutlined,
+  SearchOutlined,
 } from '@ant-design/icons'
+import PageHeader from '../components/common/PageHeader'
+import StatCard from '../components/common/StatCard'
 import {
   deleteStorageJob,
   getStorageReport,
@@ -36,6 +45,7 @@ import {
   type StoragePolicy,
   type StorageReport,
 } from '../lib/api'
+import { JOB_STATE_META, QUICK_STATE_META, formatBytes, formatTime } from '../lib/format'
 
 const { Text } = Typography
 
@@ -50,36 +60,42 @@ const ACTION_LABEL: Record<string, string> = {
   delete_stray: '删除遗留目录',
 }
 
-function fmtBytes(n: number): string {
-  if (!n) return '0 B'
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
-  let value = n
-  let i = 0
-  while (value >= 1024 && i < units.length - 1) {
-    value /= 1024
-    i += 1
-  }
-  return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`
-}
-
-function fmtTime(value: string): string {
-  const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? value : d.toLocaleString()
-}
-
 const kindTag: Record<string, { color: string; text: string }> = {
   job: { color: 'geekblue', text: '任务' },
   live: { color: 'purple', text: '持续' },
   stray: { color: 'default', text: '遗留' },
 }
 
+const EXTRA_STATE_META: Record<string, { label: string; color: string }> = {
+  ...JOB_STATE_META,
+  ready: { label: QUICK_STATE_META.ready.text, color: QUICK_STATE_META.ready.color },
+  done: { label: QUICK_STATE_META.done.text, color: QUICK_STATE_META.done.color },
+  generating: {
+    label: QUICK_STATE_META.generating.text,
+    color: QUICK_STATE_META.generating.color,
+  },
+  starting_tx: {
+    label: QUICK_STATE_META.starting_tx.text,
+    color: QUICK_STATE_META.starting_tx.color,
+  },
+  transmitting: {
+    label: QUICK_STATE_META.transmitting.text,
+    color: QUICK_STATE_META.transmitting.color,
+  },
+  idle: { label: QUICK_STATE_META.idle.text, color: QUICK_STATE_META.idle.color },
+  unknown: { label: '未知', color: 'default' },
+}
+
 export default function Storage() {
+  const { message } = AntApp.useApp()
   const [report, setReport] = useState<StorageReport | null>(null)
   const [loading, setLoading] = useState(false)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [plan, setPlan] = useState<CleanupResult | null>(null)
   const [planOpen, setPlanOpen] = useState(false)
+  const [kindFilter, setKindFilter] = useState<string>('all')
+  const [search, setSearch] = useState('')
   const [form] = Form.useForm<StoragePolicy>()
 
   const load = async () => {
@@ -97,9 +113,12 @@ export default function Storage() {
   }
 
   useEffect(() => {
-    load()
-    const t = setInterval(load, 15000)
-    return () => clearInterval(t)
+    void load()
+    const t = window.setInterval(() => {
+      void load()
+    }, 15000)
+    return () => window.clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const preview = async () => {
@@ -121,7 +140,7 @@ export default function Storage() {
       const r = await runStorageCleanup(false)
       message.success(
         r.actions.length
-          ? `已清理 ${r.actions.length} 项，释放 ${fmtBytes(r.freed_bytes)}`
+          ? `已清理 ${r.actions.length} 项，释放 ${formatBytes(r.freed_bytes)}`
           : '没有需要清理的数据',
       )
       setPlanOpen(false)
@@ -147,7 +166,7 @@ export default function Storage() {
   const purgeIq = async (row: StorageJobEntry) => {
     try {
       const r = await purgeStorageIq(row.dir)
-      message.success(`已释放 ${fmtBytes(r.freed_bytes)}`)
+      message.success(`已释放 ${formatBytes(r.freed_bytes)}`)
       await load()
     } catch (e) {
       message.error(String(e))
@@ -157,7 +176,7 @@ export default function Storage() {
   const removeJob = async (row: StorageJobEntry) => {
     try {
       const r = await deleteStorageJob(row.dir)
-      message.success(`已删除 ${row.dir}，释放 ${fmtBytes(r.freed_bytes)}`)
+      message.success(`已删除 ${row.dir}，释放 ${formatBytes(r.freed_bytes)}`)
       await load()
     } catch (e) {
       message.error(String(e))
@@ -169,33 +188,59 @@ export default function Storage() {
   const reclaimable = report?.plan?.freed_bytes ?? 0
   const categories = report?.categories ?? []
   const maxCategory = Math.max(1, ...categories.map((c) => c.bytes))
+  const totalCategoryBytes = Math.max(
+    1,
+    categories.reduce((sum, c) => sum + c.bytes, 0),
+  )
+
+  const shmOrphans = report?.shm.orphans ?? []
+  const shmOrphanBytes = shmOrphans.reduce((sum, item) => sum + item.bytes, 0)
+
+  const filteredJobs = useMemo(() => {
+    const jobs = report?.jobs ?? []
+    const needle = search.trim().toLowerCase()
+    return jobs.filter((row) => {
+      if (kindFilter !== 'all' && row.kind !== kindFilter) return false
+      if (!needle) return true
+      return (
+        row.name.toLowerCase().includes(needle) ||
+        row.dir.toLowerCase().includes(needle) ||
+        row.id.toLowerCase().includes(needle)
+      )
+    })
+  }, [report?.jobs, kindFilter, search])
+
+  const minFreeGb = report?.policy.min_free_gb ?? 15
+  const diskCritical = typeof disk?.free_gb === 'number' && disk.free_gb < minFreeGb
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <Space align="center" style={{ justifyContent: 'space-between', width: '100%' }}>
-        <Text type="secondary">
-          信号模拟的 IQ 文件是主要占用（int16 I/Q，4 字节/采样；90 s @ 2.5 Msps ≈ 0.9 GB）。
-        </Text>
-        <Space>
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={load}>
-            刷新
-          </Button>
-          <Button icon={<ClearOutlined />} onClick={preview} loading={working}>
-            预览清理
-          </Button>
-          <Popconfirm
-            title="立即按策略清理？"
-            description="将删除超出保留策略的 IQ 和旧任务，元数据/日志优先保留。"
-            okText="执行清理"
-            cancelText="取消"
-            onConfirm={applyCleanup}
-          >
-            <Button type="primary" danger loading={working}>
-              立即清理
+      <PageHeader
+        icon={<DatabaseOutlined />}
+        title="存储与清理"
+        subtitle="信号模拟的 IQ 文件是主要占用（int16 I/Q，4 字节/采样；90 s @ 2.5 Msps ≈ 0.9 GB）"
+        extra={
+          <Space wrap>
+            <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+              刷新
             </Button>
-          </Popconfirm>
-        </Space>
-      </Space>
+            <Button icon={<ClearOutlined />} onClick={() => void preview()} loading={working}>
+              预览清理
+            </Button>
+            <Popconfirm
+              title="立即按策略清理？"
+              description="将删除超出保留策略的 IQ 和旧任务，元数据/日志优先保留。"
+              okText="执行清理"
+              cancelText="取消"
+              onConfirm={applyCleanup}
+            >
+              <Button type="primary" danger loading={working}>
+                立即清理
+              </Button>
+            </Popconfirm>
+          </Space>
+        }
+      />
 
       {error && <Alert type="error" showIcon message="无法读取存储状态" description={error} />}
       {report?.warnings.map((w) => (
@@ -204,95 +249,126 @@ export default function Storage() {
 
       <Row gutter={[16, 16]}>
         <Col xs={24} md={12} xl={6}>
-          <Card>
-            <Statistic
-              title="根分区剩余"
-              value={disk?.free_gb ?? 0}
-              suffix="GB"
-              valueStyle={{
-                color: (disk?.free_gb ?? 0) < (report?.policy.min_free_gb ?? 15) ? '#cf1322' : undefined,
-              }}
-            />
-            <Text type="secondary">
-              已用 {disk?.used_gb ?? 0}/{disk?.total_gb ?? 0} GB（{disk?.percent ?? 0}%）
-            </Text>
-            <Progress
-              percent={disk?.percent ?? 0}
-              status={(disk?.percent ?? 0) > 90 ? 'exception' : 'normal'}
-              showInfo={false}
-              size="small"
-            />
-          </Card>
+          <StatCard
+            title="根分区剩余"
+            value={disk ? disk.free_gb.toFixed(1) : '—'}
+            suffix="GB"
+            icon={<HddOutlined />}
+            tone={!disk ? 'default' : diskCritical ? 'danger' : 'success'}
+            loading={loading && !report}
+            meta={
+              <span className="mono-num">
+                已用 {disk?.used_gb ?? 0}/{disk?.total_gb ?? 0} GB（{disk?.percent ?? 0}%）
+              </span>
+            }
+            footer={
+              <Progress
+                percent={disk?.percent ?? 0}
+                status={(disk?.percent ?? 0) > 90 ? 'exception' : 'normal'}
+                showInfo={false}
+                size="small"
+                style={{ margin: 0 }}
+              />
+            }
+          />
         </Col>
         <Col xs={24} md={12} xl={6}>
-          <Card>
-            <Statistic title="运行记录（runs）" value={fmtBytes(totals?.jobs_bytes ?? 0)} />
-            <Text type="secondary">元数据 {fmtBytes(totals?.meta_bytes ?? 0)}</Text>
-          </Card>
+          <StatCard
+            title="运行记录（runs）"
+            value={formatBytes(totals?.jobs_bytes ?? 0)}
+            icon={<FolderOutlined />}
+            tone="primary"
+            loading={loading && !report}
+            meta={<span className="mono-num">元数据 {formatBytes(totals?.meta_bytes ?? 0)}</span>}
+          />
         </Col>
         <Col xs={24} md={12} xl={6}>
-          <Card>
-            <Statistic title="IQ 文件" value={fmtBytes(totals?.iq_bytes ?? 0)} />
-            <Text type="secondary">
-              归档 {fmtBytes(totals?.archive_bytes ?? totals?.data_out_bytes ?? 0)} · 临时{' '}
-              {fmtBytes(totals?.tmp_bytes ?? 0)}
-            </Text>
-          </Card>
+          <StatCard
+            title="IQ 文件"
+            value={formatBytes(totals?.iq_bytes ?? 0)}
+            icon={<FileZipOutlined />}
+            tone="default"
+            loading={loading && !report}
+            meta={
+              <span className="mono-num">
+                归档 {formatBytes(totals?.archive_bytes ?? totals?.data_out_bytes ?? 0)} · 临时{' '}
+                {formatBytes(totals?.tmp_bytes ?? 0)}
+              </span>
+            }
+          />
         </Col>
         <Col xs={24} md={12} xl={6}>
-          <Card>
-            <Statistic
-              title="按策略可回收"
-              value={fmtBytes(reclaimable)}
-              valueStyle={{ color: reclaimable > 0 ? '#3f8600' : undefined }}
-            />
-            <Text type="secondary">
-              {report?.plan?.actions.length ?? 0} 项 · 清理后剩余 {report?.plan?.free_gb_after ?? '—'} GB
-            </Text>
-          </Card>
+          <StatCard
+            title="按策略可回收"
+            value={formatBytes(reclaimable)}
+            icon={<ClearOutlined />}
+            tone={reclaimable > 0 ? 'success' : 'default'}
+            loading={loading && !report}
+            meta={
+              <span className="mono-num">
+                {report?.plan?.actions.length ?? 0} 项 · 清理后剩余{' '}
+                {report?.plan?.free_gb_after ?? '—'} GB
+              </span>
+            }
+          />
         </Col>
       </Row>
 
+      {report && (
+        <Alert
+          type={shmOrphans.length > 0 ? 'warning' : 'success'}
+          showIcon
+          message={
+            shmOrphans.length > 0
+              ? `/dev/shm 共享内存存在 ${shmOrphans.length} 个残留分片，共 ${formatBytes(shmOrphanBytes)}`
+              : '/dev/shm 共享内存状态正常（0 个残留分片）'
+          }
+          description={
+            <span className="mono-num">
+              /dev/shm 已用 {report.shm.used_gb}/{report.shm.total_gb} GB（剩余 {report.shm.free_gb}{' '}
+              GB）；{report.policy.clean_shm ? '已开启随 sweep 自动清理残留分片。' : '当前未开启自动清理 /dev/shm，建议在下方策略中启用。'}
+            </span>
+          }
+        />
+      )}
+
       <Card title="占用分布">
         <Space direction="vertical" style={{ width: '100%' }}>
-          {categories.map((c: StorageCategory) => (
-            <div key={c.key}>
-              <Space style={{ justifyContent: 'space-between', width: '100%' }}>
-                <Text>{c.label}</Text>
-                <Text type="secondary">
-                  {fmtBytes(c.bytes)} · {c.entries} 文件
-                </Text>
-              </Space>
-              <Progress
-                percent={Math.round((c.bytes / maxCategory) * 100)}
-                showInfo={false}
-                strokeColor={c.key === 'jobs' ? '#1668dc' : undefined}
-                size="small"
-              />
-            </div>
-          ))}
-          {report && report.shm.orphans.length > 0 && (
-            <Alert
-              type="info"
-              showIcon
-              message={`/dev/shm 有 ${report.shm.orphans.length} 个残留分片，共 ${fmtBytes(
-                report.shm.orphans.reduce((s, o) => s + o.bytes, 0),
-              )}`}
-              description="自动清理开启时会随 sweep 一起删除。"
-            />
-          )}
+          {categories.map((c: StorageCategory) => {
+            const pct = (c.bytes / totalCategoryBytes) * 100
+            return (
+              <div key={c.key}>
+                <Space style={{ justifyContent: 'space-between', width: '100%' }}>
+                  <Space size={8}>
+                    <Text>{c.label}</Text>
+                    <Tag className="mono-num">{pct.toFixed(1)}%</Tag>
+                  </Space>
+                  <Text type="secondary" className="mono-num">
+                    {formatBytes(c.bytes)} · {c.entries} 文件
+                  </Text>
+                </Space>
+                <Progress
+                  percent={Math.round((c.bytes / maxCategory) * 100)}
+                  showInfo={false}
+                  strokeColor={c.key === 'jobs' ? '#2563eb' : undefined}
+                  size="small"
+                />
+              </div>
+            )
+          })}
         </Space>
       </Card>
 
       <Card
         title="清理策略"
         extra={
-          <Button type="primary" icon={<SaveOutlined />} onClick={savePolicy}>
-            保存
+          <Button type="primary" icon={<SaveOutlined />} onClick={() => void savePolicy()}>
+            保存策略
           </Button>
         }
       >
         <Form form={form} layout="vertical" initialValues={report?.policy}>
+          <div className="section-label">巡检与空间红线</div>
           <Row gutter={16}>
             <Col xs={24} md={8} xl={4}>
               <Form.Item
@@ -329,8 +405,11 @@ export default function Storage() {
               </Form.Item>
             </Col>
           </Row>
+
+          <Divider style={{ margin: '8px 0 16px' }} />
+          <div className="section-label">任务与 IQ 保留</div>
           <Row gutter={16}>
-            <Col xs={24} md={8} xl={4}>
+            <Col xs={24} md={8} xl={6}>
               <Form.Item
                 name="keep_newest"
                 label="保留最新任务数"
@@ -339,22 +418,27 @@ export default function Storage() {
                 <InputNumber min={1} max={10000} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col xs={24} md={8} xl={4}>
+            <Col xs={24} md={8} xl={6}>
               <Form.Item name="keep_iq_newest" label="保留最新 IQ 数">
                 <InputNumber min={0} max={10000} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col xs={24} md={8} xl={5}>
+            <Col xs={24} md={8} xl={6}>
               <Form.Item name="purge_iq_after_hours" label="IQ 最长保留（小时）">
                 <InputNumber min={0.1} max={87600} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col xs={24} md={8} xl={4}>
+            <Col xs={24} md={8} xl={6}>
               <Form.Item name="keep_live" label="保留 live 记录数">
                 <InputNumber min={1} max={10000} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col xs={24} md={8} xl={5}>
+          </Row>
+
+          <Divider style={{ margin: '8px 0 16px' }} />
+          <div className="section-label">临时文件与星历清理</div>
+          <Row gutter={16}>
+            <Col xs={24} md={8} xl={6}>
               <Form.Item
                 name="clean_shm"
                 label="清理 /dev/shm 残留"
@@ -363,9 +447,7 @@ export default function Storage() {
                 <Switch />
               </Form.Item>
             </Col>
-          </Row>
-          <Row gutter={16}>
-            <Col xs={24} md={8} xl={5}>
+            <Col xs={24} md={8} xl={6}>
               <Form.Item
                 name="tmp_max_age_hours"
                 label="tmp 保留（小时）"
@@ -374,7 +456,7 @@ export default function Storage() {
                 <InputNumber min={0} max={87600} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col xs={24} md={8} xl={5}>
+            <Col xs={24} md={8} xl={6}>
               <Form.Item
                 name="prune_ephemeris_days"
                 label="星历保留（天）"
@@ -383,7 +465,7 @@ export default function Storage() {
                 <InputNumber min={0} max={3650} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col xs={24} md={8} xl={5}>
+            <Col xs={24} md={8} xl={6}>
               <Form.Item name="keep_ephemeris" label="保留最新星历数">
                 <InputNumber min={0} max={10000} style={{ width: '100%' }} />
               </Form.Item>
@@ -394,11 +476,36 @@ export default function Storage() {
 
       <Card
         title="运行记录"
-        extra={<Text type="secondary">共 {report?.jobs.length ?? 0} 个目录</Text>}
+        extra={
+          <Text type="secondary" className="mono-num">
+            显示 {filteredJobs.length} / {report?.jobs.length ?? 0} 个目录
+          </Text>
+        }
       >
+        <Space style={{ marginBottom: 12, justifyContent: 'space-between', width: '100%' }} wrap>
+          <Segmented
+            value={kindFilter}
+            onChange={(val) => setKindFilter(String(val))}
+            options={[
+              { value: 'all', label: '全部' },
+              { value: 'job', label: '任务' },
+              { value: 'live', label: '持续' },
+              { value: 'stray', label: '遗留' },
+            ]}
+          />
+          <Input
+            allowClear
+            prefix={<SearchOutlined />}
+            placeholder="搜索目录、任务名或 ID"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ width: 260 }}
+          />
+        </Space>
+
         <Table
           rowKey="dir"
-          dataSource={report?.jobs ?? []}
+          dataSource={filteredJobs}
           loading={loading}
           pagination={{ pageSize: 8, hideOnSinglePage: true }}
           columns={[
@@ -407,8 +514,8 @@ export default function Storage() {
               key: 'name',
               render: (_: unknown, row: StorageJobEntry) => (
                 <Space direction="vertical" size={0}>
-                  <Text>{row.name}</Text>
-                  <Text type="secondary" style={{ fontSize: 12 }}>
+                  <Text strong>{row.name}</Text>
+                  <Text type="secondary" className="mono-num" style={{ fontSize: 12 }}>
                     {row.dir}
                   </Text>
                 </Space>
@@ -427,31 +534,34 @@ export default function Storage() {
               dataIndex: 'state',
               key: 'state',
               width: 100,
-              render: (s: string) => (
-                <Tag color={s === 'finished' ? 'success' : s === 'failed' ? 'error' : 'default'}>
-                  {s}
-                </Tag>
-              ),
+              render: (s: string) => {
+                const meta = EXTRA_STATE_META[s] ?? { label: s, color: 'default' }
+                return <Tag color={meta.color}>{meta.label}</Tag>
+              },
             },
             {
               title: '创建',
               dataIndex: 'created_at',
               key: 'created_at',
-              render: (v: string) => <Text type="secondary">{fmtTime(v)}</Text>,
+              render: (v: string) => (
+                <Text type="secondary" className="mono-num">
+                  {formatTime(v)}
+                </Text>
+              ),
             },
             {
               title: '大小',
               dataIndex: 'size_bytes',
               key: 'size_bytes',
               sorter: (a: StorageJobEntry, b: StorageJobEntry) => a.size_bytes - b.size_bytes,
-              render: (v: number) => fmtBytes(v),
+              render: (v: number) => <span className="mono-num">{formatBytes(v)}</span>,
             },
             {
               title: 'IQ',
               key: 'iq',
               render: (_: unknown, row: StorageJobEntry) =>
                 row.has_iq ? (
-                  <Text>{fmtBytes(row.iq_bytes)}</Text>
+                  <Text className="mono-num">{formatBytes(row.iq_bytes)}</Text>
                 ) : row.iq_purged ? (
                   <Tag>已清理</Tag>
                 ) : (
@@ -518,7 +628,7 @@ export default function Storage() {
             showIcon
             message={
               plan
-                ? `${plan.actions.length} 项，可释放 ${fmtBytes(plan.freed_bytes)}，清理后剩余 ${plan.free_gb_after} GB`
+                ? `${plan.actions.length} 项，可释放 ${formatBytes(plan.freed_bytes)}，清理后剩余 ${plan.free_gb_after} GB`
                 : '—'
             }
           />
@@ -534,19 +644,24 @@ export default function Storage() {
                 key: 'action',
                 render: (v: string) => ACTION_LABEL[v] ?? v,
               },
-              { title: '对象', dataIndex: 'id', key: 'id' },
+              {
+                title: '对象',
+                dataIndex: 'id',
+                key: 'id',
+                render: (v: string) => <span className="mono-num">{v}</span>,
+              },
               {
                 title: '大小',
                 dataIndex: 'bytes',
                 key: 'bytes',
-                render: (v: number) => fmtBytes(v),
+                render: (v: number) => <span className="mono-num">{formatBytes(v)}</span>,
               },
               { title: '原因', dataIndex: 'reason', key: 'reason' },
             ]}
           />
-          <Text type="secondary">
-            上限参考：{fmtBytes((report?.policy.max_total_gb ?? 0) * GiB)}；当前 IQ 共{' '}
-            {fmtBytes(totals?.iq_bytes ?? 0)}。
+          <Text type="secondary" className="mono-num">
+            上限参考：{formatBytes((report?.policy.max_total_gb ?? 0) * GiB)}；当前 IQ 共{' '}
+            {formatBytes(totals?.iq_bytes ?? 0)}。
           </Text>
         </Space>
       </Modal>

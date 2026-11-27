@@ -1,0 +1,163 @@
+import { Button, Segmented, Slider, Space, Switch, Tag, Tooltip, Typography } from 'antd'
+import { QuestionCircleOutlined, WarningOutlined } from '@ant-design/icons'
+
+const { Text } = Typography
+
+export type RfTunePanelProps = {
+  signal: string
+  effCn0: number
+  effGain: number
+  effAtten: number
+  txChannel: 0 | 1
+  qzssIgnoreHealth: boolean
+  hasActiveProfile: boolean
+  warnings?: string[]
+  onChangeCn0: (v: number) => void
+  onChangeGain: (v: number) => void
+  onChangeAtten: (v: number) => void
+  onChangeTxChannel: (ch: 0 | 1) => void
+  onChangeQzssIgnoreHealth: (v: boolean) => void
+  onResetProfile: () => void
+}
+
+export default function RfTunePanel({
+  signal,
+  effCn0,
+  effGain,
+  effAtten,
+  txChannel,
+  qzssIgnoreHealth,
+  hasActiveProfile,
+  warnings,
+  onChangeCn0,
+  onChangeGain,
+  onChangeAtten,
+  onChangeTxChannel,
+  onChangeQzssIgnoreHealth,
+  onResetProfile,
+}: RfTunePanelProps) {
+  const isQzss = signal === 'QZSS L1 C/A'
+
+  return (
+    <div className="side-tab-body">
+      <div>
+        <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            C/N0 载噪比
+          </Text>
+          <Tag color="blue" className="mono-num" style={{ marginInlineEnd: 0 }}>
+            {effCn0} dB-Hz
+          </Tag>
+        </Space>
+        <Slider
+          min={25}
+          max={55}
+          value={effCn0}
+          onChange={onChangeCn0}
+          tooltip={{ formatter: (v) => `${v} dB-Hz` }}
+        />
+      </div>
+
+      <div>
+        <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            发射增益（B210 0–89.75）
+          </Text>
+          <Tag color="geekblue" className="mono-num" style={{ marginInlineEnd: 0 }}>
+            {effGain} dB
+          </Tag>
+        </Space>
+        <Slider
+          min={0}
+          max={89.75}
+          step={0.25}
+          value={effGain}
+          onChange={onChangeGain}
+          tooltip={{ formatter: (v) => `${v} dB` }}
+        />
+      </div>
+
+      <div>
+        <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            数字衰减（贴近接收机时调大）
+          </Text>
+          <Tag className="mono-num" style={{ marginInlineEnd: 0 }}>
+            {effAtten} dB
+          </Tag>
+        </Space>
+        <Slider
+          min={0}
+          max={80}
+          value={effAtten}
+          onChange={onChangeAtten}
+          tooltip={{ formatter: (v) => `${v} dB` }}
+        />
+      </div>
+
+      <div>
+        <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 4 }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            TX 发射端口
+          </Text>
+          <Text type="secondary" style={{ fontSize: 11 }}>
+            两路共用 TX LO，仅选择发射端口
+          </Text>
+        </Space>
+        <Segmented
+          block
+          size="small"
+          value={txChannel}
+          onChange={(v) => onChangeTxChannel(v as 0 | 1)}
+          options={[
+            { label: 'CH0 (TX/RX A)', value: 0 },
+            { label: 'CH1 (TX/RX B)', value: 1 },
+          ]}
+        />
+      </div>
+
+      {isQzss && (
+        <Space
+          style={{
+            width: '100%',
+            justifyContent: 'space-between',
+            padding: '6px 8px',
+            borderRadius: 8,
+            background: '#fffbeb',
+            border: '1px solid #fde68a',
+            marginTop: 2,
+          }}
+        >
+          <Space size={4}>
+            <Text style={{ fontSize: 12, fontWeight: 500 }}>
+              台架强制健康位 (<span className="mono-num">--qzss-ignore-health</span>)
+            </Text>
+            <Tooltip title="强制将 QZSS 导航电文卫星健康标志置为健康（0），避免部分测试接收机在实验室/台架星历下因健康位拒收 QZSS L1 C/A。">
+              <QuestionCircleOutlined style={{ color: '#d97706', cursor: 'help' }} />
+            </Tooltip>
+          </Space>
+          <Switch size="small" checked={qzssIgnoreHealth} onChange={onChangeQzssIgnoreHealth} />
+        </Space>
+      )}
+
+      <Button block size="small" onClick={onResetProfile} disabled={!hasActiveProfile}>
+        恢复 {signal} 推荐参数
+      </Button>
+
+      <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
+        这些值只影响本次任务；长期默认值在「快速默认」里改。
+      </Text>
+
+      {warnings?.length ? (
+        <div className="side-warnings">
+          {warnings.map((w) => (
+            <Text key={w} type="secondary" style={{ fontSize: 11.5 }}>
+              <WarningOutlined style={{ color: '#d97706', marginRight: 5 }} />
+              {w}
+            </Text>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
