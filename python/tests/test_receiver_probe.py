@@ -254,6 +254,7 @@ def test_band_only_accepts_visibility_without_fix(tmp_path):
                 "freq_mhz": 1176.45,
                 "cn0": 37.0,
                 "used": False,
+                "eph": True,
                 "signals": [{"band": "L5", "freq_mhz": 1176.45, "cn0": 37.0}],
             }
         ],
@@ -269,6 +270,8 @@ def test_band_only_accepts_visibility_without_fix(tmp_path):
             "--band-only",
             "--require",
             "GPS:1176.45",
+            "--require-eph",
+            "GPS",
             "--min-cn0",
             "30",
         ]

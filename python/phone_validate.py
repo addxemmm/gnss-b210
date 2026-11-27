@@ -258,6 +258,8 @@ def build_probe_args(
         args += ["--tag", tag]
     for requirement in options.require or []:
         args += ["--require", requirement]
+    for system in options.require_eph or []:
+        args += ["--require-eph", system]
     if options.truth:
         args += ["--truth", str(options.truth)]
         args += ["--truth-tolerance-m", str(options.truth_tolerance_m)]
@@ -324,6 +326,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         metavar="SYS:FREQ",
         help="require a constellation/frequency, e.g. GPS:1176.45",
+    )
+    parser.add_argument(
+        "--require-eph",
+        action="append",
+        metavar="SYS",
+        help="require decoded ephemeris for a constellation, e.g. QZS",
     )
     return parser
 

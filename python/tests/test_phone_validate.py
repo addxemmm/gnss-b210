@@ -36,6 +36,7 @@ def test_session_tag_and_find_session(tmp_path):
 def test_build_probe_args_carries_truth_and_band_options(tmp_path):
     options = Namespace(
         require=["GPS:1176.45"],
+        require_eph=["QZS"],
         truth=Path("truth.csv"),
         truth_tolerance_m=25.0,
         truth_speed_tolerance_mps=1.5,
@@ -54,6 +55,7 @@ def test_build_probe_args_carries_truth_and_band_options(tmp_path):
     assert "--log" in args
     assert "--tag" in args and "tag-1" in args
     assert "--require" in args and "GPS:1176.45" in args
+    assert "--require-eph" in args and "QZS" in args
     assert "--truth" in args and "truth.csv" in args
     assert "--truth-tolerance-m" in args and "25.0" in args
     assert "--truth-speed-tolerance-mps" in args and "1.5" in args

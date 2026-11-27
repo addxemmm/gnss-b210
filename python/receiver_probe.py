@@ -848,6 +848,29 @@ def cmd_phone(args: argparse.Namespace) -> int:
         )
         passed = passed and ok
 
+    eph_requirements: list[dict] = []
+    for system in args.require_eph or []:
+        matches = [
+            (freq, values)
+            for (name, freq), values in stats.bands.items()
+            if name == system and int(values["eph"]) > 0
+        ]
+        if not matches:
+            print(f"required ephemeris {system}: NOT DECODED")
+            eph_requirements.append({"system": system, "ok": False, "prns": 0})
+            passed = False
+            continue
+        prns = set()
+        max_eph = 0
+        for _freq, values in matches:
+            prns.update(values["prns"])
+            max_eph = max(max_eph, int(values["eph"]))
+        print(
+            f"required ephemeris {system}: eph={max_eph} records, "
+            f"{len(prns)} distinct PRN(s) -> ok"
+        )
+        eph_requirements.append({"system": system, "ok": True, "prns": len(prns)})
+
     truth_summary: dict | None = None
     if args.truth:
         series = TruthSeries.load(args.truth)
@@ -905,6 +928,7 @@ def cmd_phone(args: argparse.Namespace) -> int:
             else None
         ),
         "requirements": requirements,
+        "eph_requirements": eph_requirements,
         "truth": truth_summary,
     }
     if args.json_out:
@@ -983,6 +1007,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         metavar="SYS:FREQ",
         help="require a constellation/frequency to be seen, e.g. BDS:1176.45",
+    )
+    phone.add_argument(
+        "--require-eph",
+        action="append",
+        metavar="SYS",
+        help="require decoded ephemeris for a constellation, e.g. QZS",
     )
     phone.add_argument("--min-cn0", type=float)
     phone.set_defaults(func=cmd_phone)
