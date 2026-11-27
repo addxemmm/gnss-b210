@@ -31,7 +31,7 @@
     font-size: 14px;
     line-height: 1.5;
   }
-  .wrap { max-width: 1500px; margin: 0 auto; padding: 28px 22px 60px; }
+  .wrap { max-width: 1600px; margin: 0 auto; padding: 28px 22px 60px; }
   header.hero {
     background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #0e7490 100%);
     color: #fff;
@@ -80,17 +80,18 @@
   .card-head h2 { margin: 0; font-size: 17px; }
   .card-head .sub { color: var(--muted); font-size: 12px; }
   .table-scroll { overflow-x: auto; }
-  table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 1320px; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 1180px; }
   thead th {
     position: sticky; top: 0; z-index: 2;
     background: var(--head); color: #e2e8f0;
     font-size: 12px; font-weight: 600; letter-spacing: .02em;
-    padding: 11px 10px; text-align: center; white-space: nowrap;
+    padding: 10px 8px; text-align: center; white-space: nowrap;
     border-bottom: 1px solid #1e293b;
   }
   thead th.left { text-align: left; }
+  thead th .dev { color: #93c5fd; }
   tbody td {
-    padding: 10px; border-bottom: 1px solid var(--line);
+    padding: 8px; border-bottom: 1px solid var(--line);
     text-align: center; vertical-align: middle;
     background: #fff;
   }
@@ -102,19 +103,29 @@
   .signal { font-weight: 650; white-space: nowrap; }
   .sys { color: var(--muted); font-size: 12px; white-space: nowrap; }
   .freq { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .note { text-align: left; min-width: 260px; color: #334155; font-size: 12.5px; }
+  .note { text-align: left; min-width: 230px; color: #334155; font-size: 12.5px; }
   .tag {
     display: inline-flex; align-items: center; justify-content: center;
-    min-width: 34px; padding: 3px 8px; border-radius: 999px;
-    font-size: 12px; font-weight: 650; white-space: nowrap;
+    min-width: 30px; padding: 2px 7px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 650; white-space: nowrap; line-height: 1.5;
   }
   .ok   { background: var(--ok-bg);   color: var(--ok-ink); }
   .part { background: var(--part-bg); color: var(--part-ink); }
   .no   { background: var(--no-bg);   color: var(--no-ink); }
   .na   { background: var(--na-bg);   color: var(--na-ink); }
+  /* 设备格：上静态、下动态 */
+  .duo { display: flex; flex-direction: column; gap: 3px; align-items: stretch; }
+  .duo .line {
+    display: flex; align-items: center; gap: 6px;
+    white-space: nowrap; justify-content: flex-start;
+  }
+  .duo .k {
+    width: 14px; flex: 0 0 14px; text-align: center;
+    color: var(--muted); font-size: 11px;
+  }
+  .duo small { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
   .cell { display: flex; flex-direction: column; align-items: center; gap: 3px; }
   .cell small { color: var(--muted); font-size: 11px; white-space: nowrap; }
-  .cell.left { align-items: flex-start; }
   .legend { display: flex; flex-wrap: wrap; gap: 14px; padding: 14px 20px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); background: #fbfdff; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
@@ -135,12 +146,13 @@
   <header class="hero">
     <div>
       <h1>GNSS-B210 开发 / 适配 / 验证总表</h1>
-      <p>静态定位与动态运动分开统计 · 接收机 / 手机 / 16 个信号 · 2026-11-27</p>
+      <p>GNSS-SDR / UB482 / 手机 三台接收端分列 · 每格上静态下动态 · 2026-11-27</p>
     </div>
     <div class="hero-meta">
       <span class="chip">USRP B210 · USB 3.0</span>
+      <span class="chip">GNSS-SDR · 文件级</span>
+      <span class="chip">UB482 · 192.168.100.237</span>
       <span class="chip">Mi 10 · Android 13</span>
-      <span class="chip">UB482 · 在线</span>
       <span class="chip">16 信号</span>
     </div>
   </header>
@@ -148,16 +160,16 @@
   <section class="summary">
     <div class="stat"><div class="label">代码实现</div><div class="value">16 / 16</div><div class="hint">全部完成</div></div>
     <div class="stat"><div class="label">自研自检</div><div class="value">16 / 16</div><div class="hint">码 / 电文 / 相关峰</div></div>
-    <div class="stat accent"><div class="label">接收机静态 PASS</div><div class="value">11 / 16</div><div class="hint">GNSS-SDR 文件级</div></div>
-    <div class="stat"><div class="label">手机静态端到端</div><div class="value">4 / 16</div><div class="hint">+ QZSS 组合 PVT</div></div>
-    <div class="stat"><div class="label">手机动态端到端</div><div class="value">4 / 16</div><div class="hint">GPS / GAL / B1I / GLO</div></div>
-    <div class="stat"><div class="label">QZSS used</div><div class="value">3</div><div class="hint">GPS+QZSS 3D Fix</div></div>
+    <div class="stat accent"><div class="label">GNSS-SDR 静态</div><div class="value">11 / 16</div><div class="hint">文件级 PASS（另 5 个无链）</div></div>
+    <div class="stat"><div class="label">UB482 静态</div><div class="value">1 / 16</div><div class="hint">仅 GPS L1；天线/signal group 受限</div></div>
+    <div class="stat"><div class="label">手机静态</div><div class="value">4 / 16</div><div class="hint">+ QZSS 组合 PVT（3 used）</div></div>
+    <div class="stat"><div class="label">手机动态</div><div class="value">4 / 16</div><div class="hint">GPS / GAL / B1I / GLO</div></div>
   </section>
 
   <section class="card">
     <div class="card-head">
-      <h2>总表：代码、接收机、手机（静态 / 动态）</h2>
-      <div class="sub">绿色=通过 · 黄色=待补测 · 红色=未通过 · 灰色=硬件不适用</div>
+      <h2>总表：代码 → GNSS-SDR / UB482 / 手机（静态 · 动态）</h2>
+      <div class="sub">每格：上行 = 静（静态），下行 = 动（动态）</div>
     </div>
     <div class="table-scroll">
       <table>
@@ -166,181 +178,336 @@
             <th>#</th>
             <th class="left">系统 / 信号</th>
             <th>频点<br>MHz</th>
-            <th>最小 fs<br>Msps</th>
             <th>代码</th>
             <th>自检</th>
-            <th>接收机<br>静态</th>
-            <th>接收机<br>动态</th>
-            <th>手机<br>静态</th>
-            <th>手机<br>动态</th>
+            <th><span class="dev">GNSS-SDR</span><br>静 / 动</th>
+            <th><span class="dev">UB482</span><br>静 / 动</th>
+            <th><span class="dev">Mi 10</span><br>静 / 动</th>
             <th class="left">结论 / 下一步</th>
           </tr>
         </thead>
         <tbody>
+
           <tr>
             <td class="num">1</td>
-            <td class="left"><div class="signal">GPS L1 C/A</div><div class="sys">GPS</div></td>
-            <td class="freq">1575.42</td><td>2.5</td>
+            <td class="left"><div class="signal">GPS L1 C/A</div><div class="sys">GPS · 1575.42</div></td>
+            <td class="freq">1575.42</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>SDR / UB482 24 m</small></div></td>
-            <td><span class="tag part">🟡</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>3D Fix · 3.8 m</small></div></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>2.2 km · 43 km/h</small></div></td>
-            <td class="note"><b>端到端完成</b><br>静态与动态均已实测</td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未单独跑</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>24 m</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>3D Fix 3.8 m</small></div>
+              <div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>2.2 km · 43 km/h</small></div>
+            </div></td>
+            <td class="note"><b>端到端完成</b><br>手机静态+动态；UB482 仅静态</td>
           </tr>
+
           <tr>
             <td class="num">2</td>
-            <td class="left"><div class="signal">GPS L1C</div><div class="sys">GPS</div></td>
-            <td class="freq">1575.42</td><td>2.046</td>
+            <td class="left"><div class="signal">GPS L1C</div><div class="sys">GPS · 1575.42</div></td>
+            <td class="freq">1575.42</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><span class="tag no">⛔</span></td><td><span class="tag no">⛔</span></td>
-            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无链</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>无链</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>不支持</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无链</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+            </div></td>
             <td class="note">自检 only；需 PocketSDR / UM98x</td>
           </tr>
+
           <tr>
             <td class="num">3</td>
-            <td class="left"><div class="signal">GPS L2C</div><div class="sys">GPS</div></td>
-            <td class="freq">1227.60</td><td>2.046</td>
+            <td class="left"><div class="signal">GPS L2C</div><div class="sys">GPS · 1227.60</div></td>
+            <td class="freq">1227.60</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 26.9 m</small></div></td>
-            <td><span class="tag part">🟡</span></td>
-            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>26.9 m</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单发不锁</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>需 L1</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无 L2C</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+            </div></td>
             <td class="note">文件级 PASS；UB482 需 L1 辅助</td>
           </tr>
+
           <tr>
             <td class="num">4</td>
-            <td class="left"><div class="signal">GPS L5</div><div class="sys">GPS</div></td>
-            <td class="freq">1176.45</td><td>20.46</td>
+            <td class="left"><div class="signal">GPS L5</div><div class="sys">GPS · 1176.45</div></td>
+            <td class="freq">1176.45</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 80.3 m</small></div></td>
-            <td><span class="tag part">🟡</span></td>
-            <td><div class="cell"><span class="tag no">⛔</span><small>单发未捕获</small></div></td>
-            <td><span class="tag no">⛔</span></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>80.3 m</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无 L5</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单发未捕获</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
             <td class="note">需 L1+L5 诊断组合</td>
           </tr>
+
           <tr>
             <td class="num">5</td>
-            <td class="left"><div class="signal">Galileo E1</div><div class="sys">Galileo</div></td>
-            <td class="freq">1575.42</td><td>2.5</td>
+            <td class="left"><div class="signal">Galileo E1</div><div class="sys">Galileo · 1575.42</div></td>
+            <td class="freq">1575.42</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>静态 + 动态</small></div></td>
-            <td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>7/7 · 9.9 m</small></div></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>240 s · 10 m/s</small></div></td>
-            <td class="note"><b>端到端完成</b><br>静态与动态均已实测</td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div>
+              <div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>轨迹正确</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>signal group</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>7/7 · 9.9 m</small></div>
+              <div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>240 s · 10 m/s</small></div>
+            </div></td>
+            <td class="note"><b>端到端完成</b><br>手机静态+动态；GNSS-SDR 也 PASS</td>
           </tr>
+
           <tr>
             <td class="num">6</td>
-            <td class="left"><div class="signal">Galileo E5a</div><div class="sys">Galileo</div></td>
-            <td class="freq">1176.45</td><td>20.46</td>
+            <td class="left"><div class="signal">Galileo E5a</div><div class="sys">Galileo · 1176.45</div></td>
+            <td class="freq">1176.45</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 12.8 m</small></div></td>
-            <td><span class="tag part">🟡</span></td>
-            <td><div class="cell"><span class="tag no">⛔</span><small>单发未捕获</small></div></td>
-            <td><span class="tag no">⛔</span></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>12.8 m</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>E5b only</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单发未捕获</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
             <td class="note">需 E1+E5a 诊断组合</td>
           </tr>
+
           <tr>
             <td class="num">7</td>
-            <td class="left"><div class="signal">Galileo E5b</div><div class="sys">Galileo</div></td>
-            <td class="freq">1207.14</td><td>20.46</td>
+            <td class="left"><div class="signal">Galileo E5b</div><div class="sys">Galileo · 1207.14</div></td>
+            <td class="freq">1207.14</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 36.5 m</small></div></td>
-            <td><span class="tag part">🟡</span></td>
-            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>36.5 m</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>待配置</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无 E5b</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+            </div></td>
             <td class="note">文件级 PASS；UB482 可试 E5b</td>
           </tr>
+
           <tr>
             <td class="num">8</td>
-            <td class="left"><div class="signal">BeiDou B1I</div><div class="sys">BeiDou</div></td>
-            <td class="freq">1561.098</td><td>4.092</td>
+            <td class="left"><div class="signal">BeiDou B1I</div><div class="sys">BeiDou · 1561.098</div></td>
+            <td class="freq">1561.098</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>SDR</small><small>UB482 8 星 / PVT 不足</small></div></td>
-            <td><span class="tag part">🟡</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>10/10 · 9.9 m</small></div></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>150 s 路线</small></div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>8 星 / 无 PVT</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10/10 · 9.9 m</small></div>
+              <div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>150 s 路线</small></div>
+            </div></td>
             <td class="note"><b>端到端完成</b><br>UB482 PVT 待查</td>
           </tr>
+
           <tr>
             <td class="num">9</td>
-            <td class="left"><div class="signal">BeiDou B1C</div><div class="sys">BeiDou</div></td>
-            <td class="freq">1575.42</td><td>2.046</td>
+            <td class="left"><div class="signal">BeiDou B1C</div><div class="sys">BeiDou · 1575.42</div></td>
+            <td class="freq">1575.42</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><span class="tag no">⛔</span></td><td><span class="tag no">⛔</span></td>
-            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无链</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>无链</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>不支持</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无链</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+            </div></td>
             <td class="note">自检 only</td>
           </tr>
+
           <tr>
             <td class="num">10</td>
-            <td class="left"><div class="signal">BeiDou B2a</div><div class="sys">BeiDou</div></td>
-            <td class="freq">1176.45</td><td>20.46</td>
+            <td class="left"><div class="signal">BeiDou B2a</div><div class="sys">BeiDou · 1176.45</div></td>
+            <td class="freq">1176.45</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><span class="tag no">⛔</span></td><td><span class="tag no">⛔</span></td>
-            <td><div class="cell"><span class="tag no">⛔</span><small>单发未捕获</small></div></td>
-            <td><span class="tag no">⛔</span></td>
-            <td class="note">需 B1I+B2a 诊断组合</td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无链</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>无链</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无 B2a</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单发未捕获</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
+            <td class="note">自检 only；需 B1I+B2a 组合</td>
           </tr>
+
           <tr>
             <td class="num">11</td>
-            <td class="left"><div class="signal">BeiDou B2b</div><div class="sys">BeiDou</div></td>
-            <td class="freq">1207.14</td><td>20.46</td>
+            <td class="left"><div class="signal">BeiDou B2b</div><div class="sys">BeiDou · 1207.14</div></td>
+            <td class="freq">1207.14</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><span class="tag no">⛔</span></td><td><span class="tag no">⛔</span></td>
-            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无链</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>无链</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>B2I≠B2b</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无链</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+            </div></td>
             <td class="note">自检 only</td>
           </tr>
+
           <tr>
             <td class="num">12</td>
-            <td class="left"><div class="signal">BeiDou B3I</div><div class="sys">BeiDou</div></td>
-            <td class="freq">1268.52</td><td>20.46</td>
+            <td class="left"><div class="signal">BeiDou B3I</div><div class="sys">BeiDou · 1268.52</div></td>
+            <td class="freq">1268.52</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 11.4 m</small></div></td>
-            <td><span class="tag part">🟡</span></td>
-            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>11.4 m</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>未启用</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无 B3I</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+            </div></td>
             <td class="note">文件级 PASS</td>
           </tr>
+
           <tr>
             <td class="num">13</td>
-            <td class="left"><div class="signal">GLONASS G1 C/A</div><div class="sys">GLONASS</div></td>
-            <td class="freq">1602 中心</td><td>10</td>
+            <td class="left"><div class="signal">GLONASS G1 C/A</div><div class="sys">GLONASS · 1602 中心</div></td>
+            <td class="freq">1602</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 10.1 m</small></div></td>
-            <td><span class="tag part">🟡</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>7 used / 3D Fix</small></div></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>Mi 10 路线运动</small></div></td>
-            <td class="note"><b>端到端完成</b><br>静态与动态均已实测</td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10.1 m</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>待测</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>7 used · 3D Fix</small></div>
+              <div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>路线运动可用</small></div>
+            </div></td>
+            <td class="note"><b>端到端完成</b><br>手机静态+动态（2026-11-27）</td>
           </tr>
+
           <tr>
             <td class="num">14</td>
-            <td class="left"><div class="signal">QZSS L1 C/A</div><div class="sys">QZSS</div></td>
-            <td class="freq">1575.42</td><td>2.5</td>
+            <td class="left"><div class="signal">QZSS L1 C/A</div><div class="sys">QZSS · 1575.42</div></td>
+            <td class="freq">1575.42</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag no">⛔</span><small>SDR 无链</small><small>UB482 0 星</small></div></td>
-            <td><span class="tag no">⛔</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>QZS 3 used</small><small>GPS+QZSS</small></div></td>
-            <td><span class="tag part">🟡</span></td>
-            <td class="note"><b>QZSS used&gt;0 已过</b><br>动态下一轮 P1</td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无链</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>无链</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>0 星</small></div>
+              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>GPS+QZSS 3 used</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>组合动态待测</small></div>
+            </div></td>
+            <td class="note"><b>QZSS used&gt;0 已过</b>（组合）<br>下一步：组合动态</td>
           </tr>
+
           <tr>
             <td class="num">15</td>
-            <td class="left"><div class="signal">GLONASS G2 C/A</div><div class="sys">GLONASS</div></td>
-            <td class="freq">1246 中心</td><td>10</td>
+            <td class="left"><div class="signal">GLONASS G2 C/A</div><div class="sys">GLONASS · 1246 中心</div></td>
+            <td class="freq">1246</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 25.9 m</small></div></td>
-            <td><span class="tag part">🟡</span></td>
-            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>25.9 m</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>待测</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>未验证</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+            </div></td>
             <td class="note">文件级 PASS；手机/UB482 待测</td>
           </tr>
+
           <tr>
             <td class="num">16</td>
-            <td class="left"><div class="signal">BeiDou B2I</div><div class="sys">BeiDou</div></td>
-            <td class="freq">1207.14</td><td>4.092</td>
+            <td class="left"><div class="signal">BeiDou B2I</div><div class="sys">BeiDou · 1207.14</div></td>
+            <td class="freq">1207.14</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
-            <td><div class="cell"><span class="tag ok">✅</span><small>SDR 66.7 m*</small></div></td>
-            <td><span class="tag part">🟡</span></td>
-            <td><span class="tag na">—</span></td><td><span class="tag na">—</span></td>
-            <td class="note">基带等效 PASS；RF 待 UB482</td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>66.7 m*</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>待测</small></div>
+              <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div>
+            </div></td>
+            <td><div class="duo">
+              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>未验证</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+            </div></td>
+            <td class="note">基带等效 PASS（B1I 链）；RF 待 UB482</td>
           </tr>
+
         </tbody>
       </table>
     </div>
@@ -349,6 +516,85 @@
       <span><i class="dot part"></i>🟡 部分通过 / 待补测</span>
       <span><i class="dot no"></i>⛔ 未通过 / 不支持</span>
       <span><i class="dot na"></i>— 硬件不适用</span>
+      <span>GNSS-SDR = 文件级软件接收机；UB482 = 硬件接收机；Mi 10 = 手机 GNSScope</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>下一步计划</h2>
+      <div class="sub">按优先级执行；完成后把状态改成 ✅ 并写进「更新日志」</div>
+    </div>
+    <div class="table-scroll">
+      <table style="min-width: 980px;">
+        <thead>
+          <tr>
+            <th style="width: 80px;">优先级</th>
+            <th class="left">任务</th>
+            <th class="left">验收标准</th>
+            <th style="width: 90px;">状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="num">P1</td>
+            <td class="left"><b>QZSS + GPS 组合动态</b></td>
+            <td class="note">QZS 持续 <code>used&gt;0</code>，轨迹跟随，终点误差可量化</td>
+            <td><span class="tag part">进行中</span></td>
+          </tr>
+          <tr>
+            <td class="num">P1</td>
+            <td class="left"><b>L5 / E5a / B2a 主频+副频诊断组合</b></td>
+            <td class="note">副频可见、C/N0 达标，最好出 fix</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num">P1</td>
+            <td class="left"><b>BeiDou B2I · UB482 射频验收</b></td>
+            <td class="note">B2I 跟踪或 PVT（基带等效已 PASS）</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num">P2</td>
+            <td class="left"><b>GLONASS G2 · 手机 / UB482</b></td>
+            <td class="note"><code>eph=true</code> / <code>used&gt;0</code>（GNSS-SDR 25.9 m 已 PASS）</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num">P2</td>
+            <td class="left">UB482 天线恢复 + QZSS signal group</td>
+            <td class="note">QZSS / B1I / B2I 至少一项 PVT</td>
+            <td><span class="tag no">⛔</span></td>
+          </tr>
+          <tr>
+            <td class="num">P2</td>
+            <td class="left">长时 / 跨分块：≥600 s（GPS / GAL / B1I / GLO）</td>
+            <td class="note">fix 连续、无 underflow、终点与速度误差可量化</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num">P3</td>
+            <td class="left">L2C / E5b 主频辅助；B1I UB482 PVT</td>
+            <td class="note">接收机锁定 / <code>BESTPOSA</code> 不再 INSUFFICIENT_OBS</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num">P3</td>
+            <td class="left">冷启动 TTFF / hAcc 统计；高动态 / 停车转弯</td>
+            <td class="note">每个可定位信号 ≥10 次；速度 / 航向误差达标</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num">P5</td>
+            <td class="left">PocketSDR / UM980/UM982 新接收链</td>
+            <td class="note">L1C / B1C / B2b / QZSS 独立端到端</td>
+            <td><span class="tag no">⛔</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="legend">
+      <span>规则：一项任务只有在本表状态变为 ✅ 且日志有证据后，才算完成。</span>
     </div>
   </section>
 
@@ -388,7 +634,7 @@
           </tr>
           <tr>
             <td class="num">2026-11-27</td>
-            <td class="left"><b>GLONASS G2 C/A</b> / <b>BeiDou B2I</b></td>
+            <td class="left"><b>GLONASS G2 C/A</b> / <b>BeiDou B2I</b> · GNSS-SDR</td>
             <td>静态</td>
             <td class="note">✅ 文件级 / 基带等效 PASS（G2 25.9 m，B2I 66.7 m）</td>
           </tr>
@@ -399,6 +645,7 @@
 
   <p class="foot">
     * B2I 复用 B1I 2046 码 + D1/NH20，当前用 B1I 接收链做基带等效验证；1207.14 MHz 射频载波仍需 UB482/其他接收机。<br>
+    列定义：<b>GNSS-SDR</b> = 服务器软件接收机（IQ 文件）；<b>UB482</b> = 独立硬件接收机；<b>Mi 10</b> = GNSScope 手机采集。<br>
     数据来源：<code>docs/PROGRESS.md</code> · <code>docs/VALIDATION.md</code> · <code>docs/STATUS.md</code> · 维护规则见 <code>AGENTS.md</code>
   </p>
 
