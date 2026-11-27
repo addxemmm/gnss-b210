@@ -315,6 +315,34 @@ pub fn build_qzss_channels(
         cn0_dbhz,
         ignore_health,
     )?;
+    // Bench fallback: the broadcast files frequently flag most QZSS L1 C/A records
+    // unhealthy even though the signals are usable for simulation.  A one-satellite
+    // plan can never produce a fix, so retry without the health filter and warn.
+    // The broadcast health word is forced healthy below, so the receiver sees a
+    // consistent constellation.
+    let setups = if setups.len() < 4 && !ignore_health {
+        match select_qzss(
+            nav,
+            start,
+            path,
+            elevation_mask_deg,
+            max_satellites,
+            cn0_dbhz,
+            true,
+        ) {
+            Ok(all) if all.len() > setups.len() => {
+                eprintln!(
+                    "warning: only {} healthy QZSS L1 C/A record(s); using {} for bench simulation",
+                    setups.len(),
+                    all.len()
+                );
+                all
+            }
+            _ => setups,
+        }
+    } else {
+        setups
+    };
     let utc = UtcParams::from_header(
         nav.utc_a0,
         nav.utc_a1,
