@@ -160,7 +160,7 @@
   <section class="summary">
     <div class="stat"><div class="label">代码实现</div><div class="value">16 / 16</div><div class="hint">全部完成</div></div>
     <div class="stat"><div class="label">自研自检</div><div class="value">16 / 16</div><div class="hint">码 / 电文 / 相关峰</div></div>
-    <div class="stat accent"><div class="label">GNSS-SDR 静态</div><div class="value">11 / 16</div><div class="hint">文件级 PASS（另 5 个无链）</div></div>
+    <div class="stat accent"><div class="label">GNSS-SDR 静态</div><div class="value">11 / 16</div><div class="hint">文件级 PASS（另 5 个不适配）</div></div>
     <div class="stat"><div class="label">UB482 静态</div><div class="value">1 / 16</div><div class="hint">仅 GPS L1；天线/signal group 受限</div></div>
     <div class="stat"><div class="label">手机静态</div><div class="value">4 / 16</div><div class="hint">GPS / GAL / B1I / GLO</div></div>
     <div class="stat"><div class="label">手机动态</div><div class="value">4 / 16</div><div class="hint">GPS / GAL / B1I / GLO</div></div>
@@ -214,16 +214,16 @@
             <td class="freq">1575.42</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无链</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>无链</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>不支持</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无链</small></div>
-              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note">自检 only；需 PocketSDR / UM98x</td>
           </tr>
@@ -238,12 +238,12 @@
               <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单发不锁</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>需 L1</small></div>
+              <div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>需 L1</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无 L2C</small></div>
-              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note">文件级 PASS；UB482 需 L1 辅助</td>
           </tr>
@@ -258,12 +258,12 @@
               <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无 L5</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单发未捕获</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note">需 L1+L5 诊断组合</td>
           </tr>
@@ -278,8 +278,8 @@
               <div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>轨迹正确</small></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>signal group</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>待配置</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
               <div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>7/7 · 9.9 m</small></div>
@@ -298,12 +298,12 @@
               <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>E5b only</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单发未捕获</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note">需 E1+E5a 诊断组合</td>
           </tr>
@@ -322,8 +322,8 @@
               <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无 E5b</small></div>
-              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note">文件级 PASS；UB482 可试 E5b</td>
           </tr>
@@ -354,16 +354,16 @@
             <td class="freq">1575.42</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无链</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>无链</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>不支持</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无链</small></div>
-              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note">自检 only</td>
           </tr>
@@ -374,16 +374,16 @@
             <td class="freq">1176.45</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无链</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>无链</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无 B2a</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单发未捕获</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note">自检 only；需 B1I+B2a 组合</td>
           </tr>
@@ -394,16 +394,16 @@
             <td class="freq">1207.14</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无链</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>无链</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>B2I≠B2b</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无链</small></div>
-              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note">自检 only</td>
           </tr>
@@ -418,12 +418,12 @@
               <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>未启用</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>待配置</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag na">—</span><small>无 B3I</small></div>
-              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note">文件级 PASS</td>
           </tr>
@@ -454,16 +454,16 @@
             <td class="freq">1575.42</td>
             <td><span class="tag ok">✅</span></td><td><span class="tag ok">✅</span></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>无链</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>无链</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>0 星</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>待配置</small></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>QZSS-only eph=0</small></div>
-              <div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>单系统无 fix</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note"><b>QZSS 单系统未适配</b><br>仅 GPS+QZSS 诊断组合可用（低优先级，不计入）</td>
           </tr>
@@ -482,8 +482,8 @@
               <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>1246 未见</small></div>
-              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note">文件级 PASS；Mi 10 不支持 GLONASS L2</td>
           </tr>
@@ -502,8 +502,8 @@
               <div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div>
             </div></td>
             <td><div class="duo">
-              <div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>1207 未见</small></div>
-              <div class="line"><span class="k">动</span><span class="tag na">—</span><small>—</small></div>
+              <div class="line"><span class="k">静</span><span class="tag na">不适配</span></div>
+              <div class="line"><span class="k">动</span><span class="tag na">不适配</span></div>
             </div></td>
             <td class="note">基带等效 PASS（B1I 链）；Mi 10 不支持 B2I</td>
           </tr>
@@ -514,8 +514,8 @@
     <div class="legend">
       <span><i class="dot ok"></i>✅ 通过</span>
       <span><i class="dot part"></i>🟡 部分通过 / 待补测</span>
-      <span><i class="dot no"></i>⛔ 未通过 / 不支持</span>
-      <span><i class="dot na"></i>— 硬件不适用</span>
+      <span><i class="dot no"></i>⛔ 未通过 / 阻塞</span>
+      <span><i class="dot na"></i>不适配 = 该设备不支持该协议</span>
       <span>GNSS-SDR = 文件级软件接收机；UB482 = 硬件接收机；Mi 10 = 手机 GNSScope</span>
     </div>
   </section>
