@@ -142,7 +142,7 @@ pub fn build_subframe_prev_alm(
         2 => subframe2_data(eph, qzss_almanac.is_some()),
         3 => subframe3_data(eph),
         4 => subframe4_data(iono, utc, page, sf_start_tow, almanac, qzss_almanac),
-        5 => subframe5_data(week, page, sf_start_tow, almanac, qzss_almanac),
+        5 => subframe5_data(week, page, sf_start_tow, almanac, qzss_almanac, iono, utc),
         _ => (0, 0, 0, 0, 0, 0, 0, 0),
     };
 
@@ -241,34 +241,15 @@ fn subframe4_data(
         if page == 8 {
             return qzss_almanac_words(eph, sf_start_tow);
         }
+        if page == 56 || page == 61 {
+            return iono_utc_words(iono, utc, 3, page as u32);
+        }
         // QZSS uses Data ID 3 for subframes 4/5; keep the other pages empty.
         let header = (3u32 << 6) | (page as u32 & 0x3F);
         return (header << 16, 0, 0, 0, 0, 0, 0, 0);
     }
     if page == 18 {
-        let header = (1u32 << 6) | 56u32;
-        let alpha0 = signed(iono.alpha[0], 2f64.powi(-30), 8);
-        let alpha1 = signed(iono.alpha[1], 2f64.powi(-27), 8);
-        let alpha2 = signed(iono.alpha[2], 2f64.powi(-24), 8);
-        let alpha3 = signed(iono.alpha[3], 2f64.powi(-24), 8);
-        let beta0 = signed(iono.beta[0], 2f64.powi(11), 8);
-        let beta1 = signed(iono.beta[1], 2f64.powi(14), 8);
-        let beta2 = signed(iono.beta[2], 2f64.powi(16), 8);
-        let beta3 = signed(iono.beta[3], 2f64.powi(16), 8);
-
-        let a0 = signed(utc.a0, 2f64.powi(-30), 32);
-        let a1 = signed(utc.a1, 2f64.powi(-50), 24);
-        let w3 = header << 16 | alpha0 << 8 | alpha1;
-        let w4 = alpha2 << 16 | alpha3 << 8 | beta0;
-        let w5 = beta1 << 16 | beta2 << 8 | beta3;
-        let w6 = (a0 >> 8) & 0xFF_FFFF;
-        let w7 = (a0 & 0xFF) << 16 | ((a1 >> 8) & 0xFFFF);
-        let w8 = (a1 & 0xFF) << 16 | ((utc.tot / 4096) & 0xFF) << 8 | ((utc.wn_t as u32) & 0xFF);
-        let w9 = ((utc.dt_ls as u8 as u32) & 0xFF) << 16
-            | ((utc.dn as u8 as u32) & 0xFF) << 8
-            | ((utc.dt_lsf as u8 as u32) & 0xFF);
-        let w10 = ((utc.wn_lsf as u32) & 0xFF) << 14;
-        (w3, w4, w5, w6, w7, w8, w9, w10)
+        iono_utc_words(iono, utc, 1, 56)
     } else if (1..=24).contains(&page) {
         almanac_words(page, almanac.get(page), sf_start_tow)
     } else {
@@ -277,12 +258,46 @@ fn subframe4_data(
     }
 }
 
+/// Pack the GPS/QZSS ionospheric + UTC page (GPS Data ID 1/SV 56, QZSS 3/56 or 3/61).
+fn iono_utc_words(
+    iono: &IonoParams,
+    utc: &UtcParams,
+    data_id: u32,
+    sv_id: u32,
+) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+    let header = (data_id << 6) | (sv_id & 0x3F);
+    let alpha0 = signed(iono.alpha[0], 2f64.powi(-30), 8);
+    let alpha1 = signed(iono.alpha[1], 2f64.powi(-27), 8);
+    let alpha2 = signed(iono.alpha[2], 2f64.powi(-24), 8);
+    let alpha3 = signed(iono.alpha[3], 2f64.powi(-24), 8);
+    let beta0 = signed(iono.beta[0], 2f64.powi(11), 8);
+    let beta1 = signed(iono.beta[1], 2f64.powi(14), 8);
+    let beta2 = signed(iono.beta[2], 2f64.powi(16), 8);
+    let beta3 = signed(iono.beta[3], 2f64.powi(16), 8);
+
+    let a0 = signed(utc.a0, 2f64.powi(-30), 32);
+    let a1 = signed(utc.a1, 2f64.powi(-50), 24);
+    let w3 = header << 16 | alpha0 << 8 | alpha1;
+    let w4 = alpha2 << 16 | alpha3 << 8 | beta0;
+    let w5 = beta1 << 16 | beta2 << 8 | beta3;
+    let w6 = (a0 >> 8) & 0xFF_FFFF;
+    let w7 = (a0 & 0xFF) << 16 | ((a1 >> 8) & 0xFFFF);
+    let w8 = (a1 & 0xFF) << 16 | ((utc.tot / 4096) & 0xFF) << 8 | ((utc.wn_t as u32) & 0xFF);
+    let w9 = ((utc.dt_ls as u8 as u32) & 0xFF) << 16
+        | ((utc.dn as u8 as u32) & 0xFF) << 8
+        | ((utc.dt_lsf as u8 as u32) & 0xFF);
+    let w10 = ((utc.wn_lsf as u32) & 0xFF) << 14;
+    (w3, w4, w5, w6, w7, w8, w9, w10)
+}
+
 fn subframe5_data(
     week: i32,
     page: u8,
     sf_start_tow: f64,
     almanac: &Almanac,
     qzss_almanac: Option<&Ephemeris>,
+    iono: &IonoParams,
+    utc: &UtcParams,
 ) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
     if let Some(eph) = qzss_almanac {
         if page == 8 {
@@ -290,6 +305,9 @@ fn subframe5_data(
         }
         if page == 51 {
             return qzss_almanac_epoch_words(week, sf_start_tow);
+        }
+        if page == 56 || page == 61 {
+            return iono_utc_words(iono, utc, 3, page as u32);
         }
         let header = (3u32 << 6) | (page as u32 & 0x3F);
         return (header << 16, 0, 0, 0, 0, 0, 0, 0);
@@ -662,12 +680,13 @@ impl NavMessage {
             for k in 0..5u8 {
                 let subframe = k + 1;
                 let page = if self.qzss_almanac.is_some() {
-                    if subframe == 4 {
-                        8
-                    } else if subframe == 5 {
-                        51
-                    } else {
-                        1
+                    // Cycle QZSS Data ID 3 pages: almanac (8), UTC (56) and
+                    // ionosphere (61) all appear within four 30 s frames.
+                    let q = frame_index.rem_euclid(4);
+                    match subframe {
+                        4 => [8u8, 56, 61, 8][q as usize],
+                        5 => [51u8, 8, 51, 56][q as usize],
+                        _ => 1,
                     }
                 } else {
                     match subframe {
@@ -843,6 +862,48 @@ mod tests {
         assert_eq!(dt_ls, 18);
         let tot = bits_of(w[7], 8, 8) * 4096;
         assert_eq!(tot, 147_456);
+    }
+
+    #[test]
+    fn qzss_page56_and_61_carry_utc_and_iono() {
+        let eph = sample_eph();
+        let almanac = Almanac::default();
+        for page in [56u8, 61u8] {
+            let w = subframe4_data(&iono(), &utc(), page, 18.0, &almanac, Some(&eph));
+            assert_eq!(bits_of(w.0, 0, 2), 3); // Data ID 3
+            assert_eq!(bits_of(w.0, 2, 6), page as u32); // SV ID 56/61
+            let alpha0 = sx(bits_of(w.0, 8, 8), 8) as f64 * 2f64.powi(-30);
+            assert!((alpha0 - 0.1211e-7).abs() < 2f64.powi(-30));
+            let tot = bits_of(w.5, 8, 8) * 4096;
+            assert_eq!(tot, 147_456);
+            let dt_ls = bits_of(w.6, 0, 8) as u8;
+            assert_eq!(dt_ls, 18);
+
+            let w5 = subframe5_data(2190, page, 18.0, &almanac, Some(&eph), &iono(), &utc());
+            assert_eq!(bits_of(w5.0, 0, 2), 3);
+            assert_eq!(bits_of(w5.0, 2, 6), page as u32);
+        }
+    }
+
+    #[test]
+    fn qzss_page_cycle_broadcasts_utc_and_iono() {
+        let mut nav = NavMessage::new_qzss(sample_eph(), utc(), iono(), 2190, Almanac::default());
+        // A frame boundary: 518400 is divisible by 30 s.
+        let base = 2190.0 * 604_800.0 + 518_400.0;
+        let mut seen = std::collections::HashSet::new();
+        for frame in 0..4 {
+            for subframe in [3usize, 4] {
+                let t0 = base + frame as f64 * 30.0 + subframe as f64 * 6.0;
+                let mut bits = [0u8; BITS_PER_SUBFRAME];
+                for (i, bit) in bits.iter_mut().enumerate() {
+                    *bit = nav.bit_at(t0 + i as f64 * 0.02);
+                }
+                let w = decode_subframe(&bits).unwrap();
+                seen.insert((bits_of(w[2], 0, 2), bits_of(w[2], 2, 6)));
+            }
+        }
+        assert!(seen.contains(&(3, 56)), "UTC page missing: {seen:?}");
+        assert!(seen.contains(&(3, 61)), "iono page missing: {seen:?}");
     }
 
     #[test]
