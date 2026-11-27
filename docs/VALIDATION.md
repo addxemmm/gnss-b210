@@ -1,6 +1,6 @@
 # 信号验证矩阵与动态验证计划
 
-> 更新：2026-11-26。范围：`gnss-b210` 已实现的 13 个单系统信号。
+> 更新：2026-11-27。范围：`gnss-b210` 已实现的 14 个单系统信号（含 QZSS L1 C/A）。
 > 配套工具：`python/receiver_probe.py`（UB482 NMEA / GNSScope NDJSON 解析与判定）。
 > 相关文档：`docs/TESTING.md`（GNSS-SDR 文件验证）、`docs/STATUS.md`（实现细节）、`docs/SAFETY.md`（发射红线）。
 
@@ -57,7 +57,7 @@
 
 `scripts/validate_iq.sh` 支持 9 条链路；L1C/B1C/B2a/B2b 没有接收块，脚本会明确返回 `SELF-CHECK ONLY`（退出码 3），不会伪造 PASS。
 
-## 3. 13 信号适配 / 验证总表
+## 3. 14 信号适配 / 验证总表
 
 图例：✅ 已完成；🟡 有线/有硬件但未实测，或只能做部分验证；⛔ 该接收机不支持；— 不适用。
 
@@ -66,24 +66,24 @@
 | GPS | L1 C/A | 1575.42 | 2.5 | 40 | ✅ | ✅ | ✅ | ✅ 24 m | ✅ 3D Fix | 端到端完成（UB482 本轮复测） |
 | GPS | L1C | 1575.42 | 2.046 | 40 | ✅ | ✅ | ⛔ 无链 | ⛔ | ⛔ | 仅自检 |
 | GPS | L2C | 1227.60 | 2.046 | 40.92 | ✅ | ✅ | ✅ 26.9 m | ⛔ 单发不锁 | ⛔ | IQ 层 PASS；UB482 需 L1 辅助 |
-| GPS | L5 | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ✅ 80.3 m | ⛔ | 🟡 可见未用 | IQ 层 PASS；USB2 无法发 20.46 |
+| GPS | L5 | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ✅ 80.3 m | ⛔ | 🟡 可见未用 | IQ 层 PASS；USB3 已恢复，待复测 |
 | Galileo | E1 | 1575.42 | 2.5 | 40 | ✅ | ✅ | ✅ | ⛔ 本轮 0 星 | ✅ 3D Fix | 端到端完成（手机）；UB482 待配置 |
-| Galileo | E5a | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ✅ 12.8 m | ⛔ E5b only | 🟡 可见未用 | IQ 层 PASS；USB2 阻塞 |
-| Galileo | E5b | 1207.14 | 20.46 | 40.92 | ✅ | ✅ | ✅ 36.5 m | 🟡 待 USB3 | ⛔ | IQ 层 PASS；**先恢复 USB3** |
+| Galileo | E5a | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ✅ 12.8 m | ⛔ E5b only | 🟡 可见未用 | IQ 层 PASS；USB3 已恢复，待复测 |
+| Galileo | E5b | 1207.14 | 20.46 | 40.92 | ✅ | ✅ | ✅ 36.5 m | 🟡 待配置 | ⛔ | IQ 层 PASS；USB3 已恢复，待 UB482 配置 |
 | BeiDou | B1I | 1561.098 | 4.092 | 40.92 | ✅ | ✅ | ✅ | 🟡 跟踪 8 星/无 PVT | ✅ 3D Fix | 信号 PASS；UB482 PVT 待查 |
 | BeiDou | B1C | 1575.42 | 2.046 | 40.92 | ✅ | ✅ | ⛔ 无链 | ⛔ | ⛔ 证据不足 | 仅自检 |
 | BeiDou | B2a | 1176.45 | 20.46 | 40.92 | ✅ | ✅ | ⛔ 无链 | ⛔ | 🟡 可见未用 | 仅自检；手机可验可见 |
 | BeiDou | B2b | 1207.14 | 20.46 | 40.92 | ✅ | ✅ | ⛔ 无链 | ⛔ B2I≠B2b | ⛔ | 仅自检 |
-| BeiDou | B3I | 1268.52 | 20.46 | 40.92 | ✅ | ✅ | ✅ 11.4 m | ⛔ | ⛔ | IQ 层 PASS；USB2 阻塞 |
-| GLONASS | G1 C/A | 1602.0 中心 | 10 | 40 | ✅ | ✅ | ✅ 10.1 m | 🟡 待测 | 🟡 真星空已用 | IQ 层 PASS；10 Msps 超出 USB2 余量 |
+| BeiDou | B3I | 1268.52 | 20.46 | 40.92 | ✅ | ✅ | ✅ 11.4 m | ⛔ | ⛔ | IQ 层 PASS；USB3 已恢复，待复测 |
+| GLONASS | G1 C/A | 1602.0 中心 | 10 | 40 | ✅ | ✅ | ✅ 10.1 m | 🟡 待测 | 🟡 真星空已用 | IQ 层 PASS；USB3 可用，手机仅见频点 |
 | QZSS | L1 C/A | 1575.42 | 2.5 | 40 | ✅ | ✅ | 待测 | 待测 | 🟡 可见 1–5/eph=0 | 专用 C/A 码 + LNAV 历书已实现；手机未解星历 |
 
 统计：
 
-- 代码实现：13/13。
-- 自研自检：13/13。
-- GNSS-SDR：9/13；4 个为 `SELF-CHECK ONLY`。
-- 真实硬件端到端定位：3/13（GPS L1、GAL E1、BDS B1I）；GLONASS G1 仅真星空可用，仿真待测。
+- 代码实现：14/14。
+- 自研自检：14/14。
+- GNSS-SDR：9/14 PASS；4 个无接收链（L1C/B1C/B2a/B2b），QZSS 当前版本无捕获链，按自检 + 手机可见性判定。
+- 真实硬件端到端定位：3/14（GPS L1、GAL E1、BDS B1I）；GLONASS G1 仅真星空可用，仿真待测。
 - 可通过现有两台接收机新增的硬件验证：**GPS L2C、GAL E5b、GLO G1、GPS L1、GAL E1、BDS B1I**（UB482 + 手机），以及 L5/E5a/B2a 的“可见性”验证。
 
 ## 4. 验证计划
@@ -229,7 +229,7 @@ date,signal,fs,freq,receiver,fix,used,cn0_max,err_3d_m,result,log
 
 ## 6. 本轮已确认的事实（2026-11-26）
 
-- `/api/v1/quick/start` 的 400 是 API 白名单过期，已改为从 `SIGNAL_PROFILES` 派生；13 个信号均可进入生成链路。
+- `/api/v1/quick/start` 的 400 是 API 白名单过期，已改为从 `SIGNAL_PROFILES` 派生；全部 14 个信号均可进入生成链路。
 - UB482 5001 端口可用，NMEA 校验和正常，但当前无卫星（无射频输入）。
 - 手机 ADB 可用（Mi 10 / Android 13），GNSScope 正常写 NDJSON。
 - 历史日志证据：GPS L1、BDS B1I 有模拟信号 3D Fix；GPS L5、GAL E5a、BDS B2a 可见但未参与定位；B1C/B2b/B3I 无硬件证据。
@@ -257,6 +257,8 @@ date,signal,fs,freq,receiver,fix,used,cn0_max,err_3d_m,result,log
 2. **UB482 天线状态为 OFF/OFF/OFF**。用命令口 5002 发送 `ANTENNAA` 得到：
    `#ANTENNAA,...,;OFF,OFF,OFF,0`。05:10 之后所有“0 星”结果都是因为没有射频输入，
    不能归因于信号生成。
+   > 2026-11-26 晚已恢复 B210 USB3（5000M / `Operating over USB 3`），20.46 Msps
+   > 可正常发射；本节的 USB2 记录保留为故障快照。UB482 后续离线，见第 9 节。
 3. **B1I 信号本身是好的**。用当前二进制重新生成 120 s B1I IQ 并跑
    `scripts/validate_iq.sh BDS_B1I`：8 颗捕获/跟踪、DNAV 星历保存、3209 个 PVT、
    末次 3D 误差 22.2 m（last-10% 中位数 7.0 m），**PASS**。
@@ -336,3 +338,24 @@ SigMF: gnss:constellation=QZSS, gnss:signal=L1 C/A
   说明当前 B210→手机的耦合偏弱，不能把“未解星历”单独归因于 QZSS 电文；
 - QZSS 的码、历书、epoch/health、IODC/AODO 已按 ICD 补齐，剩余待验证项是手机 QZSS
   解码器/耦合，以及 UB482 的 QZSS 跟踪（需要先恢复其 signal group 或换 UB482 验证）。
+
+## 9. 下一步计划表（2026-11-27）
+
+环境备注：B210 已恢复 **USB3 5000M**，20.46 Msps 可用（underflow≈0–1）；B210 两路 TX 共 LO，`--channel 0|1` 只选端口；手机走 USB ADB `e03e3272`；UB482 `192.168.100.237` 目前连接超时，需恢复在线。
+
+| 优先级 | 任务 | 验收 | 依赖 |
+|---|---|---|---|
+| P0 | 交接自检：`doctor.sh`、`build.sh`、`pytest`、`npm build`；确认 `library/ephemeris` | 服务健康、测试全绿、`quick/defaults` 路径正确 | main `7d2f356` |
+| P1 | QZSS 剩余页：UTC/电离层（SV56/61）；必要时补 QZSS TLM/ISF | QZSS IQ 中 `eph=true`，手机/UB482 至少 1 颗 QZS `used>0` | 手机 QZSS 当前 `eph=0` |
+| P1 | QZSS 硬件验收：UB482 `unmask QZSS` + `MODE ROVER`；或手机稳定耦合重跑 | UB482/手机 QZS fix/`eph=true` | UB482 在线；手机靠近天线 |
+| P2 | GLONASS G2：复用 G1 码/GNAV，1246 MHz，10 Msps | 生成 IQ；GNSS-SDR/UB482 捕获/跟踪 | 新增 profile/CLI/API/Web |
+| P2 | BeiDou B2I（BDS-2，1207.14 MHz） | UB482（支持 B2I）跟踪/PVT | 不要与 B2b 混淆 |
+| P2 | SBAS L1：合成 GEO + 250 bps 电文 | 手机/UB482 可见 SBAS | 中等工作量 |
+| P3 | L2C/E5b 硬件：同系统主频辅助 | UB482/其他接收机锁定 L2C/E5b | 需同系统双频或第二台 SDR；一台 B210 不能发两个远隔频点 |
+| P3 | B1I UB482 PVT：星历/UTC/健康页 | `BESTPOSA` 不再是 `INSUFFICIENT_OBS` | GNSS-SDR 已 PASS |
+| P3 | GLONASS G1 手机/UB482 星历与 PVT | `used>0` 或 GNSS-SDR 复核 | 手机只见 6 频点、`eph=0` |
+| P4 | 动态/长时：≥600 s 路线、持续流 | fix 连续、终点 ≤50 m、速度 ≤1 m/s | 无 GPSDO，按相对值 |
+| P4 | 校准：功率/群时延/频偏/相位 | 校准表 + 报告 | 回环/外部参考 |
+| P5 | PocketSDR / UM980/UM982 | L1C/B1C/B2a/B2b/QZSS 端到端 | 当前无商用接收链 |
+
+**下一会话按 P0 → P1 → P2 执行；每次改完更新本文件的矩阵和此表。**

@@ -1,4 +1,15 @@
-# 项目状态（2026-11-25）
+# 项目状态（2026-11-27）
+
+> 最新交接以 `AGENTS.md` 和 `docs/VALIDATION.md` 为准；本文件保留历史实现细节。
+>
+> **2026-11-27 摘要**
+>
+> - 单信号 14 个：GPS L1 C/A/L1C/L2C/L5；Galileo E1/E5a/E5b；BeiDou B1I/B1C/B2a/B2b/B3I；GLONASS G1；QZSS L1 C/A。
+> - GNSS-SDR PASS 9 个；手机端到端 3 个（GPS L1、Galileo E1、B1I）；QZSS/GLONASS 只到可见性；UB482 目前只跟踪 GPS。
+> - 存储 v2：`config/inputs/library/runs/tmp/archive`；星历 `library/ephemeris/`；任务 `runs/`。
+> - B210 USB3 5000M；`gnss-tx --channel 0|1`；QZSS 电文（专用码/历书/epoch-health/IODC/AODO）已实现。
+> - 详细矩阵、阻塞和计划表见 `docs/VALIDATION.md` 第 3、8、9 节。
+
 
 ## 已完成
 

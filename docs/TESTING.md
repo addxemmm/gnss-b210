@@ -45,6 +45,7 @@ Signals and their GNSS-SDR templates:
 | `BDS_B3I` | `gnss-sdr_BDS_B3I_short.conf` | B3I (D1/NH20) |
 | `BDS_B2A` | — | **self-check only** — no GNSS-SDR B2a chain |
 | `BDS_B2B` | — | **self-check only** — no GNSS-SDR B2b chain |
+| `QZSS_L1CA` | — | **self-check only** — no GNSS-SDR QZSS acquisition chain; verify with `cargo test -p gnss-core ca::tests` and phone/UB482 |
 
 Options:
 

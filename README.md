@@ -94,3 +94,8 @@ npm run dev
 - `docs/SAFETY.md`：FPGA/设备/发射安全
 - `docs/ROADMAP.md`：能力阶段（不排工期）
 - `docs/DEVICE_B210.md`：本机设备事实与 UHD 注意事项
+- `docs/STATUS.md`：实现细节与历史状态
+- `docs/VALIDATION.md`：**信号验证矩阵、接收机结果、下一步计划表（先看这个）**
+- `docs/TESTING.md`：GNSS-SDR 文件验证流程
+- `docs/STORAGE.md`：存储 v2 布局与清理策略
+- `AGENTS.md`：交接摘要、阻塞项、下一会话执行顺序
