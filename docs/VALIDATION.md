@@ -381,6 +381,37 @@ PASS：`QZS 1575.420 MHz` 出现 ≥10 个 state、C/N0 达标，且 `eph` 记�
 - UB482 当前 5001 可连接但 0 星、仅 `GPGSA/GPGSV`，QZSS signal group 仍未生效；
   QZSS 独立接收机验收继续挂在 UB482/其他接收机上。
 
+### 8.1 2026-11-27 追加：单星计划修复 + QZSS-only 复测
+
+现象：
+
+- QZSS-only 路线（`s_075442`）生成日志只有 **1 颗**：PRN 196，仰角 11°；
+- 源 RINEX `J` 记录里，只有 J04（→196）的 health bit0=0，其余 5 颗 L1 C/A 被标为不健康；
+- `select_qzss` 按 health bit0 过滤后只剩 1 颗，单星无法定位，手机也始终 `eph=0`。
+
+修复（`826637b`）：
+
+- `build_qzss_channels` 在健康记录 < 4 时自动回退到全部记录，并打印
+  `warning: only N healthy QZSS L1 C/A record(s); using M for bench simulation`；
+- 广播时 health 仍强制为 0，接收机看到一致的星座；
+- 东京（35.6762/139.6503）mask 5°：**6 星**
+  （194 el 84.2°、195 52.7°、199 46.6°、201 28.9°、200 24.1°、196 7.8°）。
+
+复测（QZSS-only，gain 75 / C/N0 50 与 gain 89.75 / C/N0 55 各 180 s）：
+
+| 配置 | 手机结果 |
+|---|---|
+| gain 75 | QZS 3 颗（194/195/196），C/N0 48–49.6，`eph=0`，`used=0` |
+| gain 89.75 | QZS 3 颗，C/N0 最高 54.5，`eph=0`，`used=0` |
+
+判断：
+
+- 码、载波、捕获、C/N0 都正常，问题不在链路余量；
+- QZSS-only 下手机不保存 QZSS 星历，与此前记录一致（QZSS-only 不出 fix）；
+- **组合诊断 `--with-gps` 才能让手机 `eph`+`used>0`（历史结果 QZS 3 used / 3D Fix）**；
+- 下一步：把 GPS+QZSS 组合诊断接进 quick/Web（明确标注 diagnostic），再做组合动态；
+  同时给生成侧加 300 bit 子帧导出 + 独立解码，排除电文位级问题。
+
 ## 9. 下一步计划表（2026-11-27）
 
 环境备注：B210 已恢复 **USB 3.0（5000M）**；2.5 Msps QZSS/GPS、10 Msps GLONASS G1/G2、20.46 Msps 均已实测 underflows=0。B210 两路 TX 共 LO，`--channel 0|1` 只选端口；手机走 USB ADB `e03e3272`；UB482 `192.168.100.237` 已在线（5001/5002 可连），但当前 0 星、仅 `GPGSA/GPGSV`。

@@ -109,7 +109,9 @@
 | 任务 | 静态/动态 | 结果 | 证据 |
 |---|---|---|---|
 | GPS L1 链路对照 | 静态 | ✅ PASS | 60 s，7 used，3D Fix，C/N0 47.0 |
-| QZSS 星历 | 静态 | ✅ `eph=true` | 5 PRN，C/N0 49.4，150 s，`--require-eph QZS` PASS |
+| QZSS 星历（早期构建） | 静态 | ✅ `eph=true` | 5 PRN，C/N0 49.4，150 s，`--require-eph QZS` PASS |
+| QZSS 星历（当前构建） | 静态 | 🟡 位级排查 | 6 星发射、手机 3 星可见、C/N0 54.5，但 `eph=0` |
+| QZSS 选星 | 静态 | ✅ 修复 | RINEX 仅 1 颗 L1 C/A 健康记录导致单星计划；自动回退后东京 6 星（mask 5°） |
 | QZSS `used>0` | 静态 | ✅ GPS+QZSS 诊断 | QZS 3 used、3D Fix、`35.6762/139.6503` |
 | GLONASS G1 手机 | 静态 | ✅ PASS | 7 used，3D Fix，位置 `-1.2864/36.8172`，C/N0 50.6 |
 | GLONASS G1 手机 | 动态 | ✅ PASS | Mi 10 路线运动正常可用（2026-11-27 用户实测） |
@@ -125,6 +127,7 @@
 
 | 优先级 | 任务 | 验收 |
 |---|---|---|
+| P1 | QZSS 星历位级排查（导出子帧独立解码） | 手机 `eph=true`（6 星计划下） |
 | P1 | L5/E5a/B2a 主频+副频诊断组合 | 副频可见、C/N0 达标，最好出 fix |
 | P1 | B2I UB482 射频验收 | B2I 跟踪或 PVT |
 | P2 | G2 手机/UB482 射频 | `eph=true` / `used>0` |
