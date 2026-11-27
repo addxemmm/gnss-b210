@@ -286,6 +286,9 @@ fn subframe5_data(
         if page == 8 {
             return qzss_almanac_words(eph, sf_start_tow);
         }
+        if page == 51 {
+            return qzss_almanac_epoch_words(week, sf_start_tow);
+        }
         let header = (3u32 << 6) | (page as u32 & 0x3F);
         return (header << 16, 0, 0, 0, 0, 0, 0, 0);
     }
@@ -397,6 +400,45 @@ fn qzss_almanac_words(
     put(signed(eph.m0 / PI, 2f64.powi(-23), 24), 24);
     put(signed(eph.af0, 2f64.powi(-20), 11), 11);
     put(signed(eph.af1, 2f64.powi(-38), 11), 11);
+    while bits.len() < 192 {
+        bits.push(0);
+    }
+    let word = |i: usize| -> u32 {
+        bits[i * 24..i * 24 + 24]
+            .iter()
+            .fold(0u32, |acc, &b| (acc << 1) | b as u32)
+    };
+    (
+        word(0),
+        word(1),
+        word(2),
+        word(3),
+        word(4),
+        word(5),
+        word(6),
+        word(7),
+    )
+}
+
+/// Pack the QZSS almanac epoch/health page (Data ID 3, SV ID 51).
+fn qzss_almanac_epoch_words(
+    week: i32,
+    sf_start_tow: f64,
+) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+    let mut bits: Vec<u8> = Vec::with_capacity(192);
+    let mut put = |value: u32, n: u32| {
+        for i in (0..n).rev() {
+            bits.push(((value >> i) & 1) as u8);
+        }
+    };
+    put(3, 2); // data ID
+    put(51, 6); // SV ID = 51
+    let toa = ((sf_start_tow / 4096.0).round() as i64).rem_euclid(256) as u32;
+    put(toa, 8);
+    put(week.rem_euclid(256) as u32, 8); // WNa
+    for _ in 0..10 {
+        put(0, 6); // PRN 193..202 health: healthy
+    }
     while bits.len() < 192 {
         bits.push(0);
     }
@@ -618,8 +660,10 @@ impl NavMessage {
             for k in 0..5u8 {
                 let subframe = k + 1;
                 let page = if self.qzss_almanac.is_some() {
-                    if subframe == 4 || subframe == 5 {
+                    if subframe == 4 {
                         8
+                    } else if subframe == 5 {
+                        51
                     } else {
                         1
                     }
