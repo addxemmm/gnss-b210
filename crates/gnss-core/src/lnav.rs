@@ -139,7 +139,7 @@ pub fn build_subframe_prev_alm(
     let wk = week.rem_euclid(1024) as u32;
     let (w3, w4, w5, w6, w7, w8, w9, w10_info) = match subframe {
         1 => subframe1_data(eph, wk),
-        2 => subframe2_data(eph, qzss_almanac.is_some()),
+        2 => subframe2_data(eph),
         3 => subframe3_data(eph),
         4 => subframe4_data(iono, utc, page, sf_start_tow, almanac, qzss_almanac),
         5 => subframe5_data(week, page, sf_start_tow, almanac, qzss_almanac, iono, utc),
@@ -189,7 +189,7 @@ fn subframe1_data(eph: &Ephemeris, week: u32) -> (u32, u32, u32, u32, u32, u32, 
     (w3, w4, w5, w6, w7, w8, w9, w10)
 }
 
-fn subframe2_data(eph: &Ephemeris, qzss: bool) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+fn subframe2_data(eph: &Ephemeris) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
     // RINEX stores M0, Delta n and the harmonic angles in radians; the
     // navigation message uses semicircles for the large angles/rates.
     let m0 = signed(eph.m0 / PI, 2f64.powi(-31), 32);
@@ -197,9 +197,9 @@ fn subframe2_data(eph: &Ephemeris, qzss: bool) -> (u32, u32, u32, u32, u32, u32,
     let sqrt_a = signed(eph.sqrt_a, 2f64.powi(-19), 32);
     let toe = ((eph.toe.tow / 16.0).round() as i64).rem_euclid(65_536) as u32;
     let fit = if eph.fit_interval > 4.0 { 1u32 } else { 0u32 };
-    // QZSS AODO range is 0..=27000 s (LSB 900 s), so the GPS "unavailable"
-    // code 31 is out of range.  Use the maximum valid value instead.
-    let aodo = if qzss { 30u32 } else { 31u32 };
+    // QZSS has no NMCT in LNAV; IS-QZSS-PNT fixes AODO to "11111" (unused),
+    // the same code GPS uses when the NMCT is unavailable.
+    let aodo = 31u32;
 
     let w3 = (eph.iode as u32 & 0xFF) << 16 | signed(eph.crs, 2f64.powi(-5), 16);
     let w4 = signed(eph.delta_n / PI, 2f64.powi(-43), 16) << 8 | ((m0 >> 24) & 0xFF);
@@ -838,6 +838,8 @@ mod tests {
         assert!((sqrt_a - eph.sqrt_a).abs() < 2f64.powi(-19));
         let toe = bits_of(w2[9], 0, 16) as f64 * 16.0;
         assert!((toe - 518_400.0).abs() < 16.0);
+        // AODO is the low 5 bits of word 10 and must be "unused" (31), not 30.
+        assert_eq!(bits_of(w2[9], 19, 5), 31);
 
         let w3 = decode_subframe(&sf(3, 1, 12.0)).unwrap();
         let omega0_raw = (bits_of(w3[2], 16, 8) << 24) | bits_of(w3[3], 0, 24);
