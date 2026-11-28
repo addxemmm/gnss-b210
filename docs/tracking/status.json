@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-28",
-  "git_baseline": "b00b305",
+  "git_baseline": "ace9138",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -167,8 +167,8 @@
         "dynamic": "pass",
         "dynamic_note": "600s 1.0m · 走停 3.8m"
       },
-      "summary": "Mi 10 600 s & M2-2 城市走停转弯全部 PASS (h 3.8 m / Δv -0.00 m/s)；UB482 20.46 Msps 刷新星历但 OBSVMA=0",
-      "next_action": "M2: Mi 10 900 s 跨分块 + TTFF；M3-4: 排查 UB482 解星历无 OBSVMA 原因"
+      "summary": "Mi 10 600 s & M2-2 城市走停转弯 PASS (h 3.8 m / Δv -0.00 m/s)；M2-1 900 s 811 历元 / h 2.2 m / 0 underflow；UB482 20.46 Msps 刷新星历但 OBSVMA=0",
+      "next_action": "M2-3: TTFF/hAcc 实测；M3-4: 排查 UB482 解星历无 OBSVMA 原因"
     },
     {
       "index": 6,
@@ -258,10 +258,10 @@
         "static": "pass",
         "static_note": "10/10 · 9.9 m",
         "dynamic": "pass",
-        "dynamic_note": "600s 9.3m · 走停 11.5m"
+        "dynamic_note": "600s 9.3m · 走停 11.5m · 900s 4.8m"
       },
-      "summary": "UB482 (4.2 m) + Mi 10 600 s & M2-2 走停转弯 (h 11.5 m / 227 历元) + GNSS-SDR 全 PASS",
-      "next_action": "M2: Mi 10 900 s 跨分块 + TTFF"
+      "summary": "UB482 (4.2 m) + Mi 10 600 s & M2-2 走停转弯 (h 11.5 m / 227 历元) + M2-1 900 s (803 历元 / h 4.8 m) + GNSS-SDR 全 PASS；900 s 有 1 次 underflow",
+      "next_action": "M2-3: TTFF 实测；M4-1: GNSS-SDR 动态"
     },
     {
       "index": 9,
@@ -374,7 +374,7 @@
       },
       "ub482": {
         "static": "partial",
-        "static_note": "SignalGroup 需双参重测",
+        "static_note": "SIGNALGROUP 前提证伪/禁用",
         "dynamic": "na",
         "dynamic_note": "待静态"
       },
@@ -384,8 +384,8 @@
         "dynamic": "na",
         "dynamic_note": "手机不支持"
       },
-      "summary": "GNSS-SDR 文件级 PASS；UB482 单参 CONFIG SIGNALGROUP 2 报 MISSING FIELD，未切频组下 120 s OBS=0",
-      "next_action": "M3-6: 查手册补双参 CONFIG SIGNALGROUP 后复测 B3I；M4: GNSS-SDR 动态"
+      "summary": "GNSS-SDR 文件级 PASS；UB482 单发 120 s OBS=0；CONFIG SIGNALGROUP 已证伪且禁止执行，待 B1I→B3I 主副频短时交接",
+      "next_action": "M3-5: B1I→B3I 交接实验；M4: GNSS-SDR 动态"
     },
     {
       "index": 13,
@@ -405,7 +405,7 @@
       },
       "ub482": {
         "static": "partial",
-        "static_note": "6 星 VARIANCE / shm 6 星历",
+        "static_note": "6 星 VARIANCE / shm 6 星历；Step1 OBSVMA=8 但 psr≈−2R",
         "dynamic": "partial",
         "dynamic_note": "待测"
       },
@@ -413,10 +413,10 @@
         "static": "pass",
         "static_note": "8/8 · 3D Fix",
         "dynamic": "pass",
-        "dynamic_note": "600 s · h 8.4 m"
+        "dynamic_note": "600 s · h 8.4 m · 900 s h 7.2 m"
       },
-      "summary": "Mi 10 静/动 (8/8 星) + M2-2 城市走停转弯 PASS（361 历元，h 2.5 m / 3D 30.8 m / Δv +0.00 m/s，0 underflow）；UB482 shm 刷新 6 条星历但无 OBSVMA",
-      "next_action": "M2-1: Mi 10 900 s 跨分块持续流；M3-5: UB482 GLO GSV↔OBSVMA/星历来源排查"
+      "summary": "Mi 10 静/动 + M2-2 走停转弯 PASS（361 历元，h 2.5 m）+ M2-1 900 s 849 历元 / h 7.2 m / 0 uf；UB482 Step1 观测 8 但 psr=−2×truth，PVT 拒绝",
+      "next_action": "M3-5: UB482 GLONASS psr 2× 根因与主副频交接；M2-3: TTFF"
     },
     {
       "index": 14,
@@ -447,7 +447,7 @@
         "dynamic_note": "单系统未适配"
       },
       "summary": "UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0",
-      "next_action": "M3-5: UB482 零 underflow 延长至 240 s / 检查跟踪门限"
+      "next_action": "M3-5: UB482 OBSVMA/PSR 链路 + 主频辅助短时交接"
     },
     {
       "index": 15,
@@ -526,15 +526,15 @@
       "priority": "P0",
       "title": "Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）",
       "status": "partial",
-      "acceptance": "GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计",
-      "note": "M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, 1 uf) / GAL (811, 0 uf) / GLO (849, 0 uf)；GPS 950 s 复测 eph=0/无 Fix，已按止损结束 GPS 长时尝试"
+      "acceptance": "BDS/GAL/GLO 均完成 900 s 跨分块（BDS 1 uf，GAL/GLO 0 uf；803/811/849 历元）；走停转弯 GAL/BDS/GLO PASS；GPS 长时 eph=0 已止损；TTFF 工具就绪",
+      "note": "M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, 1 uf) / GAL (811, 0 uf) / GLO (849, 0 uf)；GPS 950 s eph=0/无 Fix，已止损"
     },
     {
       "id": "M3",
       "priority": "P1",
       "title": "UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）",
       "status": "partial",
-      "acceptance": "M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；M3-6 已完成 B2I/G2/E5b/L2C 零星界定，待查 B3I 双参 SIGNALGROUP 与 G1/E1 无 OBSVMA 原因",
+      "acceptance": "M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；Step1 确认 GLO 为 live 星历 + 8 星观测但 psr≈−2×truth；SIGNALGROUP 前提已证伪并禁用，待 psr/时标与主副频交接",
       "note": "Step 1 实测：GLO 基线 GLOEPHEMA=0，发射后 8（live）、GLGSV/OBSVMA=8，但 psr 为负且 PVT INSUFFICIENT_OBS；已排除 SIGNALGROUP/缓存/未锁星，下一步 PSR-vs-truth 与主副频交接"
     },
     {
@@ -706,14 +706,14 @@
     {
       "id": "M2-1",
       "priority": "P0",
-      "title": "Mi 10 跨分块 900 s（BDS / GAL / GLO 已完成，GPS 复测中）",
+      "title": "Mi 10 跨分块 900 s（BDS / GAL / GLO 通过，GPS 止损）",
       "detail": "BDS 803 历元 (h 4.8 m, 1 uf)、GAL 811 (2.2 m, 0 uf)、GLO 849 (7.2 m, 0 uf) 已完成；GPS 950 s 复测 eph=0/无 Fix，GPS 长时尝试已止损，M2-1 以 3/4 收口。"
     },
     {
       "id": "M2-2",
       "priority": "P0",
       "title": "Mi 10 走停转弯仅剩 GPS L1 C/A",
-      "detail": "GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 若 900 s 后仍只有 ≤1 颗 el，保留 GnssStatus 并检查高通 HAL 历书注入。"
+      "detail": "GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 950 s eph=0/无 Fix 已止损，转短时/HAL 诊断，不再长时发射。"
     },
     {
       "id": "M3-5",

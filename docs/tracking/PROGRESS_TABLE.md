@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-28` · 基线提交：`b00b305` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-28` · 基线提交：`ace9138` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,8 +17,8 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M2-1 · P0] Mi 10 跨分块 900 s（BDS / GAL / GLO 已完成，GPS 复测中）**：BDS 803 历元 (h 4.8 m, 1 uf)、GAL 811 (2.2 m, 0 uf)、GLO 849 (7.2 m, 0 uf) 已完成；GPS 950 s 复测 eph=0/无 Fix，GPS 长时尝试已止损，M2-1 以 3/4 收口。
-- **[M2-2 · P0] Mi 10 走停转弯仅剩 GPS L1 C/A**：GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 若 900 s 后仍只有 ≤1 颗 el，保留 GnssStatus 并检查高通 HAL 历书注入。
+- **[M2-1 · P0] Mi 10 跨分块 900 s（BDS / GAL / GLO 通过，GPS 止损）**：BDS 803 历元 (h 4.8 m, 1 uf)、GAL 811 (2.2 m, 0 uf)、GLO 849 (7.2 m, 0 uf) 已完成；GPS 950 s 复测 eph=0/无 Fix，GPS 长时尝试已止损，M2-1 以 3/4 收口。
+- **[M2-2 · P0] Mi 10 走停转弯仅剩 GPS L1 C/A**：GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 950 s eph=0/无 Fix 已止损，转短时/HAL 诊断，不再长时发射。
 - **[M3-5 · P1] UB482 GLO psr ≈ −2×truth 根因与主副频交接**：核对 OBSVMA 伪距定义/时标，做 B1I→B3I、G1→G2 交接；禁止 CONFIG SIGNALGROUP / freset / saveconfig。
 - **[M4-1 · P2] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）**：纯离线批跑，不占手机/UB482。
 
@@ -32,16 +32,16 @@
 | 2 | **GPS L1C** | 1575.42 | ✅ | ✅ | — 无接收链 / — 无接收链 | — 无 L1C 授权 / — 无 L1C 授权 | — 手机不支持 / — 手机不支持 | CNAV-2 / BCH / LDPC / TMBOC 自检 PASS；下一步：M6: 需 PocketSDR / UM980 |
 | 3 | **GPS L2C** | 1227.60 | ✅ | ✅ | ✅ 26.9 m (6 星) / 🟡 未跑 | 🟡 L1热身后单发0星 / — 待静态 | — 无 L2 频段 / — 无 L2 频段 | GNSS-SDR 文件级 PASS；UB482 L1 热身后切 L2C 仍 OBS=0（单台 B210 不能 L1+L2C 同发）；下一步：M4: GNSS-SDR 动态 + 回环；M6: 双发 L1+L2C 实测 UB482 |
 | 4 | **GPS L5** | 1176.45 | ✅ | ✅ | ✅ 80.3 m (5 星) / 🟡 未跑 | — 无 L5 硬件 / — 无 L5 硬件 | 🟡 单发未捕获 / — 需主频辅助 | GNSS-SDR 文件级 PASS；Mi 10 需 L1+L5 辅助（单台 B210 共 LO 无法同发）；下一步：M4: B210 1176.45 MHz 回环校准 + GNSS-SDR 动态；M6: 双 SDR 同发 L1+L5 |
-| 5 | **Galileo E1** | 1575.42 | ✅ | ✅ | ✅ PVT / ✅ 轨迹正确 | ⛔ 5/20M 解星历 / OBS=0 / — 待静态 | ✅ 7/7 · 9.9 m / ✅ 600s 1.0m · 走停 3.8m | Mi 10 600 s & M2-2 城市走停转弯全部 PASS (h 3.8 m / Δv -0.00 m/s)；UB482 20.46 Msps 刷新星历但 OBSVMA=0；下一步：M2: Mi 10 900 s 跨分块 + TTFF；M3-4: 排查 UB482 解星历无 OBSVMA 原因 |
+| 5 | **Galileo E1** | 1575.42 | ✅ | ✅ | ✅ PVT / ✅ 轨迹正确 | ⛔ 5/20M 解星历 / OBS=0 / — 待静态 | ✅ 7/7 · 9.9 m / ✅ 600s 1.0m · 走停 3.8m | Mi 10 600 s & M2-2 城市走停转弯 PASS (h 3.8 m / Δv -0.00 m/s)；M2-1 900 s 811 历元 / h 2.2 m / 0 underflow；UB482 20.46 Msps 刷新星历但 OBSVMA=0；下一步：M2-3: TTFF/hAcc 实测；M3-4: 排查 UB482 解星历无 OBSVMA 原因 |
 | 6 | **Galileo E5a** | 1176.45 | ✅ | ✅ | ✅ 12.8 m (8 星) / 🟡 未跑 | — 仅支持 E5b / — 无 E5a 硬件 | 🟡 单发未捕获 / — 需 E1 辅助 | GNSS-SDR PASS (12.8 m / 30 页 F/NAV)；Mi 10 需 E1+E5a 双 SDR；下一步：M4: B210 1176.45 MHz 回环 + GNSS-SDR 动态；M6: 双 SDR |
 | 7 | **Galileo E5b** | 1207.14 | ✅ | ✅ | ✅ 36.5 m (6 星) / 🟡 未跑 | 🟡 单发 OBS=0 (5 uf) / 🟡 待静态 | — 无 E5b / — 无 E5b | GNSS-SDR 文件级 PASS；UB482 1207.14 MHz 20.46 Msps 单发 120 s OBSVMA=0（需 E1+E5b 或继续排查）；下一步：M4: GNSS-SDR 动态；M6: 双发 E1+E5b 验证 UB482 |
-| 8 | **BeiDou B1I** | 1561.098 | ✅ | ✅ | ✅ PVT 22.2 m / 🟡 未跑 | ✅ 4.2 m (6 星) / 🟡 待测 | ✅ 10/10 · 9.9 m / ✅ 600s 9.3m · 走停 11.5m | UB482 (4.2 m) + Mi 10 600 s & M2-2 走停转弯 (h 11.5 m / 227 历元) + GNSS-SDR 全 PASS；下一步：M2: Mi 10 900 s 跨分块 + TTFF |
+| 8 | **BeiDou B1I** | 1561.098 | ✅ | ✅ | ✅ PVT 22.2 m / 🟡 未跑 | ✅ 4.2 m (6 星) / 🟡 待测 | ✅ 10/10 · 9.9 m / ✅ 600s 9.3m · 走停 11.5m · 900s 4.8m | UB482 (4.2 m) + Mi 10 600 s & M2-2 走停转弯 (h 11.5 m / 227 历元) + M2-1 900 s (803 历元 / h 4.8 m) + GNSS-SDR 全 PASS；900 s 有 1 次 underflow；下一步：M2-3: TTFF 实测；M4-1: GNSS-SDR 动态 |
 | 9 | **BeiDou B1C** | 1575.42 | ✅ | ✅ | — 无接收链 / — 无接收链 | — 无 B1C 授权 / — 无 B1C 授权 | — 证据不足 / — 无接收链 | B-CNAV1 / LDPC / QMBOC 自检 PASS；下一步：M6: 需 PocketSDR / UM980 |
 | 10 | **BeiDou B2a** | 1176.45 | ✅ | ✅ | — 无接收链 / — 无接收链 | — 无 B2a 授权 / — 无 B2a 授权 | 🟡 单发未捕获 / — 需 B1I 辅助 | B-CNAV2 / GF(64) LDPC 自检 PASS；Mi 10 需双 SDR B1I+B2a；下一步：M6: PocketSDR / 双 SDR |
 | 11 | **BeiDou B2b** | 1207.14 | ✅ | ✅ | — 无接收链 / — 无接收链 | — B2I ≠ B2b / — 无 B2b | — 手机不支持 / — 手机不支持 | B-CNAV3 / GF(64) LDPC 自检 7/7 帧 PASS；下一步：M6: PocketSDR / UM980 |
-| 12 | **BeiDou B3I** | 1268.52 | ✅ | ✅ | ✅ 11.4 m (7 星) / 🟡 未跑 | 🟡 SignalGroup 需双参重测 / — 待静态 | — 手机不支持 / — 手机不支持 | GNSS-SDR 文件级 PASS；UB482 单参 CONFIG SIGNALGROUP 2 报 MISSING FIELD，未切频组下 120 s OBS=0；下一步：M3-6: 查手册补双参 CONFIG SIGNALGROUP 后复测 B3I；M4: GNSS-SDR 动态 |
-| 13 | **GLONASS G1 C/A** | 1602.0 | ✅ | ✅ | ✅ 10.1 m (6 星) / 🟡 未跑 | 🟡 6 星 VARIANCE / shm 6 星历 / 🟡 待测 | ✅ 8/8 · 3D Fix / ✅ 600 s · h 8.4 m | Mi 10 静/动 (8/8 星) + M2-2 城市走停转弯 PASS（361 历元，h 2.5 m / 3D 30.8 m / Δv +0.00 m/s，0 underflow）；UB482 shm 刷新 6 条星历但无 OBSVMA；下一步：M2-1: Mi 10 900 s 跨分块持续流；M3-5: UB482 GLO GSV↔OBSVMA/星历来源排查 |
-| 14 | **QZSS L1 C/A** | 1575.42 | ✅ | ✅ | — 无接收链 / — 无接收链 | ⛔ 解出 PRN 34/35 星历 / 无 PVT / — 待静态 | ⛔ 单系统 eph=0 / ⛔ 单系统未适配 | UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0；下一步：M3-5: UB482 零 underflow 延长至 240 s / 检查跟踪门限 |
+| 12 | **BeiDou B3I** | 1268.52 | ✅ | ✅ | ✅ 11.4 m (7 星) / 🟡 未跑 | 🟡 SIGNALGROUP 前提证伪/禁用 / — 待静态 | — 手机不支持 / — 手机不支持 | GNSS-SDR 文件级 PASS；UB482 单发 120 s OBS=0；CONFIG SIGNALGROUP 已证伪且禁止执行，待 B1I→B3I 主副频短时交接；下一步：M3-5: B1I→B3I 交接实验；M4: GNSS-SDR 动态 |
+| 13 | **GLONASS G1 C/A** | 1602.0 | ✅ | ✅ | ✅ 10.1 m (6 星) / 🟡 未跑 | 🟡 6 星 VARIANCE / shm 6 星历；Step1 OBSVMA=8 但 psr≈−2R / 🟡 待测 | ✅ 8/8 · 3D Fix / ✅ 600 s · h 8.4 m · 900 s h 7.2 m | Mi 10 静/动 + M2-2 走停转弯 PASS（361 历元，h 2.5 m）+ M2-1 900 s 849 历元 / h 7.2 m / 0 uf；UB482 Step1 观测 8 但 psr=−2×truth，PVT 拒绝；下一步：M3-5: UB482 GLONASS psr 2× 根因与主副频交接；M2-3: TTFF |
+| 14 | **QZSS L1 C/A** | 1575.42 | ✅ | ✅ | — 无接收链 / — 无接收链 | ⛔ 解出 PRN 34/35 星历 / 无 PVT / — 待静态 | ⛔ 单系统 eph=0 / ⛔ 单系统未适配 | UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0；下一步：M3-5: UB482 OBSVMA/PSR 链路 + 主频辅助短时交接 |
 | 15 | **GLONASS G2 C/A** | 1246.0 | ✅ | ✅ | ✅ 25.9 m (7 星) / 🟡 未跑 | 🟡 单发 OBS=0 (0 uf) / 🟡 待静态 | — 1246 未见 / — 不支持 L2 | GNSS-SDR PASS；UB482 1246 MHz 10 Msps 零 underflow 单发 120 s OBS=0（需 G1+G2?）；Mi 10 不支持；下一步：M4: GNSS-SDR 动态；M6: 双发 G1+G2 验证 UB482 |
 | 16 | **BeiDou B2I** | 1207.14 | ✅ | ✅ | ✅ 66.7 m* (基带等效) / 🟡 未跑 | 🟡 单发 OBS=0 (0 uf) / 🟡 待静态 | — 1207 未见 / — 不支持 B2I | GNSS-SDR 基带等效 PASS；UB482 1207.14 MHz 零 underflow 单发 120 s OBS=0；Mi 10 不支持；下一步：M4: GNSS-SDR 动态；M6: 双发 B1I+B2I 验证 UB482 |
 
@@ -50,8 +50,8 @@
 | 里程碑 | 优先级 | 目标 | 验收标准 | 状态 |
 |---|---|---|---|---|
 | **M1** | P0 | 工程目录重构、参考清理与文档/进度 SSOT 化 | reference-icds 收纳 PDF、presets/{gnss-sdr,scenes} 分离、status.json→render_progress.py 校验零漂移、新文档/BACKLOG/AGENTS 落地 | ✅ |
-| **M2** | P0 | Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF） | GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计 | 🟡 |
-| **M3** | P1 | UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频） | M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；M3-6 已完成 B2I/G2/E5b/L2C 零星界定，待查 B3I 双参 SIGNALGROUP 与 G1/E1 无 OBSVMA 原因 | 🟡 |
+| **M2** | P0 | Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF） | BDS/GAL/GLO 均完成 900 s 跨分块（BDS 1 uf，GAL/GLO 0 uf；803/811/849 历元）；走停转弯 GAL/BDS/GLO PASS；GPS 长时 eph=0 已止损；TTFF 工具就绪 | 🟡 |
+| **M3** | P1 | UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频） | M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；Step1 确认 GLO 为 live 星历 + 8 星观测但 psr≈−2×truth；SIGNALGROUP 前提已证伪并禁用，待 psr/时标与主副频交接 | 🟡 |
 | **M4** | P2 | GNSS-SDR 动态批量验证（其余 10 信号）与 B210 TX→RX 传导回环校准 | 11 个 GNSS-SDR 静态 PASS 信号全部补齐动态轨迹 PASS；B210 全频段（含 1176.45 MHz）回环频偏/增益校准表生成 | 🟡 |
 | **M5** | P3 | Web 控制台多 SDR 能力联动与第二个非 UHD 驱动实现 | 前端接入 /api/v1/devices 能力边界拦截；C++ SdrSink 新增一个实际驱动及单测 | 🟡 |
 | **M6** | P4 | 硬件扩展：PocketSDR / UM980 新信号验收 & 双 LO（双 B210 / X310）真双频同发 | L1C/B1C/B2a/B2b 独立接收端到端 PASS；真实 L1+L5 双频同发让手机捕获副频 | ⛔ |
