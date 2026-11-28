@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-28",
-  "git_baseline": "e874f1b",
+  "git_baseline": "8dfde48",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -638,16 +638,22 @@
   ],
   "next_up": [
     {
+      "id": "P0-0",
+      "priority": "P0-前置",
+      "title": "修复 quick.py 流式 truth.csv 拼接、路线时长 0.1s 取整与 stream_storage 标示",
+      "detail": "多 chunk 不再覆盖 truth.csv；non-loop 路线向上取整+extend_hold 防 365.096 vs 365.1 报错；补充单测并部署重启。"
+    },
+    {
       "id": "M2-2",
       "priority": "P0",
       "title": "补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A & GLONASS G1）",
-      "detail": "GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；剩余 2 项先解决流式模式 truth.csv 拼接并改用 /dev/shm (loop=true) 或提高增益复测。"
+      "detail": "GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；P0-0 部署后改用 /dev/shm (loop=true) 零 underflow 复测 GPS/G1。"
     },
     {
       "id": "M2-1",
       "priority": "P0",
       "title": "Mi 10 跨分块 900 s 持续流（300 s × 3, underflows=0）× 4 信号",
-      "detail": "基于 presets/scenes/highway_cruise_900s.json 验证 chunk 边界不掉锁不中断。"
+      "detail": "基于 presets/scenes/highway_cruise_900s.json 验证跨 chunk 边界不掉锁不中断。"
     },
     {
       "id": "M3-6",
@@ -659,7 +665,7 @@
       "id": "M4-1",
       "priority": "P2",
       "title": "GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）",
-      "detail": "离线脚本即可完成，不依赖手机与 UB482，把 gnss_sdr.dynamic 全线推至 11/16 PASS。"
+      "detail": "纯离线批跑脚本完成（不占手机/UB482），把 gnss_sdr.dynamic 全线推至 11/16 PASS。"
     }
   ]
 }

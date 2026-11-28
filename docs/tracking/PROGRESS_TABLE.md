@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-28` · 基线提交：`e874f1b` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-28` · 基线提交：`8dfde48` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,10 +17,11 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M2-2 · P0] 补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A & GLONASS G1）**：GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；剩余 2 项先解决流式模式 truth.csv 拼接并改用 /dev/shm (loop=true) 或提高增益复测。
-- **[M2-1 · P0] Mi 10 跨分块 900 s 持续流（300 s × 3, underflows=0）× 4 信号**：基于 presets/scenes/highway_cruise_900s.json 验证 chunk 边界不掉锁不中断。
+- **[P0-0 · P0-前置] 修复 quick.py 流式 truth.csv 拼接、路线时长 0.1s 取整与 stream_storage 标示**：多 chunk 不再覆盖 truth.csv；non-loop 路线向上取整+extend_hold 防 365.096 vs 365.1 报错；补充单测并部署重启。
+- **[M2-2 · P0] 补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A & GLONASS G1）**：GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；P0-0 部署后改用 /dev/shm (loop=true) 零 underflow 复测 GPS/G1。
+- **[M2-1 · P0] Mi 10 跨分块 900 s 持续流（300 s × 3, underflows=0）× 4 信号**：基于 presets/scenes/highway_cruise_900s.json 验证跨 chunk 边界不掉锁不中断。
 - **[M3-6 · P1] UB482 B3I 双参 SignalGroup & G1/E1 无 OBSVMA 原因排查**：查明 CONFIG SIGNALGROUP <g1> <g2> 双参数格式复测 BeiDou B3I；定位 G1/E1 已刷新星历却 OBSVMA=0 的门限/状态原因。
-- **[M4-1 · P2] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）**：离线脚本即可完成，不依赖手机与 UB482，把 gnss_sdr.dynamic 全线推至 11/16 PASS。
+- **[M4-1 · P2] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）**：纯离线批跑脚本完成（不占手机/UB482），把 gnss_sdr.dynamic 全线推至 11/16 PASS。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
 

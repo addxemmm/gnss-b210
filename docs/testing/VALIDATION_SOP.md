@@ -48,7 +48,13 @@ python python/phone_validate.py --serial e03e3272 --seconds 920 --screen-off \
   --truth-tolerance-m 50 --truth-speed-tolerance-mps 2 --json-out logs\m2_1_b1i.json
 ```
 
-- 推荐使用参数：`GPS L1` (2.5 Msps / MCR 40 / gain 85)、`GAL E1` (2.5 Msps / MCR 40 / gain 85)、`BDS B1I` (**4.092 Msps / MCR 40.92 / gain 89.75 / C/N0 50 / bds_max_sat 10**)、`GLO G1` (10 Msps / MCR 40 / gain 85 / C/N0 50)。
+- 推荐使用参数：`GPS L1` (2.5 Msps / MCR 40 / gain 85)、`GAL E1` (5.0 Msps / MCR 40 / gain 85 / cn0 48)、`BDS B1I` (**4.092 Msps / MCR 40.92 / gain 89.75 / C/N0 50 / bds_max_sat 10**)、`GLO G1` (10 Msps / MCR 40 / gain 85 / C/N0 50)。
+- **多段路线时长对齐注意**（在 `BACKLOG.md P0-0` 落地前）：`mode=route` 若三段累计耗时落在非 0.1 s 整数格点（如 `365.096 s`），`gnss-sim` 会报 `trajectory ends at 365.096 s but --duration is 365.1 s`；调用 `/api/v1/quick/start` 时请显式传入齐整 `"duration_s": 400` 触发 `extend_hold()` 对齐。
+- **拉取手机最新会话对表真值命令**：
+  ```powershell
+  python python/receiver_probe.py phone --log path\to\pulled\logs --latest 2 --since "2026-11-28 06:00:00" `
+    --truth path\to\truth.csv --truth-tolerance-m 30 --truth-speed-tolerance-mps 2.5 --json-out out\report.json
+  ```
 
 ---
 
@@ -57,16 +63,17 @@ python python/phone_validate.py --serial e03e3272 --seconds 920 --screen-off \
 ### 3.1 物理与模式检查
 - **端口**：USB 转串口连接 Windows 本机 **`COM5 @ 115200`**（或直连网口 `192.168.100.237:5001` NMEA / `5002` 命令）。
 - **射频口**：传导衰减输出通过 DC Block 接入 UB482 **主天线口 `ANT1`**（勿插从口 `ANT2`）。
-- **清缓存规范**：换星座或换仿真时间时，发送 **`reset`** 清除 `#GPSEPHEMA` 等旧 NVM 星历缓存；**不要用 `freset`（会清空配置）**，且实验性改动不执行 `saveconfig`。
+- **配置保护规范**：**禁止发 `freset` 或 `saveconfig`**。`reset` 为硬件重启并重载 NVM Flash 星历；若切 `CONFIG SIGNALGROUP`，测完立即恢复原值。
 
 ### 3.2 探针运行命令
 ```powershell
 # 读当前配置/天线/NMEA/星历状态（只读诊断脚本）
 python ..\ub482\ub482_serial_probe.py
 
-# 使用通用探针（M3-1 扩展 --serial COM5 后）
-python python/receiver_probe.py ub482 --serial COM5 --seconds 30 `
-  --expect-lat -1.2864 --expect-lon 36.8172 --expect-alt 1795 --tolerance-m 30
+# 使用通用串口探针（COM5 @ 115200；已内置 1.3 s 星历查询窗与 QZSS PRN>=33 归类）
+python python/receiver_probe.py ub482 --serial COM5 --baud 115200 --seconds 120 `
+  --expect-lat 39.9042 --expect-lon 116.4074 --expect-alt 50 --tolerance-m 100 `
+  --save out\ub482.nmea --json-out out\ub482.json
 
 # 或通过局域网 TCP 5001
 python python/receiver_probe.py ub482 --seconds 30 `
@@ -75,4 +82,4 @@ python python/receiver_probe.py ub482 --seconds 30 `
 
 - 关键排障字段：
   - `#ANTENNAA` 显示 `OFF,OFF,OFF,0` 时若使用无源传导线属正常，应观察 `#OBSVMA` 是否出现伪距观测及 `$G*GSV` C/N0；
-  - 有观测（如 B1I 8 星 C/N0 45）但 `#BESTPOSA` 返回 `INSUFFICIENT_OBS` 时，务必查询 `#BDSEPHEMA` 核对星历是否解出、时间是否一致及 `T_GD1` 残差。
+  - 若 `#GLOEPHEMA` / `#GALEPHEMA` 已更新至本次仿真 `toe` 但 `OBSVMA=0`，说明射频与解调门限未同步成测距观测，应保留完整 `--save` 原日志以便协议层对比分析。

@@ -60,7 +60,7 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 | **QZSS L1 C/A** | LNAV (Data ID=3) · PRN 193–202 | 1) QZO 偏心率可达 0.075，RINEX 过滤上限必须用 `0.10`（不能用 GPS 的 `0.05`）；<br>2) IODC MSB=`00` 且 **`AODO` 必须固定为 `31` (`11111`)**（误填 30 手机不解星历）；<br>3) SF4/5 需广播 SV51（历书 health）与 SV56/61（UTC/Iono）；<br>4) RINEX 中不健康记录多时，`<4` 颗健康星会自动回退到全部 QZSS 记录以保台架星座几何。 |
 | **Galileo E1 / E5b** | I/NAV 250 sps · 15 nominal pages / 30 s | 1) 奇数秒开始页面发送（even/odd page pair）；<br>2) 严格遵循 15 页/30 s Word 分配表及 Word 5 ICD Table 44 健康位布局；<br>3) Word 7–10 承载历书；I/NAV `ai0` 需合理 clamp 与 GST 周翻转处理。 |
 | **Galileo E5a** | F/NAV 50 sps · 500 bit/10 s | 1) E5a-I 加 `CS20`、E5a-Q 导频加 `CS100`；<br>2) Page 1–4 承载星历/钟差/GST-UTC，Page 5–6 承载历书。 |
-| **BeiDou B1I / B2I / B3I** | D1 50 bps + NH20 · 300 bit/6 s · 72 页历书 (36 min) | 1) `toe` 是 17-bit（LSB 8 s）**跨 SF2 与 SF3 拆分**，拼错会小 8 倍；<br>2) SF4/5 的 BCH 校验是前后半字按位交织，不能简单按奇偶位拆 `A/B`；<br>3) 基础历书页 `AmEpID` 必须写 `11b` (`3`)，否则 GNSS-SDR 不解 SV31–63 扩展历书；<br>4) **UB482 待验风险**：`BeidouEph::as_ephemeris()` 当前硬编码 `tgd = 0.0` 而 SF1 广播真实 `tgd1`（详见 `BACKLOG.md M3-3`）。 |
+| **BeiDou B1I / B2I / B3I** | D1 50 bps + NH20 · 300 bit/6 s · 72 页历书 (36 min) | 1) `toe` 是 17-bit（LSB 8 s）**跨 SF2 与 SF3 拆分**，拼错会小 8 倍；<br>2) SF4/5 的 BCH 校验是前后半字按位交织，不能简单按奇偶位拆 `A/B`；<br>3) 基础历书页 `AmEpID` 必须写 `11b` (`3`)，否则 GNSS-SDR 不解 SV31–63 扩展历书；<br>4) **UB482 已实测验证**：`2026-11-28` 用最新 `main` 已在 UB482 上直接取得 `4.2 m` 3D Fix（`6/6 used`，`#BDSEPHEMA=6`），当前无需修改 `tgd = 0.0`。 |
 | **GLONASS G1 / G2** | GNAV 100 sps (差分+meander) + 511 chip m-seq | 1) PZ-90 状态矢量 RK4 积分（含 $J_2$ 与旋转坐标系），与 RTKLIB `geph2pos` 一致；<br>2) 频率号 `k` 取自 RINEX `R` 记录；<br>3) GNAV 字 6–15 当前为零填充占位（显式 `--prns` 静态正常，长时历书待按需补全）。 |
 | **GPS L2C / L5** | CNAV 300 bit (L5 6 s / L2C 12 s) | 1) L2C 为 CM/CL 码片级时分复用（偶 CM、奇 CL），电文仅调在 CM 上；TOW 为 6 s 步进每条 L2C CNAV +2；<br>2) L5 I5 含 NH10、Q5 含 NH20 正交。 |
 | **L1C / B1C / B2a / B2b** | 新一代电文（CNAV-2 / B-CNAV1/2/3 + BCH/LDPC） | 均已完成编解码自检（含自研解码器回环测试），受限于无开源/商用接收链暂归 `SELF-CHECK ONLY`。 |
@@ -71,10 +71,11 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 
 为避免生成几十 GB 的巨型单文件并支持无限时长持续模拟：
 
-1. **分块策略**：默认按约 3 GB/段切片写入 `/dev/shm/gnss_live_<id>/`（2.5 Msps → 300 s/块；4.092 Msps → 180 s/块；20.46 Msps → 30 s/块），`gnss-tx --follow-dir` 顺序消费。
-2. **固定锚点重对齐（`--retime-to <ISO8601>`）**：多块拼接时，必须以首块起始时刻为统一参考，防止跨天/跨块时重定标引起轨道和钟差微小跳变。
-3. **LNAV/帧边界预热（`--warmup`）**：确保块首字节具备前导/连续奇偶状态，避免边界 1 帧丢解。
-4. **后台异步删块**：C++ 侧读完旧 chunk 后投递后台线程 `unlink` 并在 `~FollowDir()` 中 `join()`，**绝不在音频/USRP 送样线程中同步删除大文件**（曾导致 2.8 GB `unlink` 阻塞引发 `UNDERFLOW` 失锁）。
+1. **分块策略与 `/dev/shm` 余量阈值**：默认按约 3 GB/段切片写入 `/dev/shm/gnss_live_<id>/`（2.5 Msps → 300 s/块；4.092 Msps → 180 s/块；10 Msps → 70 s/块；20.46 Msps → 30 s/块），`gnss-tx --follow-dir` 顺序消费。**重要实测陷阱**：`quick.py` 要求 `/dev/shm` 剩余空间 `> (LIVE_MAX_AHEAD + 1) * chunk_bytes + 1 GB`（10 Msps 需约 `12.2 GB`），否则会静默回落到磁盘 `tmp/` 引发高频 underflow；启动高采样率持续流前应先保证 `/dev/shm` 足够空闲（≥12.5 GB）。
+2. **`truth.csv` 多分块注意事项（待 `P0-0` 修复）**：当前 `_generate_live_chunk()` 会在每新生成一段 chunk 时直接 `os.replace()` 覆盖 `stream_dir/truth.csv`，导致 `loop=true` 动态路线只保留最后一个分块的真值；`BACKLOG.md P0-0` 已排期将其改为仅首块写表头、后续块追加行。
+3. **固定锚点重对齐（`--retime-to <ISO8601>`）**：多块拼接时，必须以首块起始时刻为统一参考，防止跨天/跨块时重定标引起轨道和钟差微小跳变。
+4. **LNAV/帧边界预热（`--warmup`）**：确保块首字节具备前导/连续奇偶状态，避免边界 1 帧丢解。
+5. **后台异步删块**：C++ 侧读完旧 chunk 后投递后台线程 `unlink` 并在 `~FollowDir()` 中 `join()`，**绝不在音频/USRP 送样线程中同步删除大文件**（曾导致 2.8 GB `unlink` 阻塞引发 `UNDERFLOW` 失锁）。
 
 ---
 

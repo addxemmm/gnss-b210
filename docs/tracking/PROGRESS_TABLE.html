@@ -154,7 +154,7 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 e874f1b</span>
+      <span class="chip">16 信号 · 基线 8dfde48</span>
       <span class="chip">单测 Rust 268 / BE 184 / Py 21 / Web 8</span>
     </div>
   </header>
@@ -175,12 +175,16 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
+        <div class="ntop"><span class="tag part">P0-0 · P0-前置</span><span>修复 quick.py 流式 truth.csv 拼接、路线时长 0.1s 取整与 stream_storage 标示</span></div>
+        <div class="ndet">多 chunk 不再覆盖 truth.csv；non-loop 路线向上取整+extend_hold 防 365.096 vs 365.1 报错；补充单测并部署重启。</div>
+      </div>
+      <div class="next-item">
         <div class="ntop"><span class="tag part">M2-2 · P0</span><span>补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A &amp; GLONASS G1）</span></div>
-        <div class="ndet">GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；剩余 2 项先解决流式模式 truth.csv 拼接并改用 /dev/shm (loop=true) 或提高增益复测。</div>
+        <div class="ndet">GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；P0-0 部署后改用 /dev/shm (loop=true) 零 underflow 复测 GPS/G1。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M2-1 · P0</span><span>Mi 10 跨分块 900 s 持续流（300 s × 3, underflows=0）× 4 信号</span></div>
-        <div class="ndet">基于 presets/scenes/highway_cruise_900s.json 验证 chunk 边界不掉锁不中断。</div>
+        <div class="ndet">基于 presets/scenes/highway_cruise_900s.json 验证跨 chunk 边界不掉锁不中断。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M3-6 · P1</span><span>UB482 B3I 双参 SignalGroup &amp; G1/E1 无 OBSVMA 原因排查</span></div>
@@ -188,7 +192,7 @@
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M4-1 · P2</span><span>GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）</span></div>
-        <div class="ndet">离线脚本即可完成，不依赖手机与 UB482，把 gnss_sdr.dynamic 全线推至 11/16 PASS。</div>
+        <div class="ndet">纯离线批跑脚本完成（不占手机/UB482），把 gnss_sdr.dynamic 全线推至 11/16 PASS。</div>
       </div>
     </div>
   </section>

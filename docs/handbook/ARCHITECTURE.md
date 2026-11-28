@@ -1,8 +1,17 @@
 # 总体架构 (`ARCHITECTURE.md`)
 
-> 更新：2026-11-28（对应基线 `84e9f8b`）
+> 更新：2026-11-28 Wave 2（与最新 `main` 同步；工作区入口见 [`../../README.md`](../../README.md)，文档总图见 [`../INDEX.md`](../INDEX.md)）
 
-## 1. 系统定位与边界
+## 1. 系统定位与工作区结构
+
+### 1.1 工作区 4 目录分工（`GNSS/`）与接手入口
+- `gnss-b210/`（本仓库）：仿真核心、控制面、Web 控制台、自动化测试与 4 层文档（`tracking/`、`handbook/`、`testing/`、`archive/`）。
+- `../gnsscope/`：Xiaomi Mi 10 配套 Android App（GNSScope 1.2.0）源码。
+- `../ub482/`：Unicore UB482 串口工具与中文手册（`UB482_User_Manual_CH_R41.pdf`）。
+- `../reference-icds/`：官方 ICD 与参考设计 PDF（只读）。
+- **人类 30 秒入口**：[`../tracking/PROGRESS_TABLE.html`](../tracking/PROGRESS_TABLE.html) → [`../../README.md`](../../README.md)；**AI Agent 入口**：[`../../AGENTS.md`](../../AGENTS.md)（本地）→ [`../INDEX.md`](../INDEX.md) → [`../tracking/BACKLOG.md`](../tracking/BACKLOG.md)。
+
+### 1.2 系统链路与边界
 
 本地 / 局域网使用的多星座 GNSS 场景模拟与硬件验证平台：
 

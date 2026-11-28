@@ -55,11 +55,12 @@ cd /home/emba/workspace/gnss/app
 ./scripts/build.sh
 ```
 
-## 文档与进度入口
+## 文档与进度入口（人类 / AI 通用）
 
-- [`AGENTS.md`](AGENTS.md) — 首读约束、硬件红线与改码门禁
-- [`docs/INDEX.md`](docs/INDEX.md) — 完整文档索引
-- [`docs/tracking/PROGRESS_TABLE.html`](docs/tracking/PROGRESS_TABLE.html) · [`PROGRESS_TABLE.md`](docs/tracking/PROGRESS_TABLE.md) — 16 信号实时进度总表（由 `docs/tracking/status.json` 生成）
-- [`docs/tracking/BACKLOG.md`](docs/tracking/BACKLOG.md) — 分阶段可执行任务卡（M1–M6，当前优先 **M2 Mi 10** → **M3 UB482**）
+- [`../README.md`](../README.md) — 上层工作区（`gnss-b210` / `gnsscope` / `ub482` / `reference-icds`）4 目录总览
+- [`AGENTS.md`](AGENTS.md) — 本地首读约束、硬件红线与 **Done-Means-Synced** 收尾规约（本地保留，不入库）
+- [`docs/INDEX.md`](docs/INDEX.md) — 完整文档索引与按角色 30 秒阅读路径
+- [`docs/tracking/PROGRESS_TABLE.html`](docs/tracking/PROGRESS_TABLE.html) · [`PROGRESS_TABLE.md`](docs/tracking/PROGRESS_TABLE.md) — **Next Up** 与 16 信号实时进度总表（由 [`docs/tracking/status.json`](docs/tracking/status.json) 自动生成）
+- [`docs/tracking/BACKLOG.md`](docs/tracking/BACKLOG.md) — 分阶段可执行任务卡（当前顺序：**`P0-0` 控制面流式修复 → M2 Mi 10 → M3 UB482 → M4 → M5 → M6**）
 - [`docs/handbook/SIGNAL_ENGINE_GUIDE.md`](docs/handbook/SIGNAL_ENGINE_GUIDE.md) — 核心信号数学、电文与排错手册
 - [`docs/handbook/HARDWARE_AND_SAFETY.md`](docs/handbook/HARDWARE_AND_SAFETY.md) — B210 / Mi 10 / UB482 现场实测档案与安全红线

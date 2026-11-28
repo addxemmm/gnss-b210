@@ -61,9 +61,13 @@
 - **屏蔽状态 (`$CONFIG,MASK`)**：实测返回 `MASK -0.000000` —— **未屏蔽任何星座或频点**（修正早期 `AGENTS.md` 中的误判）。
 - **工作模式 (`#MODE`)**：`mode rover, HEADINGMODE FIXLENGTH`；板卡默认开机按双天线定向设计，**单天线定位/传导输入必须接主射频口 `ANT1`（勿接 `ANT2`）**。
 - **网络与端口配置 (`LOGLIST`)**：`ETH1 = 192.168.100.237`，`ICOM1 = TCP 5001`，`ICOM2 = TCP 5002`；`COM1/ICOM1/ICOM2` 均已打开 `GNGGA/GPGGA/GNGSA/GNGSV/OBSVMA` (1 Hz)。
-- **NVM 缓存风险 (`#GPSEPHEMA`)**：即使无射频输入，板卡仍保留 **17 颗旧 GPS 星历**，`#BDSEPHEMA`/`#GALEPHEMA`/`#GLOEPHEMA` 为空。
+- **实测进展（2026-11-28 Wave 1 & Wave 2）**：
+  - **独立 3D Fix PASS (2/16)**：GPS L1 C/A（`5.2 m` 3D，`8/8` 星）与 BeiDou B1I（`4.2 m` 3D，`6/6` 星，`#BDSEPHEMA=6`）。
+  - **解出星历待打通观测**：GLONASS G1（`loop=false` 曾锁 6/6 星出莫斯科 8 m 平面坐标并标 `VARIANCE`；`/dev/shm` 下仅 0–2 underflow 刷新 6 条 `#GLOEPHEMA` 但 `OBSVMA=0`）、Galileo E1（`5/20.46 Msps` 刷新 `#GALEPHEMA` PRN 26/33 与 `FINE` 时标但 `OBSVMA=0`）、QZSS L1（#GPSEPHEMA 中解码 PRN 34/35 即 QZSS 194/195，无 `OBSVMA`）。
+  - **副频单发边界 (`M3-6`)**：B2I / G2 / E5b / L1 热身→L2C 单发 120 s 均输出 `OBSVMA=0`；`CONFIG SIGNALGROUP` 实测单参 `CONFIG SIGNALGROUP 2` 返回 `PARSING FAILD MISSING FIELD`（需双参数格式，请先查阅 `../ub482/UB482_User_Manual_CH_R41.pdf` 后再测 B3I）。
+- **NVM 缓存与 `reset` 机制**：板卡断电重上电或执行 `reset` 时会重载保存在 NVM Flash 中的星历（实测 `GPS=17, QZS=2` 会随之恢复），`reset` 是**热/硬件重启而非彻底清零星历**。
 
 ### 4.2 安全串口操作注意
-- **不要运行 `ub482_serial_setup.py` 中的 `freset` 或随意 `saveconfig`**：`freset` 会清空配置；如果只需要清除旧星历/时间记忆用于换星座测试，只发一次性 **`reset`**（热/冷重启清缓存，保留已保存的网络/串口配置）。
+- **不要运行 `ub482_serial_setup.py` 中的 `freset` 或随意 `saveconfig`**：`freset` 会抹除网络/串口配置；实验性频组切换（如 `CONFIG SIGNALGROUP`）亦**禁止执行 `saveconfig`**，测完立即恢复原值。
 - `#ANTENNAA` 返回 `OFF,OFF,OFF,0`：无天线或接入无 DC 偏置的传导衰减链时显示 `OFF` 属常态，排查物理通路时请配合发送 GPS L1 C/A 基线观察 `OBSVMA` / `$GPGSV` 载噪比。
-- **QZSS 映射与 NVM 注意**：实测确认 UB482 将解码的 QZSS 194/195 星历写入 `#GPSEPHEMA` 的 PRN `34`/`35` 号段；此外 `loop=false` 从磁盘直接发射高采样率 IQ（如 10 Msps）易触发发送 underflow，高精度测试优先用 `/dev/shm`（`loop=true`）零 underflow 流。
+- **QZSS 映射与流式运行注意**：实测确认 UB482 将解码的 QZSS 194/195 星历写入 `#GPSEPHEMA` 的 PRN `34`/`35` 号段（`receiver_probe.py` 已自动归类为 `QZS`）；高采样率验证前请先确认服务器 `/dev/shm` 空闲 `≥12.5 GB` 再用 `loop=true`。
