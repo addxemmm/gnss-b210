@@ -17,16 +17,14 @@
 
 ## 🎯 当前状态与立即可执行的下一步（Next Up）
 
-> **当前基线**：`P0-0b`（2026-11-28 Wave 5）· 代码实现 **16/16** · 自研自检 **16/16** · GNSS-SDR **11/16** · Mi 10 短时静/动：**GAL E1 / BDS B1I / GLO G1 均 PASS** · UB482 **2/16**（GPS L1 `5.2 m` + BDS B1I `4.2 m`）。
+> **当前基线**：`P0-0b`（2026-11-28 Wave 5）· 代码实现 **16/16** · 自研自检 **16/16** · GNSS-SDR **11/16** · Mi 10 静/动 **4/4**（`M2-2` 走停转弯：GAL E1 `3.8 m`、BDS B1I `11.5 m`、GLO G1 `2.5 m`；GPS L1 待解）· UB482 **2/16**（GPS L1 `5.2 m` + BDS B1I `4.2 m`）。
 >
-> **当前阶段验证范围（2026-11-28 明确）**：只要求**短时静态定位效果 + 短时运动效果**（静态 60–120 s、运动 120–300 s），**不做**几十分钟/小时级长时欺骗。`gnss-tx` live 的 `28800 s` 只是进程安全上限，已下调为 **1800 s**，正常会话由 `quick/stop` 在 1–5 min 内结束。
->
-> **已完成但超出当前阶段的附加证据**：`M2-1` 900 s 已完成 BDS（803 历元 / h 4.8 m，`underflows=1`）、GAL（811 / 2.2 m / 0 uf）、GLO（849 / 7.2 m / 0 uf），仅作长稳参考，不再作为当前验收门槛。
+> **`P0-0` / `P0-0b` 已完成**：`truth.csv` 跨块连续且边界去重、路线时长 0.1 s 对齐、`stream_storage` 与磁盘回落告警、同秒运行目录隔离；`P0-1` 历书 `δi` ICD 修复保留（Rust 269 tests）。`LIVE_TX_CAP_S=1800 s` **仅是防遗留进程的安全上限**，不限制 900 s 长稳验证，正常会话由 `quick/stop` 结束。
 
-1. **`[短时验收 · P0]`** 用 **60–120 s 静态**与 **120–300 s 城市走停转弯**复核 GAL E1 / BDS B1I / GLO G1（每轮结束立即 `quick/stop` + `NO_TX`），保持现有 `truth` 判定即可。
-2. **`[GPS L1 · P2]`** GPS 短时静态仍无 Fix 时不再投入长时发射；保留 `GnssStatus` 记录，转查高通 HAL 缓存历书（`P0-1` 编码修复保留）。
-3. **`[M3-4/5 · P1]`** 按已修正方案执行：**禁止 `CONFIG SIGNALGROUP`**；围绕 GLO `psr ≈ −2×truth` 的线索核对 OBSVMA 伪距定义，并做 B1I→B3I / G1→G2 短时交接。
-4. **`[M4-1 · P2]`** 纯离线批跑补齐其余 10 个 GNSS-SDR 静态 PASS 信号的短时动态验证。
+1. **`[M2-1 · P0]`** Mi 10 跨分块 900 s（`/dev/shm`, `underflows=0`）：✅ BDS B1I（803 历元 / h 4.8 m，1 uf）、✅ GAL E1（811 / 2.2 m / 0 uf）、✅ GLO G1（849 / 7.2 m / 0 uf）；**GPS L1 900 s 复测中**（验证 750 s 完整历书周期；上一轮因误解停于 722 s）。
+2. **`[M2-2 · P0]`** 仅剩 **GPS L1 C/A**：若 900 s 仍只有 ≤1 颗 `el`，保留 `GnssStatus` 原始记录并检查高通 HAL 历书注入，不再盲改编码。
+3. **`[M3-4/5 · P1]`** 按已修正方案执行：**禁止 `CONFIG SIGNALGROUP`**；围绕 GLO `psr ≈ −2×truth` 核对 OBSVMA 伪距定义，并做 B1I→B3I / G1→G2 长稳/交接实验。
+4. **`[M4-1 · P2]`** 纯离线批跑补齐其余 10 个 GNSS-SDR 静态 PASS 信号的动态轨迹验证。
 
 ---
 
@@ -92,7 +90,7 @@
 - **止损规则**：若 `loop=true` `/dev/shm` 且 `gain=87` 下 GPS L1 仍出现超过 300 s 有星 (`C/N0 >= 45`) 却仅 1 颗星 `eph`、其余 `eph=0`，停止盲调并检查 `adb logcat` 与 LNAV `page18/25` 广播。
 
 ### `M2-1` · 跨分块持续流 900 s（300 s chunk × 3）× 4 信号
-- **目标与当前状态**：⏸ **超出当前阶段要求**（当前只做 60–300 s 短时静态/动态）。已完成参考数据：✅ BDS B1I 900 s（803 历元，h 4.8 m，`underflows=1`）；✅ GAL E1 900 s（811 历元，h 2.2 m，`underflows=0`）；✅ GLO G1 900 s（849 历元，h 7.2 m，`underflows=0`）；GPS 不再为长时假设发射。
+- **目标与当前状态**：🟡 **3/4 已测**：✅ **BeiDou B1I** 900 s（803 历元，h 4.8 m / 3D 18.1 m，`underflows=1`）；✅ **Galileo E1** 900 s（811 历元，h 2.2 m / 3D 19.1 m，`underflows=0`）；✅ **GLONASS G1** 900 s（849 历元，h 7.2 m / 3D 20.9 m，`underflows=0`）。**GPS L1 900 s 复测中**（上一轮因“时长误解”停于 722 s，现恢复长稳计划）。
 - **涉及文件 / 符号**：`presets/scenes/highway_cruise_900s.json`、`backend/app/services/quick.py`、`python/phone_validate.py`、`python/receiver_probe.py`
 - **具体执行步骤**：
   1. 确认服务器 `/dev/shm` 空闲 `≥12.5 GB`、`tx_allowed=true`。

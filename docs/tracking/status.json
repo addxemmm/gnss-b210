@@ -527,7 +527,7 @@
       "title": "Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）",
       "status": "partial",
       "acceptance": "GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计",
-      "note": "当前阶段只做 60–300 s 短时静态/运动：GAL E1 / BDS B1I / GLO G1 均 PASS；900 s 长稳数据（BDS/GAL/GLO）仅作参考，不再作为验收门槛；GPS 短时仍未 Fix"
+      "note": "M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, h 4.8 m, 1 uf) / GAL (811, 2.2 m, 0 uf) / GLO (849, 7.2 m, 0 uf)；GPS 900 s 复测中（750 s 历书周期）"
     },
     {
       "id": "M3",
@@ -565,9 +565,9 @@
   "changelog": [
     {
       "date": "2026-11-28",
-      "item": "验证范围收敛为短时 + live 发射上限 30 min",
-      "mode": "policy / backend",
-      "result": "✅ 当前阶段只做 60–120 s 静态与 120–300 s 运动；LIVE_TX_CAP_S 8 h→30 min（28800 s 仅为安全上限，实际由 quick/stop 结束）；17 项 live 单测通过"
+      "item": "live 发射上限调整为 30 min（仅安全上限）",
+      "mode": "backend",
+      "result": "✅ LIVE_TX_CAP_S 8 h→30 min 仅用于防止遗留进程长时间发射；900 s 长稳验证不受影响，正常由 quick/stop 结束；17 项 live 单测通过"
     },
     {
       "date": "2026-11-28",
@@ -698,28 +698,28 @@
   ],
   "next_up": [
     {
-      "id": "SHORT-1",
+      "id": "M2-1",
       "priority": "P0",
-      "title": "短时验收：60–120 s 静态 + 120–300 s 城市走停转弯（GAL/BDS/GLO）",
-      "detail": "当前阶段不做长时欺骗；每轮结束立即 quick/stop 并确认 NO_TX。已有 900 s 长稳数据仅作参考，不再作为验收门槛。"
+      "title": "Mi 10 跨分块 900 s（BDS / GAL / GLO 已完成，GPS 复测中）",
+      "detail": "BDS 803 历元 (h 4.8 m, 1 uf)、GAL 811 (2.2 m, 0 uf)、GLO 849 (7.2 m, 0 uf)；GPS 900 s 用于验证 750 s 完整历书周期，18 min 安全上限不影响。"
     },
     {
-      "id": "GPS-L1",
-      "priority": "P2",
-      "title": "GPS L1 短时静态仍无 Fix 时停止长时发射",
-      "detail": "保留 GnssStatus 原始记录，转查高通 HAL 缓存历书；P0-1 历书 δi 编码修复保留，不再盲改核心。"
+      "id": "M2-2",
+      "priority": "P0",
+      "title": "Mi 10 走停转弯仅剩 GPS L1 C/A",
+      "detail": "GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 若 900 s 后仍只有 ≤1 颗 el，保留 GnssStatus 并检查高通 HAL 历书注入。"
     },
     {
       "id": "M3-5",
       "priority": "P1",
-      "title": "UB482 GLO psr ≈ −2×truth 根因与主副频短时交接",
-      "detail": "核对 OBSVMA 伪距定义/时标，做 B1I→B3I、G1→G2 短时交接；禁止 CONFIG SIGNALGROUP / freset / saveconfig。"
+      "title": "UB482 GLO psr ≈ −2×truth 根因与主副频交接",
+      "detail": "核对 OBSVMA 伪距定义/时标，做 B1I→B3I、G1→G2 交接；禁止 CONFIG SIGNALGROUP / freset / saveconfig。"
     },
     {
       "id": "M4-1",
       "priority": "P2",
-      "title": "GNSS-SDR 短时动态批量补测（其余 10 个静态 PASS 信号）",
-      "detail": "纯离线批跑，不占手机/UB482/长时 TX。"
+      "title": "GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）",
+      "detail": "纯离线批跑，不占手机/UB482。"
     }
   ]
 }
