@@ -346,7 +346,10 @@ fn almanac_words(
         put((eph.health as u32) & 0x3F, 6);
         put(((eph.e / 2f64.powi(-21)) as u32) & 0xFFFF, 16);
         put(toa, 8);
-        put(signed(eph.i0 / PI, 2f64.powi(-19), 16), 16);
+        // IS-GPS-200 Table 20-VIII: almanac stores delta-i = i0 - 0.30
+        // semicircles, not the full inclination.  Packing i0 directly wraps
+        // the signed 16-bit field and makes every almanac orbit unusable.
+        put(signed(eph.i0 / PI - 0.30, 2f64.powi(-19), 16), 16);
         put(signed(eph.omega_dot / PI, 2f64.powi(-38), 16), 16);
         put(((eph.sqrt_a / 2f64.powi(-11)) as u32) & 0xFF_FFFF, 24);
         put(signed(eph.omega0 / PI, 2f64.powi(-23), 24), 24);
@@ -775,6 +778,24 @@ mod tests {
     /// Extract a field from a 24-bit data payload (D1 = bit 23).
     fn bits_of(word24: u32, start: usize, len: usize) -> u32 {
         (word24 >> (24 - start - len)) & ((1u32 << len) - 1)
+    }
+
+    #[test]
+    fn gps_almanac_inclination_uses_delta_i_reference() {
+        let eph = sample_eph();
+        let (_, w1, w2, ..) = almanac_words(eph.prn, Some(&eph), 0.0);
+        // delta-i occupies bits 38..54 of the 192-bit page: 10 bits in word 1
+        // and the top 6 bits of word 2.
+        let raw = (bits_of(w1, 14, 10) << 6) | bits_of(w2, 0, 6);
+        let delta_i = sx(raw, 16) as f64 * 2f64.powi(-19);
+        let expected = eph.i0 / PI - 0.30;
+        assert!(
+            (delta_i - expected).abs() < 2f64.powi(-19),
+            "almanac delta-i {delta_i} != {expected} semicircles"
+        );
+        // Reconstructed inclination must stay near the physical value instead
+        // of wrapping the 16-bit field.
+        assert!((0.30 + delta_i - eph.i0 / PI).abs() < 2f64.powi(-18));
     }
 
     #[test]
