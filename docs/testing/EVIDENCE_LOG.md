@@ -73,6 +73,21 @@
 
 ---
 
+## 0.5 2026-11-28 `M3-6` Step 1 · UB482 GLO G1：实时星历/跟踪正常但伪距为负
+
+零配置修改，只读采集（`receiver_probe.py ub482 --serial COM5` + 25/60 s 原始串口）：
+
+| 阶段 | `GLOEPHEMA` | `$GLGSV` | `#OBSVMA` 观测数 | C/N0 | `#BESTPOSA` |
+|---|---:|---:|---:|---:|---|
+| 发射前（基线） | **0** | 0 | 0 | — | `INSUFFICIENT_OBS` |
+| GLO G1 `loop=true` 10 Msps / 120 s | **8**（实时解码） | 8 星 | **8** | 46.8 | `INSUFFICIENT_OBS`，`svs=8`，`soln_svs=0` |
+
+- 原始 `#OBSVMA`（每历元 8 条）示例：`psr=-40,614,994.595 m`、`adr=216,500,775.86 cycles`、`dopp=303.168 Hz`、`C/N0=47.64 dB-Hz`、`locktime=25.02 s`、`status=0x08191c24`。
+- `status` 按 Table 1-62 解析：bit10（载波）与 bit12（伪距）均为 1，即接收机自认观测“有效”，但**伪距为负**（约 −40,600 km，恰为 2×20,300 km 量级），PVT 仍报 `INSUFFICIENT_OBS`。
+- 结论：GLO 的星历是 live 解码，跟踪/观测存在，**问题在 GLONASS 伪距/时标链路**；已排除 `SIGNALGROUP`、NVM 缓存与“完全没锁星”。下一步：把 OBSVMA `psr` 与 `truth.csv` 的 `range_m` 逐历元比对，并做 B1I→B3I / G1→G2 主副频交接实验。
+
+---
+
 ## 1. 2026-11-28 · 屏蔽箱双接收机联动实测（Mi 10 + UB482 `COM5`）
 
 在同一屏蔽箱安全射频环境下，先以 `receiver_probe.py ub482` 新增 `COM5` 串口支持（含 `reset` 清缓存、`#OBSVMA`/`#BESTPOSA`/`#*EPHEMA` 解析），随后串行发射 5 个主频信号并同步双端采集：

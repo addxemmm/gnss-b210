@@ -535,7 +535,7 @@
       "title": "UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）",
       "status": "partial",
       "acceptance": "M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；M3-6 已完成 B2I/G2/E5b/L2C 零星界定，待查 B3I 双参 SIGNALGROUP 与 G1/E1 无 OBSVMA 原因",
-      "note": "/dev/shm 流下 G1 刷新 6 条、E1 20.46M 刷新 PRN 26 星历，均未出 OBSVMA；已将串口查询窗延至 1.3 s"
+      "note": "Step 1 实测：GLO 基线 GLOEPHEMA=0，发射后 8（live）、GLGSV/OBSVMA=8，但 psr 为负且 PVT INSUFFICIENT_OBS；已排除 SIGNALGROUP/缓存/未锁星，下一步 PSR-vs-truth 与主副频交接"
     },
     {
       "id": "M4",
@@ -563,6 +563,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-28",
+      "item": "M3-6 Step 1 · UB482 GLO G1 实时星历与观测",
+      "mode": "COM5 只读 / 10 Msps 120 s",
+      "result": "✅ 基线 GLOEPHEMA=0；发射后 GLOEPHEMA=8、GLGSV 8 星、OBSVMA=8、C/N0 46.8，确认 live 解码与跟踪正常；但 psr=-40,614,994.595 m（负值）且 BESTPOSA=INSUFFICIENT_OBS，根因转向 GLONASS 伪距/时标链路"
+    },
     {
       "date": "2026-11-28",
       "item": "M2-1 · BeiDou B1I 900 s 跨分块持续流",

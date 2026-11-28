@@ -60,6 +60,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-28 | M3-6 Step 1 · UB482 GLO G1 实时星历与观测 | COM5 只读 / 10 Msps 120 s | ✅ 基线 GLOEPHEMA=0；发射后 GLOEPHEMA=8、GLGSV 8 星、OBSVMA=8、C/N0 46.8，确认 live 解码与跟踪正常；但 psr=-40,614,994.595 m（负值）且 BESTPOSA=INSUFFICIENT_OBS，根因转向 GLONASS 伪距/时标链路 |
 | 2026-11-28 | M2-1 · BeiDou B1I 900 s 跨分块持续流 | 4.092 Msps / loop=true / /dev/shm | ✅ 803 历元 truth 匹配，末次水平 4.8 m / 3D 18.1 m / Δv +0.00 m/s；180/360/540/720 s 边界 ±10 s 均 20/20 Fix；🟡 underflows=1（861.9 s，非边界）；手机重启后 USB 掉线，其余 3 信号待恢复 |
 | 2026-11-28 | M2-2 · GLONASS G1 城市走停转弯 | 10 Msps / loop=true / /dev/shm | ✅ 8/8 FDMA used，361 历元 truth 匹配，末次水平 2.5 m / 3D 30.8 m / Δv +0.00 m/s；underflows=0，stream_storage=shm |
 | 2026-11-28 | P0-0b · 流式真值边界加固 | backend + tests | ✅ chunk 边界 UTC 去重、缺失换行修复、同秒目录随机后缀、0.1 s 对齐 epsilon；新增 3 例，本地后端 200 / 服务器 246 passed |

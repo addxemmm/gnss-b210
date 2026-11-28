@@ -127,6 +127,8 @@
 
 ### `M3-4` / `M3-5` · UB482 Galileo E1 / GLONASS G1 / QZSS 解出星历却 `OBSVMA=0` 根因排查
 > **2026-11-28 复核修正**：`#OBSVMA` 的 `;N` 是**跟踪观测数**（V2 R3.2 §7.3.2），不是 PVT 使用数；`ub482/ub482.log` 中 GSV 可见系统从未在 OBSVMA 中缺失。`;0` 等价于“本历元没有任何跟踪星”。因此先按 `M3-6` 步骤 1 区分 **实时星历** 与 **NVM 缓存回读**（`reset` 会重载 Flash 星历），再判断是采集锁定还是伪距有效位问题；**禁止**用 `SIGNALGROUP` 解释此现象。
+>
+> **2026-11-28 Step 1 实测（GLO G1，零配置）**：基线 `GLOEPHEMA=0`；发射后 `GLOEPHEMA=8`、`$GLGSV` 8 星、`#OBSVMA` 观测数 8、C/N0 46.8，但 `BESTPOSA=INSUFFICIENT_OBS / soln_svs=0`。原始 OBSVMA 的 `psr=-40,614,994.595 m`（负值）、`status=0x08191c24`（按 Table 1-62 伪距/载波位均有效）。→ 星历为实时解码，跟踪正常，**根因在 GLONASS 伪距/时标链路**，下一步做 `psr` vs `truth.range_m` 逐历元比对与主副频交接。
 - **目标与当前状态**：🟡 已证实可解星历，观测/PVT 链路待查：
   - **GLO G1**：`loop=false`（489 uf）曾锁定 6/6 星出莫斯科 ~8 m 平面坐标（标 `VARIANCE`）；`/dev/shm`（2 uf）刷新 6 条 `#GLOEPHEMA`（`toe=538218`），`OBSVMA=0`。
   - **GAL E1**：`5/20.46 Msps` 刷新 `#GALEPHEMA` PRN 26/33（`toe=538800`, `FINE` 时标），`OBSVMA=0`。
@@ -145,7 +147,7 @@
   - `CONFIG SIGNALGROUP` 是 **Nebulas-IV（UM980/UM982）** 的频组分配命令；且 **TypeNum 1–8 全部包含 BDS B3I**，因此它**不可能**是 B3I 单发无观测的开关。
   - 该命令在 UB482 上无只读查询形式，修改会**自动保存并可能自动重启**（N4 手册 §4.23），无法证明可回滚 → **禁止在 UB482 上执行 `CONFIG SIGNALGROUP`**（原先“补双参后切 B3I”的计划作废）。
 - **重定义后的执行步骤（零持久配置修改）**：
-  1. **先验证星历来源**：GLO G1 `loop=true`（`/dev/shm`）纯流采集 120 s，**不发任何接收机命令**；同期记录 `$GLGSV` 的 C/N0 与 `#OBSVMA` 的 `;N`，并在采集前后各查一次 `#GLOEPHEMA` 的 `toe/PRN`，与本次 `generate.log` 的仿真 `toe` 对比，区分“实时解出”与“NVM 缓存回读”。
+  1. **先验证星历来源**：✅ 2026-11-28 GLO 已完成：基线 `GLOEPHEMA=0` → 发射后 8，`GLGSV`/OBSVMA 均 8，确认 live 解码；但伪距为负、PVT 拒绝，见下方 M3-4/5 实测记录。
   2. **判定规则**：GSV 有 C/N0、OBSVMA 仍 `;0` ⇒ 跟踪/伪距有效位问题；GSV 也无星 ⇒ 采集/锁定问题，停止追查输出门限。`#OBSVMA` 的 `;N` 是**跟踪观测数**而非 PVT 使用数（V2 R3.2 §7.3.2），`ub482/ub482.log` 的 7,537 个历元中 GSV 可见系统从未在 OBSVMA 中缺失。
   3. **主/副频交接实验（不共发）**：B1I 发射 60 s 确认 `OBSVMA≥3` 后，**不重启/不 reset** 直接切 B3I，观察 B3I 记录是否在主频通道消失后出现；G1→G2、E1→E5b 同法。用于验证“副频必须由主频伴随捕获”的假设。
   4. 全程仅允许 `versiona/config/mask/mode/loglist/antennaa/bestposa` 等只读查询；结束核对 `config`/`mask`/`mode` 与基线逐字一致，**禁止 `freset`、`saveconfig`、`unlog`、`CONFIG ANTENNA POWERON`**。
