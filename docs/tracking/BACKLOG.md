@@ -90,7 +90,7 @@
 - **止损规则**：若 `loop=true` `/dev/shm` 且 `gain=87` 下 GPS L1 仍出现超过 300 s 有星 (`C/N0 >= 45`) 却仅 1 颗星 `eph`、其余 `eph=0`，停止盲调并检查 `adb logcat` 与 LNAV `page18/25` 广播。
 
 ### `M2-1` · 跨分块持续流 900 s（300 s chunk × 3）× 4 信号
-- **目标与当前状态**：🟡 待执行（前置：`P0-0` 已完成，待 `M2-2` 补测后启动）。
+- **目标与当前状态**：🟡 **1/4 已测**：✅ **BeiDou B1I** 900 s 定位 PASS（803 历元，h 4.8 m / 3D 18.1 m / Δv +0.00 m/s；四个边界 ±10 s 20/20 Fix），但 `underflows=1`（861.9 s，非边界）→ 需补跑或说明。GAL E1 / GLO G1 / GPS L1 待跑；**2026-11-28 10:06Z 手机重启后 USB 掉线（adb/PnP 均不可见），需人工恢复**。
 - **涉及文件 / 符号**：`presets/scenes/highway_cruise_900s.json`、`backend/app/services/quick.py`、`python/phone_validate.py`、`python/receiver_probe.py`
 - **具体执行步骤**：
   1. 确认服务器 `/dev/shm` 空闲 `≥12.5 GB`、`tx_allowed=true`。

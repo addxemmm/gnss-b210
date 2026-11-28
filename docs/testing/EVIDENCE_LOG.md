@@ -58,6 +58,21 @@
 
 ---
 
+## 0.4 2026-11-28 `M2-1` · Mi 10 跨分块 900 s 持续流
+
+统一条件：`loop=true`、`/dev/shm`（`stream_storage=shm`）、`mode=route`、`preset=car_highway`（25 m/s，起点静止 120 s，终点停 30 s），手机飞行模式 + 位置开启，换星座前 `adb reboot`。
+
+| 信号 | 参数 | TX / chunks | underflows | truth 匹配 | 末次水平 | 末次 3D | 速度误差 | 跨块 ±10 s Fix | 结论 |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|
+| **BeiDou B1I** | 4.092 Msps / cn0 50 / gain 89.75 / Beijing 向东 17 km | 948.8 s / 8 | **1**（861.9 s 处，非边界） | **803** | **4.8 m** | 18.1 m | **+0.00 m/s** | 180/360/540/720 s 均 20/20，`used=8` | ✅ 定位 PASS；⛔ `underflows=1` 需补跑或说明 |
+
+- BDS 合并 `truth.csv`：144,010 行 / **14,401 个唯一 UTC**（08 个 180 s chunk，边界无重复）。
+- `send_timeouts=3`（停止瞬间）；`tx_sent_s≈948.8`，手机末次 Fix `39.90421972,116.60744982` 位于路线终点。
+- GAL E1 / GLO G1 / GPS L1 结果续记于本表。
+- **硬件阻塞（10:06Z）**：Mi 10 重启后 Windows 端 `adb devices` 为空且 PnP 无 USB 设备（仅剩 `Xiaomi Bus Enumerator`），需人工检查数据线/重启手机后继续；服务器已 `NO_TX`。
+
+---
+
 ## 1. 2026-11-28 · 屏蔽箱双接收机联动实测（Mi 10 + UB482 `COM5`）
 
 在同一屏蔽箱安全射频环境下，先以 `receiver_probe.py ub482` 新增 `COM5` 串口支持（含 `reset` 清缓存、`#OBSVMA`/`#BESTPOSA`/`#*EPHEMA` 解析），随后串行发射 5 个主频信号并同步双端采集：

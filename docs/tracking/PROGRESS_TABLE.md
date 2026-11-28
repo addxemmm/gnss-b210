@@ -17,7 +17,7 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M2-1 · P0] Mi 10 跨分块 900 s 持续流（BDS B1I / GAL E1 / GLO G1 / GPS L1）**：基于 presets/scenes/highway_cruise_900s.json，loop=true + /dev/shm 验证跨 chunk 不掉锁、underflows=0；GPS 900 s 同时验证 750 s 完整历书周期假设。
+- **[M2-1 · P0] Mi 10 跨分块 900 s 持续流（BDS B1I / GAL E1 / GLO G1 / GPS L1）**：BDS B1I 900 s 已定位 PASS（803 历元 / h 4.8 m，underflows=1）；手机 USB 掉线恢复后继续 GAL E1 / GLO G1 / GPS L1，GPS 同时验证 750 s 完整历书周期；门禁要求 underflows=0。
 - **[M2-2 · P0] Mi 10 走停转弯仅剩 GPS L1 C/A**：GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 若 900 s 后仍只有 ≤1 颗 el，保留 GnssStatus 并检查高通 HAL 历书注入，不再盲改编码。
 - **[M3-6 · P1] UB482 副频边界：GSV↔OBSVMA 与主副频交接（禁止 SIGNALGROUP）**：先做 G1 纯流采集的 GSV/星历 toe 来源对比，再做 B1I→B3I / G1→G2 / E1→E5b 交接实验；CONFIG SIGNALGROUP 已证伪且会自动保存/重启。
 - **[M4-1 · P2] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）**：纯离线批跑脚本完成（不占手机/UB482），把 gnss_sdr.dynamic 全线推至 11/16 PASS。
@@ -60,6 +60,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-28 | M2-1 · BeiDou B1I 900 s 跨分块持续流 | 4.092 Msps / loop=true / /dev/shm | ✅ 803 历元 truth 匹配，末次水平 4.8 m / 3D 18.1 m / Δv +0.00 m/s；180/360/540/720 s 边界 ±10 s 均 20/20 Fix；🟡 underflows=1（861.9 s，非边界）；手机重启后 USB 掉线，其余 3 信号待恢复 |
 | 2026-11-28 | M2-2 · GLONASS G1 城市走停转弯 | 10 Msps / loop=true / /dev/shm | ✅ 8/8 FDMA used，361 历元 truth 匹配，末次水平 2.5 m / 3D 30.8 m / Δv +0.00 m/s；underflows=0，stream_storage=shm |
 | 2026-11-28 | P0-0b · 流式真值边界加固 | backend + tests | ✅ chunk 边界 UTC 去重、缺失换行修复、同秒目录随机后缀、0.1 s 对齐 epsilon；新增 3 例，本地后端 200 / 服务器 246 passed |
 | 2026-11-28 | M2-3 · TTFF/hAcc 基准脚本 | python + tests | ✅ 新增 python/ttff_bench.py（fix>=3 TTFF、30 s hAcc P50/P90/Max、JSON/CSV）；25 例单测，python/tests 46 passed；回放 11-27 日志：GPS 418 s / GAL 71 s / B1I 31 s / GLO 37–146 s |
