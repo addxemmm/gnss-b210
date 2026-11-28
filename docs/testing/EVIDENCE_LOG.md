@@ -34,6 +34,7 @@
 | **GLONASS G1** (`10.0 Msps`) | Moscow | 0 | — | — | — | — | 🟡 见 6 频点 `C/N0 50.7`、`eph=152`，磁盘 `loop=false` 下 400 s 拖尾至 440 s 未收敛 Fix（待 `/dev/shm` 复测） |
 
 - 额外修复发现：`--duration` 与 10 Hz 轨迹末端若仅差 `0.004 s`（如 `365.096 s` vs `365.1 s`），`gnss-sim` 会报 `trajectory ends at 365.096 s but --duration is 365.1 s`；在请求中显式指定齐整 `duration_s`（如 `400`）可由 `extend_hold()` 稳定对齐。
+  - **后续（同日 Wave 3）**：已在 `backend/app/services/quick.py` 固化 `_align_route_duration()`：非流式路线按 `ceil(duration_s * 10) / 10` 向上对齐，并 `extend_hold(path, duration + 0.2)` 追加 0.2 s 静止尾段，不再要求操作者手工指定齐整时长；回归测试 `backend/tests/test_quick_stream_truth.py` 已覆盖 365.096 → 365.1（尾段 365.3）与用户时长 400（尾段 400.2）两条路径。
 
 ---
 

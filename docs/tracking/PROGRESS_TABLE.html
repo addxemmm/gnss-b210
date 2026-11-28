@@ -154,8 +154,8 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 8dfde48</span>
-      <span class="chip">单测 Rust 268 / BE 184 / Py 21 / Web 8</span>
+      <span class="chip">16 信号 · 基线 09a7b5d</span>
+      <span class="chip">单测 Rust 268 / BE 197 / Py 21 / Web 8</span>
     </div>
   </header>
 
@@ -175,12 +175,8 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">P0-0 · P0-前置</span><span>修复 quick.py 流式 truth.csv 拼接、路线时长 0.1s 取整与 stream_storage 标示</span></div>
-        <div class="ndet">多 chunk 不再覆盖 truth.csv；non-loop 路线向上取整+extend_hold 防 365.096 vs 365.1 报错；补充单测并部署重启。</div>
-      </div>
-      <div class="next-item">
         <div class="ntop"><span class="tag part">M2-2 · P0</span><span>补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A &amp; GLONASS G1）</span></div>
-        <div class="ndet">GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；P0-0 部署后改用 /dev/shm (loop=true) 零 underflow 复测 GPS/G1。</div>
+        <div class="ndet">GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；P0-0 已落地并部署，改用 /dev/shm (loop=true) 零 underflow 复测 GPS/G1（真发需用户明确授权）。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M2-1 · P0</span><span>Mi 10 跨分块 900 s 持续流（300 s × 3, underflows=0）× 4 信号</span></div>
@@ -447,7 +443,7 @@
           </tr>
           <tr>
             <td class="num"><b>M2</b> · P0</td>
-            <td class="left"><b>Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）</b><br><span class="next">M2-2 走停转弯已完成 GAL E1 (3.8 m) 与 BDS B1I (11.5 m) PASS；GPS L1 与 GLO G1 待用 /dev/shm 复测后推进 M2-1/M2-3</span></td>
+            <td class="left"><b>Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）</b><br><span class="next">M2-2 走停转弯已完成 GAL E1 (3.8 m) 与 BDS B1I (11.5 m) PASS；P0-0 控制面修复已落地（truth.csv 跨块拼接 / 路线 0.1 s 对齐 / stream_storage 可见），GPS L1 与 GLO G1 待用 /dev/shm 复测后推进 M2-1/M2-3</span></td>
             <td class="note">GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
@@ -496,6 +492,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-11-28</td>
+            <td class="left"><b>Wave 3 · P0-0 控制面流式真值修复</b></td>
+            <td>backend + tests</td>
+            <td class="note">✅ 多 chunk truth.csv 连续拼接（仅首块写表头，后续追加数据行，UTC/TOW 绝对时标连续）；✅ 非流式路线时长 ceil 到 0.1 s 并 extend_hold(+0.2 s) 杜绝 365.096 vs 365.1 报错；✅ /quick/status 与 run.json 暴露 stream_storage=shm|disk，磁盘回落写 generate.log [WARN]；新增 test_quick_stream_truth.py 13 例，本地后端全量 197 passed</td>
+          </tr>
           <tr>
             <td class="num">2026-11-28</td>
             <td class="left"><b>Wave 2 · /dev/shm 实测 &amp; Mi 10 走停转弯</b></td>

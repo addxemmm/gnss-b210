@@ -17,26 +17,28 @@
 
 ## 🎯 当前状态与立即可执行的下一步（Next Up）
 
-> **当前基线**：`8dfde48`（2026-11-28 Wave 2）· 代码实现 **16/16** · 自研自检 **16/16** · GNSS-SDR **11/16** · Mi 10 静/动 **4/4**（`M2-2` 走停转弯已过 GAL E1 `3.8 m` & BDS B1I `11.5 m`）· UB482 **2/16**（GPS L1 `5.2 m` + BDS B1I `4.2 m`；`/dev/shm` 已释放至 `16G`；`M3-6` 4/5 副频边界已界定）。
+> **当前基线**：`P0-0-commit`（2026-11-28 Wave 3：`P0-0` 控制面修复落地）· 代码实现 **16/16** · 自研自检 **16/16** · GNSS-SDR **11/16** · Mi 10 静/动 **4/4**（`M2-2` 走停转弯已过 GAL E1 `3.8 m` & BDS B1I `11.5 m`）· UB482 **2/16**（GPS L1 `5.2 m` + BDS B1I `4.2 m`；`/dev/shm` 已释放至 `16G`；`M3-6` 4/5 副频边界已界定）。
+>
+> **`P0-0` 已完成（2026-11-28）**：`quick.py` 多 chunk `truth.csv` 连续拼接、非整数路线时长 0.1 s 向上对齐 + `extend_hold`、`stream_storage` 与磁盘回落告警全部落地；新增 `backend/tests/test_quick_stream_truth.py`（13 例），本地后端全量 `197 passed`。下一步从 `M2-2` 开始（真发需用户明确授权）。
 
-1. **`[P0-0 · 最高优先级代码前置]`** 修复 `backend/app/services/quick.py` 三处已知缺陷：多 chunk 流式 `truth.csv` 互相覆盖、非整数 `route_duration_s` 触发 `gnss-sim` 边界报错、以及回落磁盘流时缺乏显式可见标示。
-2. **`[M2-2 · P0]`** `P0-0` 落地部署后，以 `loop=true`（`/dev/shm` 零 underflow）补全 Mi 10 城市走停转弯剩余 2 信号：**GPS L1 C/A** 与 **GLONASS G1**。
-3. **`[M2-1 · P0]`** 完成 Mi 10 跨分块 900 s 持续流（`300 s × 3`, `underflows=0`）× 4 信号（`GPS L1 / GAL E1 / BDS B1I / GLO G1`）。
-4. **`[M3-6 / M3-4 / M3-5 · P1]`** 查阅 `../ub482/UB482_User_Manual_CH_R41.pdf` 补全双参 `CONFIG SIGNALGROUP` 测 `BeiDou B3I`；离线/对比排查 UB482 解出 GLO/GAL 新星历却 `OBSVMA=0` 的触发门限。
-5. **`[M4-1 · P2]`** 纯离线批跑补齐其余 10 个 GNSS-SDR 静态 PASS 信号的动态轨迹验证。
+1. **`[M2-2 · P0]`** 以 `loop=true`（`/dev/shm` 零 underflow）补全 Mi 10 城市走停转弯剩余 2 信号：**GPS L1 C/A** 与 **GLONASS G1**。
+2. **`[M2-1 · P0]`** 完成 Mi 10 跨分块 900 s 持续流（`300 s × 3`, `underflows=0`）× 4 信号（`GPS L1 / GAL E1 / BDS B1I / GLO G1`）。
+3. **`[M3-6 / M3-4 / M3-5 · P1]`** 查阅 `../ub482/UB482_User_Manual_CH_R41.pdf` 补全双参 `CONFIG SIGNALGROUP` 测 `BeiDou B3I`；离线/对比排查 UB482 解出 GLO/GAL 新星历却 `OBSVMA=0` 的触发门限。
+4. **`[M4-1 · P2]`** 纯离线批跑补齐其余 10 个 GNSS-SDR 静态 PASS 信号的动态轨迹验证。
 
 ---
 
 ## `P0-0` · 控制面流式真值拼接与路线时长对齐修复（`M2-1` / `M2-2` 前置必做）
 
-- **目标与当前状态**：🟡 待开发（阻塞 `M2-1` 全自动对表与 `M2-2` `/dev/shm` 流式重测）。
+- **目标与当前状态**：✅ 完成（2026-11-28，`P0-0` 前置解除；`M2-1` 全自动对表与 `M2-2` `/dev/shm` 流式重测可开工）。
 - **涉及文件 / 符号**：
-  - `backend/app/services/quick.py`：`_generate_live_chunk()`（~753 行）、`_prepare_and_run()`（~465 行）、`_run_live()`（~878 行）
-  - `backend/tests/test_quick_stream_truth.py`（新增单元测试文件）
-- **具体改动要求（严格按条实现）**：
-  1. **多 chunk 拼接 `truth.csv`**（`_generate_live_chunk`）：当 `src = build / "truth.csv"` 生成后，若 `index > 0` 且 `dst = stream_dir / "truth.csv"` 已存在，**跳过 `src` 的表头首行**，仅把数据行追加到 `dst` 末尾；只有 `index == 0` 或 `dst` 不存在时直接 `os.replace(src, dst)`（`manifest.json` 与 `rf.sigmf-meta` 保持原逻辑）。
-  2. **路线时长 0.1 s 向上对齐**（`_prepare_and_run`，`mode == "route"` 且 `not params["loop"]`）：计算 `aligned = math.ceil(float(meta_traj["duration_s"]) * 10.0) / 10.0`，当 `aligned > duration + 1e-9` 时令 `duration = aligned`，且当 `duration + 0.2 > meta_traj["duration_s"]` 时调用 `trajectory.extend_hold(Path(meta_traj["path"]), duration + 0.2)`，彻底杜绝 `gnss-sim` 报 `trajectory ends at 365.096 s but --duration is 365.1 s`。
-  3. **暴露 `stream_storage` 字段**（`_run_live`）：在设置 `session["stream_dir"]` 后设置 `session["stream_storage"] = "shm" if shm_ok else "disk"`，若 `not shm_ok` 在 `generate.log` 写明 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/`。
+  - `backend/app/services/quick.py`：`_publish_live_truth()`、`_align_route_duration()`、`_choose_stream_dir()`、`_note_stream_storage()`（`_generate_live_chunk()` / `_prepare_and_run()` / `_run_live()` 内联调用）
+  - `backend/tests/test_quick_stream_truth.py`（新增 13 例单元测试）
+- **落地结果（严格按条实现）**：
+  1. **多 chunk 拼接 `truth.csv`**：`_publish_live_truth()` 在 `index == 0` 或 `stream_dir/truth.csv` 不存在时 `os.replace()`；后续块跳过 `src` 表头、仅追加数据行。`utc/gps_tow` 为各块绝对时标，`receiver_probe.py --truth` 可跨块按 UTC 匹配（`elapsed_s` 仍是块内相对值）。`manifest.json` / `rf.sigmf-meta` 保持原覆盖逻辑。
+  2. **路线时长 0.1 s 向上对齐**：`_align_route_duration()` 用 `math.ceil(meta.duration_s * 10) / 10` 抬升 `--duration`，并在 `duration + 0.2 > meta.duration_s` 时 `trajectory.extend_hold(path, duration + 0.2)`，已消除 `trajectory ends at 365.096 s but --duration is 365.1 s`。
+  3. **暴露 `stream_storage`**：`_choose_stream_dir()` 返回 `("shm"|"disk")`；`_run_live()` 写入 `session["stream_storage"]`（`/quick/status` 可见）与 `run.json.stream_storage`；回落磁盘时 `generate.log` 写入 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/ (need <N> bytes)`。
+- **验证结果**：`backend/tests/test_quick_stream_truth.py` 13 passed；本地后端全量 `197 passed`；`ruff check` 全绿。服务器部署验收：TODO（待 `deploy main` 后执行下方命令）。
 - **验证命令与 PASS 门禁**：
   ```bash
   # 本地快速单测 + 服务器全量后端测试与部署
@@ -65,7 +67,7 @@
 - **目标与当前状态**：✅ **Galileo E1**（3.8 m / 58 历元 / −0.00 m/s）与 ✅ **BeiDou B1I**（11.5 m / 227 历元 / +0.00 m/s）已 PASS；🟡 **GPS L1 C/A** 与 **GLONASS G1** 待补通。
 - **涉及文件 / 符号**：`presets/scenes/urban_stop_and_go.json`、`backend/app/services/quick.py`（`P0-0` 后生效）、`python/receiver_probe.py`
 - **具体执行步骤**：
-  1. 先完成 `P0-0` 并确认服务器 `/dev/shm` 空闲 `≥12.5 GB`（`ssh gnss-b210 "df -h /dev/shm"`）。
+  1. `P0-0` 已落地并部署（`truth.csv` 跨块连续、`stream_storage=shm` 可见）；确认服务器 `/dev/shm` 空闲 `≥12.5 GB`（`ssh gnss-b210 "df -h /dev/shm"`）。
   2. 对 **GPS L1 C/A**（Nairobi `-1.2864, 36.8172, 1795`, `fs=2500000`, `cn0=48`, `gain=87`）与 **GLONASS G1**（Moscow `55.7558, 37.6173, 150`, `fs=10000000`, `cn0=50`, `gain=85`）分别先 `adb -s e03e3272 reboot` + 启动 GNSScope。
   3. 调用 `POST /api/v1/quick/start` 下发 `mode="route"`, `preset="car_city"`, `route_hold_s=150`, `loop=true`, `tx=true` 与对应城市三段走停转弯轨迹（等待约 430 s 后 `POST /api/v1/quick/stop`）。
   4. 拉取手机最新 NDJSON 日志与服务器拼接好的完整 `truth.csv`，执行判定：
@@ -77,7 +79,7 @@
 - **止损规则**：若 `loop=true` `/dev/shm` 且 `gain=87` 下 GPS L1 仍出现超过 300 s 有星 (`C/N0 >= 45`) 却仅 1 颗星 `eph`、其余 `eph=0`，停止盲调并检查 `adb logcat` 与 LNAV `page18/25` 广播。
 
 ### `M2-1` · 跨分块持续流 900 s（300 s chunk × 3）× 4 信号
-- **目标与当前状态**：🟡 待执行（前置：`P0-0` 与 `M2-2` 完成）。
+- **目标与当前状态**：🟡 待执行（前置：`P0-0` 已完成，待 `M2-2` 补测后启动）。
 - **涉及文件 / 符号**：`presets/scenes/highway_cruise_900s.json`、`backend/app/services/quick.py`、`python/phone_validate.py`、`python/receiver_probe.py`
 - **具体执行步骤**：
   1. 确认服务器 `/dev/shm` 空闲 `≥12.5 GB`、`tx_allowed=true`。

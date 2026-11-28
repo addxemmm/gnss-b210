@@ -71,11 +71,12 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 
 为避免生成几十 GB 的巨型单文件并支持无限时长持续模拟：
 
-1. **分块策略与 `/dev/shm` 余量阈值**：默认按约 3 GB/段切片写入 `/dev/shm/gnss_live_<id>/`（2.5 Msps → 300 s/块；4.092 Msps → 180 s/块；10 Msps → 70 s/块；20.46 Msps → 30 s/块），`gnss-tx --follow-dir` 顺序消费。**重要实测陷阱**：`quick.py` 要求 `/dev/shm` 剩余空间 `> (LIVE_MAX_AHEAD + 1) * chunk_bytes + 1 GB`（10 Msps 需约 `12.2 GB`），否则会静默回落到磁盘 `tmp/` 引发高频 underflow；启动高采样率持续流前应先保证 `/dev/shm` 足够空闲（≥12.5 GB）。
-2. **`truth.csv` 多分块注意事项（待 `P0-0` 修复）**：当前 `_generate_live_chunk()` 会在每新生成一段 chunk 时直接 `os.replace()` 覆盖 `stream_dir/truth.csv`，导致 `loop=true` 动态路线只保留最后一个分块的真值；`BACKLOG.md P0-0` 已排期将其改为仅首块写表头、后续块追加行。
+1. **分块策略与 `/dev/shm` 余量阈值**：默认按约 3 GB/段切片写入 `/dev/shm/gnss_live_<id>/`（2.5 Msps → 300 s/块；4.092 Msps → 180 s/块；10 Msps → 70 s/块；20.46 Msps → 30 s/块），`gnss-tx --follow-dir` 顺序消费。**重要实测陷阱**：`quick.py` 要求 `/dev/shm` 剩余空间 `> (LIVE_MAX_AHEAD + 1) * chunk_bytes + 1 GB`（10 Msps 需约 `12.2 GB`），否则会回落到磁盘 `tmp/` 引发高频 underflow；启动高采样率持续流前应先保证 `/dev/shm` 足够空闲（≥12.5 GB）。回落时会显式记录 `session["stream_storage"]="disk"`（`GET /quick/status` 可直接读到 `stream_storage: shm|disk`），并在 `generate.log` 写入 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/ (need <N> bytes)`；`run.json` 同步保存 `stream_storage`，事后可审计本轮落点，**不得再靠采样率或日志缺失来猜测**。
+2. **`truth.csv` 多分块拼接（`P0-0` 已修复）**：`_generate_live_chunk()` 每个 chunk 都会生成独立的 `truth.csv`；`_publish_live_truth()` 对 `index == 0` 或 `stream_dir/truth.csv` 尚不存在时直接 `os.replace()` 落盘，后续 chunk 则**跳过重复表头、仅追加数据行**到同一 `truth.csv`（`manifest.json` 与 `rf.sigmf-meta` 仍按块覆盖，取最后一块）。各块 `--start` 已按 `index * chunk_s` 前移，`utc / gps_tow` 绝对时标连续，`receiver_probe.py --truth` 按 UTC 匹配即可跨块对表；`elapsed_s` 仍是块内相对时间（逐块从 0 重新计数），做时间轴分析时必须用 `utc`/`gps_tow`。回归测试见 `backend/tests/test_quick_stream_truth.py`。
 3. **固定锚点重对齐（`--retime-to <ISO8601>`）**：多块拼接时，必须以首块起始时刻为统一参考，防止跨天/跨块时重定标引起轨道和钟差微小跳变。
 4. **LNAV/帧边界预热（`--warmup`）**：确保块首字节具备前导/连续奇偶状态，避免边界 1 帧丢解。
 5. **后台异步删块**：C++ 侧读完旧 chunk 后投递后台线程 `unlink` 并在 `~FollowDir()` 中 `join()`，**绝不在音频/USRP 送样线程中同步删除大文件**（曾导致 2.8 GB `unlink` 阻塞引发 `UNDERFLOW` 失锁）。
+6. **非流式路线时长 0.1 s 对齐（`P0-0` 已修复）**：`mode="route"` 且 `loop=false` 时，轨迹按 10 Hz 采样，末端可能落在 `365.096 s` 这类非 0.1 s 整数倍。`_align_route_duration()` 以 `aligned = ceil(metadata.duration_s * 10) / 10` 向上对齐 `--duration`，并通过 `trajectory.extend_hold(path, duration + 0.2)` 追加 0.2 s 静止尾段，彻底消除 `gnss-sim` 的 `trajectory ends at 365.096 s but --duration is 365.1 s` 报错；若请求时长本身更长，则保持用户时长并同样补 0.2 s 尾段。回归测试见 `backend/tests/test_quick_stream_truth.py`。
 
 ---
 
