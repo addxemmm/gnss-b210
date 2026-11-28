@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-28",
-  "git_baseline": "45c5b75",
+  "git_baseline": "b00b305",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -43,8 +43,8 @@
         "dynamic": "pass",
         "dynamic_note": "600 s · h 4.7 m"
       },
-      "summary": "端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)；2026-11-28 定位到冷启动无 Fix 根因为 LNAV 历书 δi 编码溢出（P0-1 已修复）",
-      "next_action": "P0-1 重建 gnss-sim 后 start=09:30Z 复测 M2-2 走停转弯；随后 M2-1 900 s + TTFF"
+      "summary": "端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)；2026-11-28 长时复测 12 星但 eph=0/无 Fix，GPS 长时尝试已止损",
+      "next_action": "GPS 不再长时发射；保留 GnssStatus 与 logcat，转查高通 HAL 缓存历书/导航解码；其余工作转 M3-5 / M4-1"
     },
     {
       "index": 2,
@@ -527,7 +527,7 @@
       "title": "Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）",
       "status": "partial",
       "acceptance": "GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计",
-      "note": "M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, h 4.8 m, 1 uf) / GAL (811, 2.2 m, 0 uf) / GLO (849, 7.2 m, 0 uf)；GPS 900 s 复测中（750 s 历书周期）"
+      "note": "M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, 1 uf) / GAL (811, 0 uf) / GLO (849, 0 uf)；GPS 950 s 复测 eph=0/无 Fix，已按止损结束 GPS 长时尝试"
     },
     {
       "id": "M3",
@@ -563,6 +563,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-28",
+      "item": "M2-1 · GPS L1 950 s 复测（止损）",
+      "mode": "2.5 Msps / loop=true / /dev/shm",
+      "result": "⛔ 12 星 C/N0 49.8 但 eph=0/el=0，930.5 s 无 Fix；GPS 长时尝试按 2 次止损结束，保留 GnssStatus/logcat，转查高通 HAL 导航解码"
+    },
     {
       "date": "2026-11-28",
       "item": "live 发射上限调整为 30 min（仅安全上限）",
@@ -701,7 +707,7 @@
       "id": "M2-1",
       "priority": "P0",
       "title": "Mi 10 跨分块 900 s（BDS / GAL / GLO 已完成，GPS 复测中）",
-      "detail": "BDS 803 历元 (h 4.8 m, 1 uf)、GAL 811 (2.2 m, 0 uf)、GLO 849 (7.2 m, 0 uf)；GPS 900 s 用于验证 750 s 完整历书周期，18 min 安全上限不影响。"
+      "detail": "BDS 803 历元 (h 4.8 m, 1 uf)、GAL 811 (2.2 m, 0 uf)、GLO 849 (7.2 m, 0 uf) 已完成；GPS 950 s 复测 eph=0/无 Fix，GPS 长时尝试已止损，M2-1 以 3/4 收口。"
     },
     {
       "id": "M2-2",

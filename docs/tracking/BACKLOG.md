@@ -90,7 +90,7 @@
 - **止损规则**：若 `loop=true` `/dev/shm` 且 `gain=87` 下 GPS L1 仍出现超过 300 s 有星 (`C/N0 >= 45`) 却仅 1 颗星 `eph`、其余 `eph=0`，停止盲调并检查 `adb logcat` 与 LNAV `page18/25` 广播。
 
 ### `M2-1` · 跨分块持续流 900 s（300 s chunk × 3）× 4 信号
-- **目标与当前状态**：🟡 **3/4 已测**：✅ **BeiDou B1I** 900 s（803 历元，h 4.8 m / 3D 18.1 m，`underflows=1`）；✅ **Galileo E1** 900 s（811 历元，h 2.2 m / 3D 19.1 m，`underflows=0`）；✅ **GLONASS G1** 900 s（849 历元，h 7.2 m / 3D 20.9 m，`underflows=0`）。**GPS L1 900 s 复测中**（上一轮因“时长误解”停于 722 s，现恢复长稳计划）。
+- **目标与当前状态**：🟡 **3/4 已测**：✅ **BeiDou B1I** 900 s（803 历元，h 4.8 m / 3D 18.1 m，`underflows=1`）；✅ **Galileo E1** 900 s（811 历元，h 2.2 m / 3D 19.1 m，`underflows=0`）；✅ **GLONASS G1** 900 s（849 历元，h 7.2 m / 3D 20.9 m，`underflows=0`）；⛔ **GPS L1** 950 s 复测 12 星 C/N0 49.8 但 `eph=0/el=0`、无 Fix → 按止损结束长时 GPS。
 - **涉及文件 / 符号**：`presets/scenes/highway_cruise_900s.json`、`backend/app/services/quick.py`、`python/phone_validate.py`、`python/receiver_probe.py`
 - **具体执行步骤**：
   1. 确认服务器 `/dev/shm` 空闲 `≥12.5 GB`、`tx_allowed=true`。

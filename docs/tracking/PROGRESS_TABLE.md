@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-28` · 基线提交：`45c5b75` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-28` · 基线提交：`b00b305` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,7 +17,7 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M2-1 · P0] Mi 10 跨分块 900 s（BDS / GAL / GLO 已完成，GPS 复测中）**：BDS 803 历元 (h 4.8 m, 1 uf)、GAL 811 (2.2 m, 0 uf)、GLO 849 (7.2 m, 0 uf)；GPS 900 s 用于验证 750 s 完整历书周期，18 min 安全上限不影响。
+- **[M2-1 · P0] Mi 10 跨分块 900 s（BDS / GAL / GLO 已完成，GPS 复测中）**：BDS 803 历元 (h 4.8 m, 1 uf)、GAL 811 (2.2 m, 0 uf)、GLO 849 (7.2 m, 0 uf) 已完成；GPS 950 s 复测 eph=0/无 Fix，GPS 长时尝试已止损，M2-1 以 3/4 收口。
 - **[M2-2 · P0] Mi 10 走停转弯仅剩 GPS L1 C/A**：GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 若 900 s 后仍只有 ≤1 颗 el，保留 GnssStatus 并检查高通 HAL 历书注入。
 - **[M3-5 · P1] UB482 GLO psr ≈ −2×truth 根因与主副频交接**：核对 OBSVMA 伪距定义/时标，做 B1I→B3I、G1→G2 交接；禁止 CONFIG SIGNALGROUP / freset / saveconfig。
 - **[M4-1 · P2] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）**：纯离线批跑，不占手机/UB482。
@@ -28,7 +28,7 @@
 
 | # | 信号 | 频点 MHz | 代码 | 自检 | GNSS-SDR (静/动) | UB482 (静/动) | Mi 10 (静/动) | 当前结论 / 下一步 |
 |---:|---|---:|:---:|:---:|---|---|---|---|
-| 1 | **GPS L1 C/A** | 1575.42 | ✅ | ✅ | ✅ PVT / 🟡 未单独跑 | ✅ 5.2 m (8 星) / 🟡 待测 | ✅ 3D Fix 3.8 m / ✅ 600 s · h 4.7 m | 端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)；2026-11-28 定位到冷启动无 Fix 根因为 LNAV 历书 δi 编码溢出（P0-1 已修复）；下一步：P0-1 重建 gnss-sim 后 start=09:30Z 复测 M2-2 走停转弯；随后 M2-1 900 s + TTFF |
+| 1 | **GPS L1 C/A** | 1575.42 | ✅ | ✅ | ✅ PVT / 🟡 未单独跑 | ✅ 5.2 m (8 星) / 🟡 待测 | ✅ 3D Fix 3.8 m / ✅ 600 s · h 4.7 m | 端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)；2026-11-28 长时复测 12 星但 eph=0/无 Fix，GPS 长时尝试已止损；下一步：GPS 不再长时发射；保留 GnssStatus 与 logcat，转查高通 HAL 缓存历书/导航解码；其余工作转 M3-5 / M4-1 |
 | 2 | **GPS L1C** | 1575.42 | ✅ | ✅ | — 无接收链 / — 无接收链 | — 无 L1C 授权 / — 无 L1C 授权 | — 手机不支持 / — 手机不支持 | CNAV-2 / BCH / LDPC / TMBOC 自检 PASS；下一步：M6: 需 PocketSDR / UM980 |
 | 3 | **GPS L2C** | 1227.60 | ✅ | ✅ | ✅ 26.9 m (6 星) / 🟡 未跑 | 🟡 L1热身后单发0星 / — 待静态 | — 无 L2 频段 / — 无 L2 频段 | GNSS-SDR 文件级 PASS；UB482 L1 热身后切 L2C 仍 OBS=0（单台 B210 不能 L1+L2C 同发）；下一步：M4: GNSS-SDR 动态 + 回环；M6: 双发 L1+L2C 实测 UB482 |
 | 4 | **GPS L5** | 1176.45 | ✅ | ✅ | ✅ 80.3 m (5 星) / 🟡 未跑 | — 无 L5 硬件 / — 无 L5 硬件 | 🟡 单发未捕获 / — 需主频辅助 | GNSS-SDR 文件级 PASS；Mi 10 需 L1+L5 辅助（单台 B210 共 LO 无法同发）；下一步：M4: B210 1176.45 MHz 回环校准 + GNSS-SDR 动态；M6: 双 SDR 同发 L1+L5 |
@@ -60,6 +60,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-28 | M2-1 · GPS L1 950 s 复测（止损） | 2.5 Msps / loop=true / /dev/shm | ⛔ 12 星 C/N0 49.8 但 eph=0/el=0，930.5 s 无 Fix；GPS 长时尝试按 2 次止损结束，保留 GnssStatus/logcat，转查高通 HAL 导航解码 |
 | 2026-11-28 | live 发射上限调整为 30 min（仅安全上限） | backend | ✅ LIVE_TX_CAP_S 8 h→30 min 仅用于防止遗留进程长时间发射；900 s 长稳验证不受影响，正常由 quick/stop 结束；17 项 live 单测通过 |
 | 2026-11-28 | M2-1 · GLONASS G1 900 s 跨分块持续流 | 10 Msps / loop=true / /dev/shm | ✅ 849 历元 truth 匹配，末次水平 7.2 m / 3D 20.9 m / Δv +0.00 m/s；13 个 70 s 边界 ±10 s 均 20–21/21 Fix；underflows=0 |
 | 2026-11-28 | M2-1 · Galileo E1 900 s 跨分块持续流 | 5.0 Msps / loop=true / /dev/shm | ✅ 811 历元 truth 匹配，末次水平 2.2 m / 3D 19.1 m / Δv +0.00 m/s；150/300/450/600/750/900 s 六个边界 ±10 s 均 20/20 Fix；underflows=0 |
