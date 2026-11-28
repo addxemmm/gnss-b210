@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-28",
-  "git_baseline": "637965b",
+  "git_baseline": "9726ba3",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -10,7 +10,7 @@
   },
   "test_counts": {
     "rust": 269,
-    "backend": 218,
+    "backend": 246,
     "python": 46,
     "web": 8
   },
@@ -415,8 +415,8 @@
         "dynamic": "pass",
         "dynamic_note": "600 s · h 8.4 m"
       },
-      "summary": "Mi 10 静/动 (8/8 星 /dev/shm) PASS；UB482 shm (0-2 uf) 刷新 6 条星历，待查无 reset 与 OBSVMA 输出条件",
-      "next_action": "M2: Mi 10 900 s & shm 走停转弯；M3-5: 排查 UB482 GLO 出 OBSVMA/PVT 条件"
+      "summary": "Mi 10 静/动 (8/8 星) + M2-2 城市走停转弯 PASS（361 历元，h 2.5 m / 3D 30.8 m / Δv +0.00 m/s，0 underflow）；UB482 shm 刷新 6 条星历但无 OBSVMA",
+      "next_action": "M2-1: Mi 10 900 s 跨分块持续流；M3-5: UB482 GLO GSV↔OBSVMA/星历来源排查"
     },
     {
       "index": 14,
@@ -527,7 +527,7 @@
       "title": "Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）",
       "status": "partial",
       "acceptance": "GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计",
-      "note": "M2-2 走停转弯已完成 GAL E1 (3.8 m) 与 BDS B1I (11.5 m) PASS；P0-0 控制面修复已落地；P0-1 GPS 历书 δi 编码修复（269 tests）待真机复测，GLO G1 待补测"
+      "note": "M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；P0-0/P0-0b 控制面修复完成，P0-1 GPS 历书 δi 已修但手机仍用缓存历书，GPS 转入 900 s 周期验证"
     },
     {
       "id": "M3",
@@ -563,6 +563,18 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-28",
+      "item": "M2-2 · GLONASS G1 城市走停转弯",
+      "mode": "10 Msps / loop=true / /dev/shm",
+      "result": "✅ 8/8 FDMA used，361 历元 truth 匹配，末次水平 2.5 m / 3D 30.8 m / Δv +0.00 m/s；underflows=0，stream_storage=shm"
+    },
+    {
+      "date": "2026-11-28",
+      "item": "P0-0b · 流式真值边界加固",
+      "mode": "backend + tests",
+      "result": "✅ chunk 边界 UTC 去重、缺失换行修复、同秒目录随机后缀、0.1 s 对齐 epsilon；新增 3 例，本地后端 200 / 服务器 246 passed"
+    },
     {
       "date": "2026-11-28",
       "item": "M2-3 · TTFF/hAcc 基准脚本",
@@ -656,22 +668,22 @@
   ],
   "next_up": [
     {
-      "id": "M2-2",
-      "priority": "P0",
-      "title": "补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A & GLONASS G1）",
-      "detail": "GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；P0-1 历书 δi 修复后重建 gnss-sim，GPS 用 start=09:30Z 复测；GLO G1 走停转弯补测（真发需用户明确授权）。"
-    },
-    {
       "id": "M2-1",
       "priority": "P0",
-      "title": "Mi 10 跨分块 900 s 持续流（300 s × 3, underflows=0）× 4 信号",
-      "detail": "基于 presets/scenes/highway_cruise_900s.json 验证跨 chunk 边界不掉锁不中断。"
+      "title": "Mi 10 跨分块 900 s 持续流（BDS B1I / GAL E1 / GLO G1 / GPS L1）",
+      "detail": "基于 presets/scenes/highway_cruise_900s.json，loop=true + /dev/shm 验证跨 chunk 不掉锁、underflows=0；GPS 900 s 同时验证 750 s 完整历书周期假设。"
+    },
+    {
+      "id": "M2-2",
+      "priority": "P0",
+      "title": "Mi 10 走停转弯仅剩 GPS L1 C/A",
+      "detail": "GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 若 900 s 后仍只有 ≤1 颗 el，保留 GnssStatus 并检查高通 HAL 历书注入，不再盲改编码。"
     },
     {
       "id": "M3-6",
       "priority": "P1",
-      "title": "UB482 B3I 双参 SignalGroup & G1/E1 无 OBSVMA 原因排查",
-      "detail": "查明 CONFIG SIGNALGROUP <g1> <g2> 双参数格式复测 BeiDou B3I；定位 G1/E1 已刷新星历却 OBSVMA=0 的门限/状态原因。"
+      "title": "UB482 副频边界：GSV↔OBSVMA 与主副频交接（禁止 SIGNALGROUP）",
+      "detail": "先做 G1 纯流采集的 GSV/星历 toe 来源对比，再做 B1I→B3I / G1→G2 / E1→E5b 交接实验；CONFIG SIGNALGROUP 已证伪且会自动保存/重启。"
     },
     {
       "id": "M4-1",

@@ -17,13 +17,13 @@
 
 ## 🎯 当前状态与立即可执行的下一步（Next Up）
 
-> **当前基线**：`P0-0-commit`（2026-11-28 Wave 3：`P0-0` 控制面修复落地）· 代码实现 **16/16** · 自研自检 **16/16** · GNSS-SDR **11/16** · Mi 10 静/动 **4/4**（`M2-2` 走停转弯已过 GAL E1 `3.8 m` & BDS B1I `11.5 m`）· UB482 **2/16**（GPS L1 `5.2 m` + BDS B1I `4.2 m`；`/dev/shm` 已释放至 `16G`；`M3-6` 4/5 副频边界已界定）。
+> **当前基线**：`P0-0b`（2026-11-28 Wave 4）· 代码实现 **16/16** · 自研自检 **16/16** · GNSS-SDR **11/16** · Mi 10 静/动 **4/4**（`M2-2` 走停转弯：GAL E1 `3.8 m`、BDS B1I `11.5 m`、GLO G1 `2.5 m`；GPS L1 待解）· UB482 **2/16**（GPS L1 `5.2 m` + BDS B1I `4.2 m`）。
 >
-> **`P0-0` 已完成（2026-11-28）**：`quick.py` 多 chunk `truth.csv` 连续拼接、非整数路线时长 0.1 s 向上对齐 + `extend_hold`、`stream_storage` 与磁盘回落告警全部落地；新增 `backend/tests/test_quick_stream_truth.py`（13 例），本地后端全量 `197 passed`。下一步从 `M2-2` 开始（真发需用户明确授权）。
+> **`P0-0` / `P0-0b` 已完成（2026-11-28）**：`truth.csv` 跨块连续且边界去重、路线时长 0.1 s 对齐、`stream_storage` 与磁盘回落告警、同秒运行目录隔离；单测 16 例，本地后端全量 **200 passed**。**`P0-1`** 已修复 GPS 历书 `δi` 编码（Rust 269 tests），但手机仍只采用缓存历书，GPS 转入 900 s 周期验证。
 
-1. **`[M2-2 · P0]`** 以 `loop=true`（`/dev/shm` 零 underflow）补全 Mi 10 城市走停转弯剩余 2 信号：**GPS L1 C/A**（先按 `P0-1` 重建 `gnss-sim` 并用 `start=09:30Z` 复测）与 **GLONASS G1**。
-2. **`[M2-1 · P0]`** 完成 Mi 10 跨分块 900 s 持续流（`300 s × 3`, `underflows=0`）× 4 信号（`GPS L1 / GAL E1 / BDS B1I / GLO G1`）。
-3. **`[M3-6 / M3-4 / M3-5 · P1]`** 查阅 `../ub482/UB482_User_Manual_CH_R41.pdf` 补全双参 `CONFIG SIGNALGROUP` 测 `BeiDou B3I`；离线/对比排查 UB482 解出 GLO/GAL 新星历却 `OBSVMA=0` 的触发门限。
+1. **`[M2-1 · P0]`** Mi 10 跨分块 900 s（`/dev/shm`, `underflows=0`）：先跑 **BDS B1I → GAL E1 → GLO G1**，GPS L1 同时作为“≥750 s 完整历书周期”假设验证。
+2. **`[M2-2 · P0]`** 仅剩 **GPS L1 C/A**：若 900 s 仍只有 ≤1 颗 `el`，保留 `GnssStatus` 原始记录并检查高通 HAL 历书注入，不再盲改编码。
+3. **`[M3-6 / M3-4 / M3-5 · P1]`** 按已修正方案执行：**禁止 `CONFIG SIGNALGROUP`**；先做 G1 纯流采集的 GSV↔OBSVMA 与星历 toe 来源对比，再做 B1I→B3I / G1→G2 / E1→E5b 主副频交接实验。
 4. **`[M4-1 · P2]`** 纯离线批跑补齐其余 10 个 GNSS-SDR 静态 PASS 信号的动态轨迹验证。
 
 ---
@@ -38,6 +38,7 @@
   1. **多 chunk 拼接 `truth.csv`**：`_publish_live_truth()` 在 `index == 0` 或 `stream_dir/truth.csv` 不存在时 `os.replace()`；后续块跳过 `src` 表头、仅追加数据行。`utc/gps_tow` 为各块绝对时标，`receiver_probe.py --truth` 可跨块按 UTC 匹配（`elapsed_s` 仍是块内相对值）。`manifest.json` / `rf.sigmf-meta` 保持原覆盖逻辑。
   2. **路线时长 0.1 s 向上对齐**：`_align_route_duration()` 用 `math.ceil(meta.duration_s * 10) / 10` 抬升 `--duration`，并在 `duration + 0.2 > meta.duration_s` 时 `trajectory.extend_hold(path, duration + 0.2)`，已消除 `trajectory ends at 365.096 s but --duration is 365.1 s`。
   3. **暴露 `stream_storage`**：`_choose_stream_dir()` 返回 `("shm"|"disk")`；`_run_live()` 写入 `session["stream_storage"]`（`/quick/status` 可见）与 `run.json.stream_storage`；回落磁盘时 `generate.log` 写入 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/ (need <N> bytes)`。
+  4. **`P0-0b` 复审加固**：chunk 边界共享 epoch（`utc == duration`）去重、缺失行尾换行自动修复、`stamp` 追加 3 字节随机后缀防同秒目录复用、0.1 s 对齐加 `round(...,6)-1e-9` epsilon；回归新增 3 例。
 - **验证结果**：`backend/tests/test_quick_stream_truth.py` 13 passed；本地后端全量 `197 passed`；服务器部署后 `backend/.venv/bin/pytest -q` **218 passed**；`ruff check` 全绿；`./scripts/doctor.sh` **OK**（FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`、B210 `2548123` SuperSpeed、8080 由 `gnss-web` 持有）；重启后 `/quick/status` 正常且 `pgrep -a gnss-tx` 为空（`NO_TX`）。
 - **验证命令与 PASS 门禁**：
   ```bash
@@ -74,7 +75,7 @@
 > **跨星座铁律**：切换信号前**必须执行 `adb -s e03e3272 reboot`** 并等 `sys.boot_completed == 1` + 开启飞行模式 + 清 aiding，否则旧星座状态会导致假 `eph=0`。
 
 ### `M2-2` · 高动态 / 走走停停 / 90° 转弯 / 静↔动切换 × 4 信号（🟡 2/4 已通过）
-- **目标与当前状态**：✅ **Galileo E1**（3.8 m / 58 历元 / −0.00 m/s）与 ✅ **BeiDou B1I**（11.5 m / 227 历元 / +0.00 m/s）已 PASS；🟡 **GPS L1 C/A** 已完成 `P0-1` 历书 `δi` 根因修复（待重建 `gnss-sim` 后复测）；🟡 **GLONASS G1** 待补通。
+- **目标与当前状态**：✅ **Galileo E1**（3.8 m / 58 历元）、✅ **BeiDou B1I**（11.5 m / 227 历元）、✅ **GLONASS G1**（2.5 m / 361 历元 / 0 underflow）已 PASS；🟡 **GPS L1 C/A** 待解（`P0-1` 历书 `δi` 修复后手机仍只用缓存历书，见 `EVIDENCE_LOG` 0.3）。
 - **涉及文件 / 符号**：`presets/scenes/urban_stop_and_go.json`、`backend/app/services/quick.py`（`P0-0` 后生效）、`python/receiver_probe.py`
 - **具体执行步骤**：
   1. `P0-0` 已落地并部署（`truth.csv` 跨块连续、`stream_storage=shm` 可见）；确认服务器 `/dev/shm` 空闲 `≥12.5 GB`（`ssh gnss-b210 "df -h /dev/shm"`）。

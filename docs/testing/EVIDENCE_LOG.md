@@ -30,9 +30,10 @@
 |---|---|---:|---:|---:|---:|---:|---|
 | **Galileo E1** (`5.0 Msps`) | Nairobi | **58** | **3.8 m** | 12.1 m | 19.5 m | **−0.00 m/s** | ✅ **PASS**（5/5 used, `eph=419`, `C/N0 46.0`） |
 | **BeiDou B1I** (`4.092 Msps`) | Beijing | **227** | **11.5 m** | 27.2 m | 42.0 m | **+0.00 m/s** | ✅ **PASS**（7/10 used, `eph=1624`, `C/N0 49.3`） |
-| **GPS L1 C/A** (`2.5 Msps`) | Nairobi | 0 | — | — | — | — | 🟡 见 12 星 `C/N0 46.5`，仅 PRN 17 `eph=104`（待加增益/`/dev/shm` 复测） |
-| **GLONASS G1** (`10.0 Msps`) | Moscow | 0 | — | — | — | — | 🟡 见 6 频点 `C/N0 50.7`、`eph=152`，磁盘 `loop=false` 下 400 s 拖尾至 440 s 未收敛 Fix（待 `/dev/shm` 复测） |
+| **GPS L1 C/A** (`2.5 Msps`) | Nairobi | 0 | — | — | — | — | 🟡 12 星 `C/N0 49.3`、`eph` 齐全但仅 1 颗有 `el`（见 0.3；`P0-1` 历书 `δi` 已修但手机未采用广播历书） |
+| **GLONASS G1** (`10.0 Msps`) | Moscow | **361** | **2.5 m** | 18.3 m | 30.8 m | **+0.00 m/s** | ✅ **PASS**（8/8 FDMA 频点，`eph=361`，`C/N0 49.7`，`underflows=0`） |
 
+- **2026-11-28 17:37Z GLO G1 复测（`loop=true` / `/dev/shm`，10 Msps / gain 85 / cn0 50 / `route_hold_s=150`，456 s）**：8/8 FDMA 频点全部 `used`，`underflows=0`、停止瞬间 `send_timeouts=2`；**361 个 truth 匹配历元**，末次水平 **2.5 m**、3D 30.8 m、速度 **+0.00 m/s**，手机终点 `55.76078,37.62729` 与轨迹终点一致 → **M2-2 GLO G1 PASS**。
 - 额外修复发现：`--duration` 与 10 Hz 轨迹末端若仅差 `0.004 s`（如 `365.096 s` vs `365.1 s`），`gnss-sim` 会报 `trajectory ends at 365.096 s but --duration is 365.1 s`；在请求中显式指定齐整 `duration_s`（如 `400`）可由 `extend_hold()` 稳定对齐。
   - **后续（同日 Wave 3）**：已在 `backend/app/services/quick.py` 固化 `_align_route_duration()`：非流式路线按 `ceil(duration_s * 10) / 10` 向上对齐，并 `extend_hold(path, duration + 0.2)` 追加 0.2 s 静止尾段，不再要求操作者手工指定齐整时长；回归测试 `backend/tests/test_quick_stream_truth.py` 已覆盖 365.096 → 365.1（尾段 365.3）与用户时长 400（尾段 400.2）两条路径。
 
@@ -53,6 +54,7 @@
 - **根因**：`crates/gnss-core/src/lnav.rs` 的 `almanac_words()` 把完整倾角 `i0/PI` 直接塞进 16-bit signed 的历书 `δi` 字段。IS-GPS-200 规定该字段为 `δi = i0 - 0.30` semicircles（LSB `2^-19`），完整 `i0≈0.305` 会 16-bit 环绕，导致所有自研历书轨道不可用；手机只对本地缓存历书中当时可见的少数 PRN 能算出方位/仰角，故常只有 1–3 颗可用，永远凑不满 4 星。
 - **修复**：改为 `signed(eph.i0 / PI - 0.30, 2^-19, 16)`，新增单测 `gps_almanac_inclination_uses_delta_i_reference` 直接解包校验；`cargo test` 269 passed。
 - **复测**：待服务器重建 `gnss-sim` 后按 `start=09:30Z`（PRN 19/20/21/22 同时在空）复跑，结果补记于本节。
+- **δi 修复后复测（17:25Z，600 s，起始贴近实时 UTC）**：12 可见/25 PRN，`C/N0 49.3`，`eph=6768`，但**仍只有 PRN 19 给出 `el`**，`fix=0`。说明手机在 600 s 内未采用广播历书（25 页完整周期 = **750 s**），或高通 GNSS HAL 只使用本地缓存历书。按 2 次止损规则**停止继续修改 GPS 编码**；下一步用 `M2-1` 的 900 s 轮次验证“≥750 s 历书完整周期”假设，并保留 `GnssStatus` 原始记录。
 
 ---
 

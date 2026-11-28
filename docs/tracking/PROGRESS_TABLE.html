@@ -154,8 +154,8 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 637965b</span>
-      <span class="chip">单测 Rust 269 / BE 218 / Py 46 / Web 8</span>
+      <span class="chip">16 信号 · 基线 9726ba3</span>
+      <span class="chip">单测 Rust 269 / BE 246 / Py 46 / Web 8</span>
     </div>
   </header>
 
@@ -175,16 +175,16 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M2-2 · P0</span><span>补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A &amp; GLONASS G1）</span></div>
-        <div class="ndet">GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；P0-1 历书 δi 修复后重建 gnss-sim，GPS 用 start=09:30Z 复测；GLO G1 走停转弯补测（真发需用户明确授权）。</div>
+        <div class="ntop"><span class="tag part">M2-1 · P0</span><span>Mi 10 跨分块 900 s 持续流（BDS B1I / GAL E1 / GLO G1 / GPS L1）</span></div>
+        <div class="ndet">基于 presets/scenes/highway_cruise_900s.json，loop=true + /dev/shm 验证跨 chunk 不掉锁、underflows=0；GPS 900 s 同时验证 750 s 完整历书周期假设。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M2-1 · P0</span><span>Mi 10 跨分块 900 s 持续流（300 s × 3, underflows=0）× 4 信号</span></div>
-        <div class="ndet">基于 presets/scenes/highway_cruise_900s.json 验证跨 chunk 边界不掉锁不中断。</div>
+        <div class="ntop"><span class="tag part">M2-2 · P0</span><span>Mi 10 走停转弯仅剩 GPS L1 C/A</span></div>
+        <div class="ndet">GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 若 900 s 后仍只有 ≤1 颗 el，保留 GnssStatus 并检查高通 HAL 历书注入，不再盲改编码。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M3-6 · P1</span><span>UB482 B3I 双参 SignalGroup &amp; G1/E1 无 OBSVMA 原因排查</span></div>
-        <div class="ndet">查明 CONFIG SIGNALGROUP &lt;g1&gt; &lt;g2&gt; 双参数格式复测 BeiDou B3I；定位 G1/E1 已刷新星历却 OBSVMA=0 的门限/状态原因。</div>
+        <div class="ntop"><span class="tag part">M3-6 · P1</span><span>UB482 副频边界：GSV↔OBSVMA 与主副频交接（禁止 SIGNALGROUP）</span></div>
+        <div class="ndet">先做 G1 纯流采集的 GSV/星历 toe 来源对比，再做 B1I→B3I / G1→G2 / E1→E5b 交接实验；CONFIG SIGNALGROUP 已证伪且会自动保存/重启。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M4-1 · P2</span><span>GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）</span></div>
@@ -372,7 +372,7 @@
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10.1 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>6 星 VARIANCE / shm 6 星历</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 · 3D Fix</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600 s · h 8.4 m</small></div></div></td>
-            <td class="note"><b>Mi 10 静/动 (8/8 星 /dev/shm) PASS；UB482 shm (0-2 uf) 刷新 6 条星历，待查无 reset 与 OBSVMA 输出条件</b><br><span class="next">下一步：M2: Mi 10 900 s &amp; shm 走停转弯；M3-5: 排查 UB482 GLO 出 OBSVMA/PVT 条件</span></td>
+            <td class="note"><b>Mi 10 静/动 (8/8 星) + M2-2 城市走停转弯 PASS（361 历元，h 2.5 m / 3D 30.8 m / Δv +0.00 m/s，0 underflow）；UB482 shm 刷新 6 条星历但无 OBSVMA</b><br><span class="next">下一步：M2-1: Mi 10 900 s 跨分块持续流；M3-5: UB482 GLO GSV↔OBSVMA/星历来源排查</span></td>
           </tr>
           <tr class="sig-row" data-sys="QZSS" data-phone="fail" data-phone-dyn="fail" data-ub482="fail" data-ub482-dyn="na" data-sdr="na">
             <td class="num">14</td>
@@ -443,7 +443,7 @@
           </tr>
           <tr>
             <td class="num"><b>M2</b> · P0</td>
-            <td class="left"><b>Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）</b><br><span class="next">M2-2 走停转弯已完成 GAL E1 (3.8 m) 与 BDS B1I (11.5 m) PASS；P0-0 控制面修复已落地；P0-1 GPS 历书 δi 编码修复（269 tests）待真机复测，GLO G1 待补测</span></td>
+            <td class="left"><b>Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）</b><br><span class="next">M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；P0-0/P0-0b 控制面修复完成，P0-1 GPS 历书 δi 已修但手机仍用缓存历书，GPS 转入 900 s 周期验证</span></td>
             <td class="note">GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
@@ -492,6 +492,18 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-11-28</td>
+            <td class="left"><b>M2-2 · GLONASS G1 城市走停转弯</b></td>
+            <td>10 Msps / loop=true / /dev/shm</td>
+            <td class="note">✅ 8/8 FDMA used，361 历元 truth 匹配，末次水平 2.5 m / 3D 30.8 m / Δv +0.00 m/s；underflows=0，stream_storage=shm</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-28</td>
+            <td class="left"><b>P0-0b · 流式真值边界加固</b></td>
+            <td>backend + tests</td>
+            <td class="note">✅ chunk 边界 UTC 去重、缺失换行修复、同秒目录随机后缀、0.1 s 对齐 epsilon；新增 3 例，本地后端 200 / 服务器 246 passed</td>
+          </tr>
           <tr>
             <td class="num">2026-11-28</td>
             <td class="left"><b>M2-3 · TTFF/hAcc 基准脚本</b></td>
