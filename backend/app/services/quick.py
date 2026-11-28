@@ -7,6 +7,7 @@ transmitter.  The console only has to send a location and a motion type.
 from __future__ import annotations
 
 import csv
+import math
 import os
 import re
 import shutil
@@ -32,6 +33,7 @@ LIVE_CHUNK_S = 300.0
 LIVE_PREBUFFER = 1
 LIVE_MAX_AHEAD = 3
 LIVE_TX_CAP_S = 8 * 3600.0
+STREAM_STORAGE_WARN = "[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/"
 
 # RF carrier and minimum sample rate per single-system signal.  The sample
 # rate has to cover the primary-code main lobe, otherwise the IQ aliases.
@@ -314,6 +316,24 @@ def start(req: dict[str, Any]) -> dict:
     return _public(session)
 
 
+def _align_route_duration(meta_traj: dict[str, Any], duration: float) -> float:
+    """Fit a non-streaming route to gnss-sim's 0.1 s duration grid.
+
+    The trajectory CSV is sampled at 10 Hz, so a route can end on a
+    non-multiple such as ``365.096 s`` while ``--duration`` is ``365.1 s``.
+    Round the requested duration up and keep a short stationary tail so the
+    simulator never sees a trajectory that ends just before ``--duration``.
+    """
+    aligned = math.ceil(float(meta_traj["duration_s"]) * 10.0) / 10.0
+    if aligned > duration + 1e-9:
+        duration = aligned
+    if duration + 0.2 > float(meta_traj["duration_s"]):
+        extended = trajectory.extend_hold(Path(meta_traj["path"]), duration + 0.2)
+        if extended > 0.0:
+            meta_traj["duration_s"] = max(float(meta_traj["duration_s"]), extended)
+    return duration
+
+
 def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     doc = defaults.load()
     meta = defaults.resolve_ephemeris()
@@ -460,14 +480,11 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
             treq, hold_s=route_hold_s
         )
         if not params["loop"]:
-            # Non-streaming jobs must cover the whole route; extend the
-            # duration rather than silently truncating the motion.
-            if meta_traj["duration_s"] > duration + 1e-9:
-                duration = float(meta_traj["duration_s"])
-                params["duration_s"] = duration
-            if duration > meta_traj["duration_s"] + 1e-9:
-                trajectory.extend_hold(Path(meta_traj["path"]), duration)
-                meta_traj["duration_s"] = duration
+            # Non-streaming jobs must cover the whole route; align to the
+            # 0.1 s truth grid and keep a tail hold instead of silently
+            # truncating the motion.
+            duration = _align_route_duration(meta_traj, duration)
+            params["duration_s"] = duration
         params["trajectory"] = meta_traj["path"]
         params["trajectory_id"] = meta_traj["id"]
         params["preset"] = preset
@@ -641,6 +658,29 @@ def _plan_chunk(
     return {"lat": params["lat"], "lon": params["lon"], "alt": params["alt"]}
 
 
+def _publish_live_truth(build: Path, stream_dir: Path, index: int) -> None:
+    """Keep one continuous ``truth.csv`` for the whole live stream.
+
+    Each chunk is generated with its own absolute start time but a fresh
+    ``truth.csv``.  Appending every chunk after the first (dropping only the
+    repeated header) preserves all epochs; receivers are matched by UTC.
+    """
+    src = build / "truth.csv"
+    if not src.exists():
+        return
+    dst = stream_dir / "truth.csv"
+    if index > 0 and dst.exists():
+        with (
+            src.open("r", encoding="utf-8", newline="") as fin,
+            dst.open("a", encoding="utf-8", newline="") as fout,
+        ):
+            next(fin, None)  # skip the repeated header
+            shutil.copyfileobj(fin, fout)
+        src.unlink()
+    else:
+        os.replace(src, dst)
+
+
 def _generate_live_chunk(
     params: dict[str, Any],
     plan: dict[str, Any],
@@ -750,7 +790,8 @@ def _generate_live_chunk(
     target = stream_dir / f"chunk_{index + 1:06d}.iq"
     os.replace(iq, target.with_suffix(".iq.tmp"))
     os.replace(target.with_suffix(".iq.tmp"), target)
-    for name in ("truth.csv", "manifest.json", "rf.sigmf-meta"):
+    _publish_live_truth(build, stream_dir, index)
+    for name in ("manifest.json", "rf.sigmf-meta"):
         src = build / name
         if src.exists():
             os.replace(src, stream_dir / name)
@@ -865,6 +906,24 @@ def _spawn_live_tx(
     return proc
 
 
+def _choose_stream_dir(shm: Path, tmp_dir: Path, need_bytes: int, stamp: str) -> tuple[Path, str]:
+    """Pick tmpfs when it can hold the whole live window, else disk tmp/."""
+    try:
+        shm_ok = shm.is_dir() and shutil.disk_usage(shm).free > need_bytes
+    except OSError:
+        shm_ok = False
+    root = shm if shm_ok else tmp_dir
+    return root / f"gnss_live_{stamp}", "shm" if shm_ok else "disk"
+
+
+def _note_stream_storage(stream_dir: Path, storage: str, need_bytes: int) -> None:
+    """Make a disk fallback visible in generate.log (it causes underflows)."""
+    if storage == "shm":
+        return
+    with (stream_dir / "generate.log").open("a", encoding="utf-8") as log:
+        log.write(f"{STREAM_STORAGE_WARN} (need {need_bytes} bytes)\n")
+
+
 def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> None:
     """Generate time-continuous chunks and stream them until stopped."""
     stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
@@ -875,19 +934,17 @@ def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> N
     shm = Path("/dev/shm")
     chunk_s = float(params.get("chunk_s", LIVE_CHUNK_S))
     chunk_bytes = cleanup.estimate_iq_bytes(chunk_s, float(params["fs"]))
-    try:
-        # The loop keeps up to LIVE_MAX_AHEAD chunks queued plus the one the
-        # transmitter is currently draining, so budget for all of them.
-        need_bytes = (LIVE_MAX_AHEAD + 1) * chunk_bytes + 1024**3
-        shm_ok = shm.is_dir() and shutil.disk_usage(shm).free > need_bytes
-    except OSError:
-        shm_ok = False
+    # The loop keeps up to LIVE_MAX_AHEAD chunks queued plus the one the
+    # transmitter is currently draining, so budget for all of them.
+    need_bytes = (LIVE_MAX_AHEAD + 1) * chunk_bytes + 1024**3
     # Chunks live in tmp/ (or tmpfs); only the small truth/log files are kept
     # in runs/.  This keeps the run directory small and movable.
-    stream_dir = (shm if shm_ok else layout.tmp) / f"gnss_live_{stamp}"
+    stream_dir, stream_storage = _choose_stream_dir(shm, layout.tmp, need_bytes, stamp)
     shutil.rmtree(stream_dir, ignore_errors=True)
     stream_dir.mkdir(parents=True, exist_ok=True)
     session["stream_dir"] = str(stream_dir)
+    session["stream_storage"] = stream_storage
+    _note_stream_storage(stream_dir, stream_storage, need_bytes)
     _set_state(
         session,
         state="generating",
@@ -1007,6 +1064,7 @@ def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> N
                     "created_at": session.get("created_at"),
                     "ended_at": _now(),
                     "chunks": index,
+                    "stream_storage": stream_storage,
                     "params": {
                         key: value
                         for key, value in params.items()
