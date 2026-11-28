@@ -56,6 +56,16 @@
   }
   .stat .bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
   .stat.accent { background: linear-gradient(135deg, #eff6ff, #ffffff); border-color: #bfdbfe; }
+  .next-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 12px; padding: 16px 20px; background: #fcfdff;
+  }
+  .next-item {
+    border: 1px solid var(--line); border-left: 4px solid var(--accent);
+    border-radius: 10px; padding: 11px 14px; background: #fff;
+  }
+  .next-item .ntop { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; }
+  .next-item .ndet { color: var(--muted); font-size: 12px; margin-top: 4px; }
   .search-input {
     margin-left: auto; border: 1px solid #cbd5e1; background: #fff; color: var(--ink);
     border-radius: 999px; padding: 5px 12px; font-size: 12px; min-width: 210px;
@@ -144,7 +154,7 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 42b8179</span>
+      <span class="chip">16 信号 · 基线 e874f1b</span>
       <span class="chip">单测 Rust 268 / BE 184 / Py 21 / Web 8</span>
     </div>
   </header>
@@ -156,6 +166,31 @@
     <div class="stat"><div class="label">UB482 静态</div><div class="value">2 / 16</div><div class="hint">已过：GPS L1 C/A · BeiDou B1I（授权 10 项）</div><div class="bar"><span style="width:20%"></span></div></div>
     <div class="stat"><div class="label">Mi 10 静态</div><div class="value">4 / 16</div><div class="hint">已过：GPS L1 / Galileo E1 / BeiDou B1I / GLONASS G1（支持 8 项）</div><div class="bar"><span style="width:100%"></span></div></div>
     <div class="stat"><div class="label">Mi 10 动态</div><div class="value">4 / 16</div><div class="hint">600 s 路线 PASS 4/4；M2 推进 900 s &amp; 走停转弯</div><div class="bar"><span style="width:100%"></span></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>当前立即可执行的下一步（Next Up · 任意 Agent 接手入口）</h2>
+      <div class="sub">每次完成功能或实测后必须同步 <code>EVIDENCE_LOG.md</code> + <code>BACKLOG.md</code> + <code>status.json</code> → 重跑 <code>render_progress.py --check</code></div>
+    </div>
+    <div class="next-grid">
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M2-2 · P0</span><span>补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A &amp; GLONASS G1）</span></div>
+        <div class="ndet">GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；剩余 2 项先解决流式模式 truth.csv 拼接并改用 /dev/shm (loop=true) 或提高增益复测。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M2-1 · P0</span><span>Mi 10 跨分块 900 s 持续流（300 s × 3, underflows=0）× 4 信号</span></div>
+        <div class="ndet">基于 presets/scenes/highway_cruise_900s.json 验证 chunk 边界不掉锁不中断。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M3-6 · P1</span><span>UB482 B3I 双参 SignalGroup &amp; G1/E1 无 OBSVMA 原因排查</span></div>
+        <div class="ndet">查明 CONFIG SIGNALGROUP &lt;g1&gt; &lt;g2&gt; 双参数格式复测 BeiDou B3I；定位 G1/E1 已刷新星历却 OBSVMA=0 的门限/状态原因。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M4-1 · P2</span><span>GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）</span></div>
+        <div class="ndet">离线脚本即可完成，不依赖手机与 UB482，把 gnss_sdr.dynamic 全线推至 11/16 PASS。</div>
+      </div>
+    </div>
   </section>
 
   <section class="card">

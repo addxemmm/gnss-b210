@@ -43,6 +43,8 @@ def test_render_and_check_roundtrip(tmp_path: Path) -> None:
     assert "data-filter-sys" in html_text
     assert "UB482_PASS" in html_text
     assert "sig-search" in html_text
+    assert "当前立即可执行的下一步" in html_text
+    assert "Next Up" in md_text
 
     assert render_progress.run(REAL_STATUS, tmp_path, check=True) == 0
 

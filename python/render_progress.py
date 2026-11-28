@@ -103,6 +103,14 @@ def validate_status(data: dict) -> SummaryMetrics:
     if not data["changelog"]:
         raise ValueError("changelog must not be empty")
 
+    next_up = data.get("next_up", [])
+    if not isinstance(next_up, list):
+        raise ValueError("next_up must be a list")
+    for item in next_up:
+        for k in ("id", "priority", "title", "detail"):
+            if k not in item:
+                raise ValueError(f"next_up item missing key: {k}")
+
     return SummaryMetrics(
         total=len(signals),
         code_pass=sum(1 for s in signals if s["code"] == "pass"),
@@ -205,6 +213,29 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
           </tr>"""
         )
 
+    next_up_cards = []
+    for item in data.get("next_up", []):
+        next_up_cards.append(
+            f"""      <div class="next-item">
+        <div class="ntop"><span class="tag part">{_esc(item['id'])} · {_esc(item['priority'])}</span><span>{_esc(item['title'])}</span></div>
+        <div class="ndet">{_esc(item['detail'])}</div>
+      </div>"""
+        )
+    next_up_section = (
+        f"""
+  <section class="card">
+    <div class="card-head">
+      <h2>当前立即可执行的下一步（Next Up · 任意 Agent 接手入口）</h2>
+      <div class="sub">每次完成功能或实测后必须同步 <code>EVIDENCE_LOG.md</code> + <code>BACKLOG.md</code> + <code>status.json</code> → 重跑 <code>render_progress.py --check</code></div>
+    </div>
+    <div class="next-grid">
+{chr(10).join(next_up_cards)}
+    </div>
+  </section>"""
+        if next_up_cards
+        else ""
+    )
+
     return f"""<!DOCTYPE html>
 <!-- AUTO-GENERATED FROM docs/tracking/status.json BY python/render_progress.py. DO NOT EDIT DIRECTLY. -->
 <html lang="zh-CN">
@@ -263,6 +294,16 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
   }}
   .stat .bar > span {{ display: block; height: 100%; background: var(--accent); border-radius: 999px; }}
   .stat.accent {{ background: linear-gradient(135deg, #eff6ff, #ffffff); border-color: #bfdbfe; }}
+  .next-grid {{
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 12px; padding: 16px 20px; background: #fcfdff;
+  }}
+  .next-item {{
+    border: 1px solid var(--line); border-left: 4px solid var(--accent);
+    border-radius: 10px; padding: 11px 14px; background: #fff;
+  }}
+  .next-item .ntop {{ display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; }}
+  .next-item .ndet {{ color: var(--muted); font-size: 12px; margin-top: 4px; }}
   .search-input {{
     margin-left: auto; border: 1px solid #cbd5e1; background: #fff; color: var(--ink);
     border-radius: 999px; padding: 5px 12px; font-size: 12px; min-width: 210px;
@@ -359,6 +400,7 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
     <div class="stat"><div class="label">Mi 10 静态</div><div class="value">{metrics.phone_static_pass} / {metrics.total}</div><div class="hint">已过：{_esc(phone_pass_label)}（支持 {phone_supported} 项）</div><div class="bar"><span style="width:{_pct(metrics.phone_static_pass, 4)}%"></span></div></div>
     <div class="stat"><div class="label">Mi 10 动态</div><div class="value">{metrics.phone_dynamic_pass} / {metrics.total}</div><div class="hint">600 s 路线 PASS {metrics.phone_dynamic_pass}/4；M2 推进 900 s &amp; 走停转弯</div><div class="bar"><span style="width:{_pct(metrics.phone_dynamic_pass, 4)}%"></span></div></div>
   </section>
+{next_up_section}
 
   <section class="card">
     <div class="card-head">
@@ -534,13 +576,24 @@ def render_markdown(data: dict, metrics: SummaryMetrics) -> str:
         f"| Mi 10 静态 | **{metrics.phone_static_pass} / {metrics.total}** | GPS L1 / Galileo E1 / BeiDou B1I / GLONASS G1 |",
         f"| Mi 10 动态 | **{metrics.phone_dynamic_pass} / {metrics.total}** | 4 信号均已通过 600 s 路线验证 |",
         "",
-        "## 2. 16 信号三维验证矩阵（静 / 动）",
+        "## 2. 当前下一步优先事项（Next Up）",
+        "",
+    ]
+    for item in data.get("next_up", []):
+        lines.append(f"- **[{item['id']} · {item['priority']}] {item['title']}**：{item['detail']}")
+    if not data.get("next_up"):
+        lines.append("- 见 [BACKLOG.md](BACKLOG.md)")
+    lines.extend(
+        [
+            "",
+            "## 3. 16 信号三维验证矩阵（静 / 动）",
         "",
         "图例：`✅` 通过 · `🟡` 部分通过/待测 · `⛔` 阻塞/未通过 · `—` 硬件不支持",
         "",
         "| # | 信号 | 频点 MHz | 代码 | 自检 | GNSS-SDR (静/动) | UB482 (静/动) | Mi 10 (静/动) | 当前结论 / 下一步 |",
         "|---:|---|---:|:---:|:---:|---|---|---|---|",
-    ]
+        ]
+    )
     for sig in data["signals"]:
         c_sym = MD_SYMBOL_MAP[sig["code"]]
         sc_sym = MD_SYMBOL_MAP[sig["self_check"]]
@@ -554,7 +607,7 @@ def render_markdown(data: dict, metrics: SummaryMetrics) -> str:
     lines.extend(
         [
             "",
-            "## 3. 分阶段里程碑 (M1–M6)",
+            "## 4. 分阶段里程碑 (M1–M6)",
             "",
             "| 里程碑 | 优先级 | 目标 | 验收标准 | 状态 |",
             "|---|---|---|---|---|",
@@ -568,7 +621,7 @@ def render_markdown(data: dict, metrics: SummaryMetrics) -> str:
     lines.extend(
         [
             "",
-            "## 4. 验证与变更日志",
+            "## 5. 验证与变更日志",
             "",
             "| 日期 | 项目 | 模式 | 结果 |",
             "|---|---|---|---|",

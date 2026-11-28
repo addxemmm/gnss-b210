@@ -1,6 +1,18 @@
 # GNSS-B210 文档总索引 (`docs/INDEX.md`)
 
-> 任何新会话或自动化 Agent（如 OpenCode + DeepSeek）进入仓库前，先读 [AGENTS.md](../AGENTS.md)，再按下方角色索引定位所需文档。
+> 任何新会话或自动化 Agent（如 Antigravity / OpenCode + DeepSeek / Claude Code / Codex）进入仓库前，先读 [AGENTS.md](../AGENTS.md)（若存在）与下方交接铁律，再按角色索引定位所需文档。
+
+## 0. 任意 Agent 交接与收尾铁律（必读）
+
+- **接手先看什么**：
+  1. 看 [`tracking/PROGRESS_TABLE.html`](tracking/PROGRESS_TABLE.html)（或 [`tracking/PROGRESS_TABLE.md`](tracking/PROGRESS_TABLE.md)）顶部的 **「当前立即可执行的下一步（Next Up）」** 与 16 信号矩阵；
+  2. 看 [`tracking/BACKLOG.md`](tracking/BACKLOG.md) 顶部的 **「Next Up」** 与对应里程碑任务卡（M2→M3→M4→M5→M6）。
+- **收尾必做什么（未同步视为未完成）**：
+  1. 若开过射频发射，确认停发且 `pgrep -a gnss-tx` 为空（`NO_TX`）；
+  2. 实测数据记入 [`testing/EVIDENCE_LOG.md`](testing/EVIDENCE_LOG.md)；
+  3. 更新 [`tracking/BACKLOG.md`](tracking/BACKLOG.md) 进度与 Next Up；
+  4. 更新 [`tracking/status.json`](tracking/status.json)（信号状态、`milestones`、`changelog`、`next_up`、`git_baseline`）并执行 `python python/render_progress.py && python python/render_progress.py --check` 刷新 HTML/MD；
+  5. 跑通对应单测，提交 `main` 并推送 `origin` 与 `deploy`。
 
 ## 1. 进度与可执行任务（唯一入口）
 

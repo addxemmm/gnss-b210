@@ -1,12 +1,27 @@
 # 可执行开发与验证任务卡 (`BACKLOG.md`)
 
 > **执行顺序铁律**：按里程碑 **M2（Mi 10 优先）→ M3（UB482 串口修复与验收）→ M4 → M5 → M6** 推进。
-> 每完成一个任务卡：
-> 1. 跑完卡片中的「验证命令」并确认全部通过；
-> 2. 把实测数字写入 [`../testing/EVIDENCE_LOG.md`](../testing/EVIDENCE_LOG.md)；
-> 3. 更新 [`status.json`](status.json) 后运行 `python python/render_progress.py` 与 `python python/render_progress.py --check`。
+>
+> ### 🔁 任意 Agent 收尾强制同步协议（Done-Means-Synced）
+> **不论使用 Antigravity / OpenCode / DeepSeek / Claude Code / Codex，每完成一项功能开发、Bug 修复或真机实测，收尾前必须同步完成以下 5 步，否则不算完成**：
+> 1. 确认硬件安全：调用 `POST /api/v1/quick/stop`，确认服务器 `pgrep -a gnss-tx` 为空（`NO_TX`）。
+> 2. 写入实测证据：将真实数据、采样率、误差、underflows 与根因记入 [`../testing/EVIDENCE_LOG.md`](../testing/EVIDENCE_LOG.md)。
+> 3. 更新进度数据源：更新 [`status.json`](status.json)（信号状态/备注、里程碑状态、`changelog`、**`next_up` 下一步清单**、`git_baseline`），随后执行 `python python/render_progress.py` 与 `python python/render_progress.py --check` 自动刷新 [`PROGRESS_TABLE.html`](PROGRESS_TABLE.html) 与 [`PROGRESS_TABLE.md`](PROGRESS_TABLE.md)。
+> 4. 更新计划任务书：在本文件 [`BACKLOG.md`](BACKLOG.md) 勾选已完成任务卡、写入最新实测数值，并刷新下方 **「🎯 当前状态与立即可执行的下一步（Next Up）」**（若本地存在未入库的 `AGENTS.md`，一并更新其当前基线指针）。
+> 5. 校验与双端推送：跑通相关单测后，按 Conventional Commits 提交至 `main` 并推送 `origin main`（GitHub）与 `deploy main`（Linux 服务器）。
 >
 > **严禁在未确认物理衰减连接（≥40 dB 传导/屏蔽）和 FPGA MD5 时开启真实发射（`--tx` / `tx=true`）。**
+
+---
+
+## 🎯 当前状态与立即可执行的下一步（Next Up）
+
+> **当前基线**：`e874f1b`（2026-11-28 Wave 2）· 代码实现 **16/16** · 自研自检 **16/16** · GNSS-SDR **11/16** · Mi 10 静/动 **4/4**（`M2-2` 走停转弯已完成 GAL E1 `3.8 m` & BDS B1I `11.5 m`）· UB482 **2/16**（GPS L1 `5.2 m` + BDS B1I `4.2 m`；`/dev/shm` 已释放至 `16G` 可用；`M3-6` 4/5 副频边界已界定）。
+
+1. **`[M2-2 · P0]` 补全 Mi 10 城市走停转弯剩余 2 信号（GPS L1 C/A & GLONASS G1）**：排查/修复流式多段 `truth.csv` 拼接（当前 `loop=true` 会覆盖旧段 `truth.csv`），改用 `/dev/shm` 零 underflow 或提高增益补通 2 项。
+2. **`[M2-1 · P0]` Mi 10 跨分块 900 s 持续流（300 s × 3, `underflows=0`）× 4 信号**：基于 `presets/scenes/highway_cruise_900s.json` 验证跨分块边界不掉锁不中断。
+3. **`[M3-6 / M3-4 / M3-5 · P1]` UB482 `BeiDou B3I` 双参切换 & G1/E1 无 `OBSVMA` 排查**：查明 `CONFIG SIGNALGROUP <g1> <g2>` 双参数格式复测 B3I；定位 G1/E1 已解新星历却无 `OBSVMA` 的门限/状态原因。
+4. **`[M4-1 · P2]` GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）**：纯离线批处理，不占手机与 UB482，把 `gnss_sdr.dynamic` 全线推至 11/16 PASS。
 
 ---
 

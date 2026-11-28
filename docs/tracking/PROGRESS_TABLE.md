@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-28` · 基线提交：`42b8179` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-28` · 基线提交：`e874f1b` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -15,7 +15,14 @@
 | Mi 10 静态 | **4 / 16** | GPS L1 / Galileo E1 / BeiDou B1I / GLONASS G1 |
 | Mi 10 动态 | **4 / 16** | 4 信号均已通过 600 s 路线验证 |
 
-## 2. 16 信号三维验证矩阵（静 / 动）
+## 2. 当前下一步优先事项（Next Up）
+
+- **[M2-2 · P0] 补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A & GLONASS G1）**：GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；剩余 2 项先解决流式模式 truth.csv 拼接并改用 /dev/shm (loop=true) 或提高增益复测。
+- **[M2-1 · P0] Mi 10 跨分块 900 s 持续流（300 s × 3, underflows=0）× 4 信号**：基于 presets/scenes/highway_cruise_900s.json 验证 chunk 边界不掉锁不中断。
+- **[M3-6 · P1] UB482 B3I 双参 SignalGroup & G1/E1 无 OBSVMA 原因排查**：查明 CONFIG SIGNALGROUP <g1> <g2> 双参数格式复测 BeiDou B3I；定位 G1/E1 已刷新星历却 OBSVMA=0 的门限/状态原因。
+- **[M4-1 · P2] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）**：离线脚本即可完成，不依赖手机与 UB482，把 gnss_sdr.dynamic 全线推至 11/16 PASS。
+
+## 3. 16 信号三维验证矩阵（静 / 动）
 
 图例：`✅` 通过 · `🟡` 部分通过/待测 · `⛔` 阻塞/未通过 · `—` 硬件不支持
 
@@ -38,7 +45,7 @@
 | 15 | **GLONASS G2 C/A** | 1246.0 | ✅ | ✅ | ✅ 25.9 m (7 星) / 🟡 未跑 | 🟡 单发 OBS=0 (0 uf) / 🟡 待静态 | — 1246 未见 / — 不支持 L2 | GNSS-SDR PASS；UB482 1246 MHz 10 Msps 零 underflow 单发 120 s OBS=0（需 G1+G2?）；Mi 10 不支持；下一步：M4: GNSS-SDR 动态；M6: 双发 G1+G2 验证 UB482 |
 | 16 | **BeiDou B2I** | 1207.14 | ✅ | ✅ | ✅ 66.7 m* (基带等效) / 🟡 未跑 | 🟡 单发 OBS=0 (0 uf) / 🟡 待静态 | — 1207 未见 / — 不支持 B2I | GNSS-SDR 基带等效 PASS；UB482 1207.14 MHz 零 underflow 单发 120 s OBS=0；Mi 10 不支持；下一步：M4: GNSS-SDR 动态；M6: 双发 B1I+B2I 验证 UB482 |
 
-## 3. 分阶段里程碑 (M1–M6)
+## 4. 分阶段里程碑 (M1–M6)
 
 | 里程碑 | 优先级 | 目标 | 验收标准 | 状态 |
 |---|---|---|---|---|
@@ -49,7 +56,7 @@
 | **M5** | P3 | Web 控制台多 SDR 能力联动与第二个非 UHD 驱动实现 | 前端接入 /api/v1/devices 能力边界拦截；C++ SdrSink 新增一个实际驱动及单测 | 🟡 |
 | **M6** | P4 | 硬件扩展：PocketSDR / UM980 新信号验收 & 双 LO（双 B210 / X310）真双频同发 | L1C/B1C/B2a/B2b 独立接收端到端 PASS；真实 L1+L5 双频同发让手机捕获副频 | ⛔ |
 
-## 4. 验证与变更日志
+## 5. 验证与变更日志
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
