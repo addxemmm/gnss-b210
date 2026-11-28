@@ -32,7 +32,10 @@ _health_cache: tuple[float, dict] | None = None
 LIVE_CHUNK_S = 300.0
 LIVE_PREBUFFER = 1
 LIVE_MAX_AHEAD = 3
-LIVE_TX_CAP_S = 8 * 3600.0
+# Safety cap for unattended live playback.  Normal validation sessions are
+# stopped explicitly after 60-300 s; this only keeps an orphaned process from
+# transmitting for hours.
+LIVE_TX_CAP_S = 30 * 60.0
 STREAM_STORAGE_WARN = "[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/"
 
 # RF carrier and minimum sample rate per single-system signal.  The sample

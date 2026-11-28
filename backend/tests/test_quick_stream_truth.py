@@ -34,6 +34,11 @@ def _read_truth(path: Path) -> list[str]:
     return path.read_text(encoding="utf-8").splitlines()
 
 
+def test_live_tx_cap_is_a_short_safety_limit() -> None:
+    # Long unattended deception is out of scope; the cap only bounds leaks.
+    assert quick.LIVE_TX_CAP_S <= 1800.0
+
+
 def test_first_chunk_installs_truth(tmp_path: Path) -> None:
     build = tmp_path / "build"
     stream = tmp_path / "stream"
