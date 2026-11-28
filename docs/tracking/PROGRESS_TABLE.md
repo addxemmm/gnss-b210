@@ -60,7 +60,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
-| 2026-11-28 | Wave 3 · P0-0 控制面流式真值修复 | backend + tests | ✅ 多 chunk truth.csv 连续拼接（仅首块写表头，后续追加数据行，UTC/TOW 绝对时标连续）；✅ 非流式路线时长 ceil 到 0.1 s 并 extend_hold(+0.2 s) 杜绝 365.096 vs 365.1 报错；✅ /quick/status 与 run.json 暴露 stream_storage=shm|disk，磁盘回落写 generate.log [WARN]；新增 test_quick_stream_truth.py 13 例，本地后端全量 197 passed |
+| 2026-11-28 | Wave 3 · P0-0 控制面流式真值修复 | backend + tests | ✅ 多 chunk truth.csv 连续拼接（仅首块写表头，后续追加数据行，UTC/TOW 绝对时标连续）；✅ 非流式路线时长 ceil 到 0.1 s 并 extend_hold(+0.2 s) 杜绝 365.096 vs 365.1 报错；✅ /quick/status 与 run.json 暴露 stream_storage=shm|disk，磁盘回落写 generate.log [WARN]；新增 test_quick_stream_truth.py 13 例（本地 197 / 服务器 218 passed），doctor OK，NO_TX |
 | 2026-11-28 | Wave 2 · /dev/shm 实测 & Mi 10 走停转弯 | M2-2 + M3-4/5/6 | ✅ M2-2 GAL E1 (3.8 m / 58 历元) 与 BDS B1I (11.5 m / 227 历元) 走停转弯 PASS；✅ 清理 /dev/shm 至 16G 后 GLO G1 (0–2 uf) 同期 Mi 10 8/8 3D Fix、UB482 刷新 6 条星历；✅ GAL E1 20.46M 刷新 PRN 26 星历；M3-6 实测 B2I/G2/E5b/L1→L2C 单发均 OBSVMA=0 |
 | 2026-11-28 | 屏蔽箱双机联动实测 · GPS/B1I/E1/G1/QZSS | Mi 10 + UB482 COM5 | ✅ M3-1 串口探针完成 (19 pytest)；✅ UB482 GPS L1 (5.2 m) & BeiDou B1I (4.2 m / 6 星历) 3D Fix PASS；🟡 UB482 G1 锁定 6/6 星解出莫斯科坐标 8 m (489 underflow 触发 VARIANCE)；UB482 E1 5 Msps 解出 2 星历、QZSS 解出 PRN 34/35 星历；Mi 10 B1I/E1/G1 3D Fix PASS |
 | 2026-11-28 | M1 重构 + UB482 COM5 实测诊断 | 工程 / 串口 | ✅ 清理旧参考目录，建立 status.json SSOT 流水线；COM5 实测推翻 MASK 假设（MASK -0.0），确认 GPSEPHEMA 残留 17 条旧星历、ANTENNAA=OFF，制定 Mi 10 优先 + UB482 分阶段计划 |

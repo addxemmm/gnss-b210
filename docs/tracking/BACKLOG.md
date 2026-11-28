@@ -38,7 +38,7 @@
   1. **多 chunk 拼接 `truth.csv`**：`_publish_live_truth()` 在 `index == 0` 或 `stream_dir/truth.csv` 不存在时 `os.replace()`；后续块跳过 `src` 表头、仅追加数据行。`utc/gps_tow` 为各块绝对时标，`receiver_probe.py --truth` 可跨块按 UTC 匹配（`elapsed_s` 仍是块内相对值）。`manifest.json` / `rf.sigmf-meta` 保持原覆盖逻辑。
   2. **路线时长 0.1 s 向上对齐**：`_align_route_duration()` 用 `math.ceil(meta.duration_s * 10) / 10` 抬升 `--duration`，并在 `duration + 0.2 > meta.duration_s` 时 `trajectory.extend_hold(path, duration + 0.2)`，已消除 `trajectory ends at 365.096 s but --duration is 365.1 s`。
   3. **暴露 `stream_storage`**：`_choose_stream_dir()` 返回 `("shm"|"disk")`；`_run_live()` 写入 `session["stream_storage"]`（`/quick/status` 可见）与 `run.json.stream_storage`；回落磁盘时 `generate.log` 写入 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/ (need <N> bytes)`。
-- **验证结果**：`backend/tests/test_quick_stream_truth.py` 13 passed；本地后端全量 `197 passed`；`ruff check` 全绿。服务器部署验收：TODO（待 `deploy main` 后执行下方命令）。
+- **验证结果**：`backend/tests/test_quick_stream_truth.py` 13 passed；本地后端全量 `197 passed`；服务器部署后 `backend/.venv/bin/pytest -q` **218 passed**；`ruff check` 全绿；`./scripts/doctor.sh` **OK**（FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`、B210 `2548123` SuperSpeed、8080 由 `gnss-web` 持有）；重启后 `/quick/status` 正常且 `pgrep -a gnss-tx` 为空（`NO_TX`）。
 - **验证命令与 PASS 门禁**：
   ```bash
   # 本地快速单测 + 服务器全量后端测试与部署

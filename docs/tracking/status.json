@@ -10,7 +10,7 @@
   },
   "test_counts": {
     "rust": 268,
-    "backend": 197,
+    "backend": 218,
     "python": 21,
     "web": 8
   },
@@ -567,7 +567,7 @@
       "date": "2026-11-28",
       "item": "Wave 3 · P0-0 控制面流式真值修复",
       "mode": "backend + tests",
-      "result": "✅ 多 chunk truth.csv 连续拼接（仅首块写表头，后续追加数据行，UTC/TOW 绝对时标连续）；✅ 非流式路线时长 ceil 到 0.1 s 并 extend_hold(+0.2 s) 杜绝 365.096 vs 365.1 报错；✅ /quick/status 与 run.json 暴露 stream_storage=shm|disk，磁盘回落写 generate.log [WARN]；新增 test_quick_stream_truth.py 13 例，本地后端全量 197 passed"
+      "result": "✅ 多 chunk truth.csv 连续拼接（仅首块写表头，后续追加数据行，UTC/TOW 绝对时标连续）；✅ 非流式路线时长 ceil 到 0.1 s 并 extend_hold(+0.2 s) 杜绝 365.096 vs 365.1 报错；✅ /quick/status 与 run.json 暴露 stream_storage=shm|disk，磁盘回落写 generate.log [WARN]；新增 test_quick_stream_truth.py 13 例（本地 197 / 服务器 218 passed），doctor OK，NO_TX"
     },
     {
       "date": "2026-11-28",
