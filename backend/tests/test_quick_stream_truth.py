@@ -72,6 +72,48 @@ def test_later_chunks_append_without_repeating_the_header(tmp_path: Path) -> Non
     assert sum(1 for line in lines if line == HEADER) == 1
 
 
+def test_boundary_epoch_is_not_duplicated(tmp_path: Path) -> None:
+    build = tmp_path / "build"
+    stream = tmp_path / "stream"
+    stream.mkdir()
+    _write_truth(
+        stream / "truth.csv",
+        ["2026-11-28T00:04:59.900Z", "2026-11-28T00:05:00.000Z"],
+    )
+    _write_truth(
+        build / "truth.csv",
+        ["2026-11-28T00:05:00.000Z", "2026-11-28T00:05:00.100Z"],
+    )
+
+    quick._publish_live_truth(build, stream, 1)
+
+    epochs = [line.split(",")[0] for line in _read_truth(stream / "truth.csv")[1:]]
+    assert epochs == [
+        "2026-11-28T00:04:59.900Z",
+        "2026-11-28T00:05:00.000Z",
+        "2026-11-28T00:05:00.100Z",
+    ]
+
+
+def test_append_repairs_a_missing_trailing_newline(tmp_path: Path) -> None:
+    build = tmp_path / "build"
+    stream = tmp_path / "stream"
+    stream.mkdir()
+    dst = stream / "truth.csv"
+    dst.write_text(
+        HEADER + "\n2026-11-28T00:05:00.000Z,2446,100000.000,0.0,1.0,2.0,3.0",
+        encoding="utf-8",
+    )
+    _write_truth(build / "truth.csv", ["2026-11-28T00:05:00.100Z"])
+
+    quick._publish_live_truth(build, stream, 1)
+
+    rows = _read_truth(dst)
+    assert len(rows) == 3
+    assert rows[1].endswith("3.0")
+    assert rows[2].startswith("2026-11-28T00:05:00.100Z,")
+
+
 def test_later_chunk_replaces_when_stream_truth_is_missing(tmp_path: Path) -> None:
     build = tmp_path / "build"
     stream = tmp_path / "stream"
@@ -128,6 +170,16 @@ def test_route_duration_keeps_a_longer_requested_duration(tmp_path: Path) -> Non
     assert meta["duration_s"] == pytest.approx(400.2)
     rows = path.read_text(encoding="utf-8").splitlines()
     assert float(rows[-1].split(",")[0]) == pytest.approx(400.2)
+
+
+def test_route_duration_keeps_grid_values_stable(tmp_path: Path) -> None:
+    path = tmp_path / "traj.csv"
+    _write_trajectory(path, 365.0)
+    meta = {"path": str(path), "duration_s": 365.00000000000006}
+
+    duration = quick._align_route_duration(meta, 365.00000000000006)
+
+    assert duration == pytest.approx(365.0)
 
 
 def test_route_duration_does_not_truncate_existing_tail(tmp_path: Path) -> None:

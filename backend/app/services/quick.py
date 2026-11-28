@@ -324,7 +324,7 @@ def _align_route_duration(meta_traj: dict[str, Any], duration: float) -> float:
     Round the requested duration up and keep a short stationary tail so the
     simulator never sees a trajectory that ends just before ``--duration``.
     """
-    aligned = math.ceil(float(meta_traj["duration_s"]) * 10.0) / 10.0
+    aligned = math.ceil(round(float(meta_traj["duration_s"]) * 10.0, 6) - 1e-9) / 10.0
     if aligned > duration + 1e-9:
         duration = aligned
     if duration + 0.2 > float(meta_traj["duration_s"]):
@@ -658,24 +658,54 @@ def _plan_chunk(
     return {"lat": params["lat"], "lon": params["lon"], "alt": params["alt"]}
 
 
+def _last_truth_utc(path: Path) -> str | None:
+    """Read the last UTC value already present in a truth CSV."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - 8192))
+            tail = handle.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in reversed(tail.splitlines()):
+        if line and not line.startswith("utc,"):
+            return line.split(",", 1)[0]
+    return None
+
+
 def _publish_live_truth(build: Path, stream_dir: Path, index: int) -> None:
     """Keep one continuous ``truth.csv`` for the whole live stream.
 
     Each chunk is generated with its own absolute start time but a fresh
-    ``truth.csv``.  Appending every chunk after the first (dropping only the
-    repeated header) preserves all epochs; receivers are matched by UTC.
+    ``truth.csv``.  Appending every chunk after the first preserves all
+    epochs; the shared boundary epoch (``duration`` is inclusive on both
+    sides) is skipped so UTC stays unique and monotonic.
     """
     src = build / "truth.csv"
     if not src.exists():
         return
     dst = stream_dir / "truth.csv"
     if index > 0 and dst.exists():
+        last_utc = _last_truth_utc(dst)
         with (
             src.open("r", encoding="utf-8", newline="") as fin,
             dst.open("a", encoding="utf-8", newline="") as fout,
         ):
             next(fin, None)  # skip the repeated header
-            shutil.copyfileobj(fin, fout)
+            if last_utc is not None:
+                # A chunk that was cut short may not end in a newline.
+                with dst.open("rb") as tail:
+                    tail.seek(0, os.SEEK_END)
+                    if tail.tell() > 0:
+                        tail.seek(-1, os.SEEK_END)
+                        if tail.read(1) != b"\n":
+                            fout.write("\n")
+                for line in fin:
+                    if line.split(",", 1)[0] > last_utc:
+                        fout.write(line)
+            else:
+                shutil.copyfileobj(fin, fout)
         src.unlink()
     else:
         os.replace(src, dst)
@@ -926,7 +956,7 @@ def _note_stream_storage(stream_dir: Path, storage: str, need_bytes: int) -> Non
 
 def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> None:
     """Generate time-continuous chunks and stream them until stopped."""
-    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S") + "_" + os.urandom(3).hex()
     layout = store()
     meta_dir = layout.runs / f"live_{stamp}"
     meta_dir.mkdir(parents=True, exist_ok=True)
