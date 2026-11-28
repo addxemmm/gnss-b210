@@ -1,0 +1,130 @@
+# 核心技术手册与实现思维指南 (`SIGNAL_ENGINE_GUIDE.md`)
+
+> 本手册沉淀了本平台从 0 到 16 个 GNSS 信号跑通真实软件/硬件接收机的核心数学原理、工程实现套路与真机排坑心法，供后续人类开发者和自动化 Agent（如 OpenCode + DeepSeek）在新增信号、修改编码或排查接收机无解问题时直接遵循。
+
+---
+
+## 第 1 章：总体数学与时间基准模型
+
+### 1.1 时间尺度换算铁律
+仿真引擎内部所有轨道积分与多普勒/时延计算均统一在**连续 GPS 时 (`GpsTime`)** 下进行；在打包导航电文时才转换为各系统广播时标：
+
+| 系统 | 电文时标 | 与 GPS 时关系 | 电文周比特与翻转 |
+|---|---|---|---|
+| GPS / QZSS | GPST | 基准 | GPS 10-bit WN (`week % 1024`) |
+| Galileo | GST | `GST_SOW = GPS_SOW`；周起算点晚 1024 周 | `gst_week = (gps_week - 1024) mod 4096` |
+| BeiDou (D1/B-CNAV) | BDT | **落后 GPS 14 s**：`bdt_abs = gps_abs - 14.0`；周起算点 2006-01-01 | `bdt_gps_week = floor(bdt_abs / 604800)`；`bdt_week = (bdt_gps_week - 1356) mod 8192` |
+| GLONASS | GLOT (UTC+3h) | 需扣除当前闰秒 + 加 3 小时 | 以当前 GLOT 日内秒 `tb` 与日号 `N_T` / 四年周期 `N_4` 表达 |
+
+**关键教训**：计算 BeiDou 升交点经度修正或 D1 `toc/toe` 量化时，**必须先把时刻换算为 `bdt_sow` 再量化与模 `75_600`（`604800 / 8`）**；若直接用 GPS `toe` 会导致约 14 s 的自转偏差（固定 ~6.5 km 东向位置偏移）。
+
+### 1.2 伪距与卫星钟差符号铁律
+本平台采用发射时刻几何距离减卫星钟超前修正：
+
+$$\rho = r_{\text{geom}}(t_{\text{rx}}, t_{\text{tx}}) + \text{Sagnac} - c \cdot \delta t_{\text{sv}}$$
+
+其中 $\delta t_{\text{sv}} = a_{f0} + a_{f1}\Delta t + a_{f2}\Delta t^2 + \Delta t_{\text{rel}} - T_{\text{GD}}$。
+> **已验证深坑**：GPS 手机第一次 3D Fix 失败的根因是误把钟差写成加号；`+delta_t_sv` 方向相反会直接导致接收机解算收敛到完全错误位置甚至拒绝定位。**所有新增信号必须复用 `rinex::Ephemeris` 或保持与之一致的负号约定。**
+
+### 1.3 `f64` 连续相位累加原则
+载波相位与码相位**绝不允许在每 1 ms 边界重新从浮点截断时间计算或归零**。所有多普勒/时延变化必须使用 `f64` 在整个合成区间或连续分块之间平滑步进，最终混频查表前再换算为局部整数相位。
+
+---
+
+## 第 2 章：扩频码、二级码与调制架构
+
+### 2.1 调制方式与采样率/MCR 匹配
+GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210 的 MCR 必须按采样率整数分频**：
+
+| 信号类型 | 码片速率 | 调制 | 推荐 `fs` | 必须匹配的 B210 MCR |
+|---|---|---|---|---|
+| GPS L1 C/A / QZSS L1 C/A | 1.023 Mcps | BPSK(1) | `2.5 Msps`（或 2.046/5 Msps） | `40 MHz` |
+| Galileo E1 | 1.023 Mcps | BOC(1,1) / CBOC(6,1,1/11) | `>= 5.0 Msps`（UB482）；`2.5 Msps` 仅供手机 | `40 MHz`（CBOC 建议 `12.5+` 或 `20.46 / 40.92`） |
+| GPS L2C / L1C / BDS B1C | 1.023 Mcps | BPSK(1) / TMBOC / QMBOC | `>= 2.046 Msps`（含 BOC(6,1) 须 ≥12.5） | `40.92 MHz` |
+| BeiDou B1I / B2I | 2.046 Mcps | BPSK(2) | `4.092 Msps` | **`40.92 MHz`**（40 MHz 无法整除） |
+| GLONASS G1 / G2 | 0.511 Mcps (FDMA) | BPSK(0.5) @ $f_0 + k\Delta f$ | `10.0 Msps`（覆盖 $k\in[-7,6]$） | `40 MHz` |
+| L5 / E5a / E5b / B2a / B2b / B3I | 10.23 Mcps | BPSK(10) | `20.46 Msps` | **`40.92 MHz`** |
+
+### 2.2 已踩深坑：BOC/CBOC 子载波与多毫秒周期
+1. **E1 码周期为 4 ms（4092 chips），不是 1 ms**：`plan_channel` 按 1 ms 分段规划时，必须把当前毫秒在整个 4 ms 码周期内的偏移量累加上，否则每 1 ms 码相位跳 1023 chips，彻底无法相关。
+2. **BOC/CBOC 子载波锁死在码片网格上**：子载波符号必须由连续码片相位 `chip_phase` 计算（每半片或 $1/12$ 片翻转），绝不能按毫秒时间窗口重置。
+3. **热循环性能设计（`crates/gnss-synth/src/synth.rs`）**：通过按信号调制类型在通道外层单态化（monomorphize），内循环使用增量定步长相位递增与预计算本地码 LUT，避免百万次三角函数计算与分支预测失败，可在 12 线程下实现实时速率数倍的生成吞吐。
+
+---
+
+## 第 3 章：导航电文编码与真机解调要点
+
+| 信号 | 电文框架与速率 | 真机/接收机关键踩坑点（改动前必读） |
+|---|---|---|
+| **GPS L1 C/A** | LNAV 50 bps · 300 bit/子帧 · SF1–3 星历 + SF4/5 历书 | 1) **奇偶校验跨子帧**：下一子帧 Word1 的 `D29*/D30*` 来自上一子帧 Word10 最后两位；<br>2) `Cuc/Cus` 为 16-bit、`TGD` 在高字节；<br>3) 每 30 s 帧都必须含可解 page18/25，否则手机冷启动极慢或 `eph=0`。 |
+| **QZSS L1 C/A** | LNAV (Data ID=3) · PRN 193–202 | 1) QZO 偏心率可达 0.075，RINEX 过滤上限必须用 `0.10`（不能用 GPS 的 `0.05`）；<br>2) IODC MSB=`00` 且 **`AODO` 必须固定为 `31` (`11111`)**（误填 30 手机不解星历）；<br>3) SF4/5 需广播 SV51（历书 health）与 SV56/61（UTC/Iono）；<br>4) RINEX 中不健康记录多时，`<4` 颗健康星会自动回退到全部 QZSS 记录以保台架星座几何。 |
+| **Galileo E1 / E5b** | I/NAV 250 sps · 15 nominal pages / 30 s | 1) 奇数秒开始页面发送（even/odd page pair）；<br>2) 严格遵循 15 页/30 s Word 分配表及 Word 5 ICD Table 44 健康位布局；<br>3) Word 7–10 承载历书；I/NAV `ai0` 需合理 clamp 与 GST 周翻转处理。 |
+| **Galileo E5a** | F/NAV 50 sps · 500 bit/10 s | 1) E5a-I 加 `CS20`、E5a-Q 导频加 `CS100`；<br>2) Page 1–4 承载星历/钟差/GST-UTC，Page 5–6 承载历书。 |
+| **BeiDou B1I / B2I / B3I** | D1 50 bps + NH20 · 300 bit/6 s · 72 页历书 (36 min) | 1) `toe` 是 17-bit（LSB 8 s）**跨 SF2 与 SF3 拆分**，拼错会小 8 倍；<br>2) SF4/5 的 BCH 校验是前后半字按位交织，不能简单按奇偶位拆 `A/B`；<br>3) 基础历书页 `AmEpID` 必须写 `11b` (`3`)，否则 GNSS-SDR 不解 SV31–63 扩展历书；<br>4) **UB482 待验风险**：`BeidouEph::as_ephemeris()` 当前硬编码 `tgd = 0.0` 而 SF1 广播真实 `tgd1`（详见 `BACKLOG.md M3-3`）。 |
+| **GLONASS G1 / G2** | GNAV 100 sps (差分+meander) + 511 chip m-seq | 1) PZ-90 状态矢量 RK4 积分（含 $J_2$ 与旋转坐标系），与 RTKLIB `geph2pos` 一致；<br>2) 频率号 `k` 取自 RINEX `R` 记录；<br>3) GNAV 字 6–15 当前为零填充占位（显式 `--prns` 静态正常，长时历书待按需补全）。 |
+| **GPS L2C / L5** | CNAV 300 bit (L5 6 s / L2C 12 s) | 1) L2C 为 CM/CL 码片级时分复用（偶 CM、奇 CL），电文仅调在 CM 上；TOW 为 6 s 步进每条 L2C CNAV +2；<br>2) L5 I5 含 NH10、Q5 含 NH20 正交。 |
+| **L1C / B1C / B2a / B2b** | 新一代电文（CNAV-2 / B-CNAV1/2/3 + BCH/LDPC） | 均已完成编解码自检（含自研解码器回环测试），受限于无开源/商用接收链暂归 `SELF-CHECK ONLY`。 |
+
+---
+
+## 第 4 章：实时流式合成与跨分块不断锁设计
+
+为避免生成几十 GB 的巨型单文件并支持无限时长持续模拟：
+
+1. **分块策略**：默认按约 3 GB/段切片写入 `/dev/shm/gnss_live_<id>/`（2.5 Msps → 300 s/块；4.092 Msps → 180 s/块；20.46 Msps → 30 s/块），`gnss-tx --follow-dir` 顺序消费。
+2. **固定锚点重对齐（`--retime-to <ISO8601>`）**：多块拼接时，必须以首块起始时刻为统一参考，防止跨天/跨块时重定标引起轨道和钟差微小跳变。
+3. **LNAV/帧边界预热（`--warmup`）**：确保块首字节具备前导/连续奇偶状态，避免边界 1 帧丢解。
+4. **后台异步删块**：C++ 侧读完旧 chunk 后投递后台线程 `unlink` 并在 `~FollowDir()` 中 `join()`，**绝不在音频/USRP 送样线程中同步删除大文件**（曾导致 2.8 GB `unlink` 阻塞引发 `UNDERFLOW` 失锁）。
+
+---
+
+## 第 5 章：新增一个 GNSS 信号的 6 步落地清单
+
+任何 Agent 要接入新信号（例如后续的 SBAS L1 / Galileo E6 / NavIC），严格按以下顺序修改并逐步验证：
+
+1. **ICD 对齐与常量确认**：核对载波频率、码长/码率、二级码、调制（BPSK vs BOC/CBOC）、时标偏移（GPST/GST/BDT/GLOT）、电文速率/交织/CRC/FEC；确认是否存在可用接收机（GNSS-SDR / UB482 / Mi 10 / PocketSDR）。
+2. **`crates/gnss-core` 实现（带单元测试）**：
+   - 新建或扩展 `<sys>_codes.rs`（码表/PRN 生成，核对 ICD 首末至少 10–24 chips）；
+   - 新建电文模块（帧编码 + 校验 + **自研解码往返单元测试**，确保位数/端序/量化缩放无误）；
+   - 加入 `orbit` / `rinex` 转换与 `--retime` 逻辑（对齐该系统 `toe` LSB 步长）。
+3. **`crates/gnss-synth` 接入合成管线**：
+   - 补全 `SignalType`、码周期与二级码相位推进（注意非 1 ms 周期如 E1 4 ms / L2C 20 ms）；
+   - 接入 `synth.rs` 混频内核、`truth.csv` 与 `rf.sigmf-meta` 字段。
+4. **`crates/gnss-cli` 暴露参数**：增加 `--<signal>` 开关，拒绝不合法单系统混发（除非显式 diagnostic flag），校验 `--fs` 下限与中心频率。
+5. **`backend/` 与 `web/` 适配**：在 `backend/app/services/sdr.py` / `signal_profiles` 添加推荐采样率、MCR、增益、最大星数与路由保持时长；更新前端控制台选项与参数约束提示。
+6. **四级渐进验收**：
+   - Level 1：`cargo test`（编码/解码/相关峰 z-score）全绿；
+   - Level 2：若 GNSS-SDR 支持，增加 `presets/gnss-sdr/` 配置并在 `scripts/validate_iq.sh` 跑通静态+动态 PVT；否则明确输出 `SELF-CHECK ONLY`；
+   - Level 3：若 UB482/Mi 10 支持，通过传导链路完成静态 3D Fix 验收；
+   - Level 4：600–900 s 动态路线与边界切换验收，更新 `docs/tracking/status.json` 并运行 `python python/render_progress.py`。
+
+---
+
+## 第 6 章：真实接收机排坑与物理铁律库
+
+1. **单台 USRP B210 共本振（Shared TX LO）**：TX0 与 TX1 来自同一 AD9361，最大带宽 56 MHz，**绝不可能同时发 `1575.42 MHz (L1)` 与 `1176.45 MHz (L5)`**（相距 398.97 MHz）。手机 L5/E5a/B2a 必须等双 SDR（双 B210 共时钟或 X310），不要浪费时间在单台 B210 上尝试 `L1+L5` 双发。
+2. **Mi 10 跨星座切换必重启**：从 Galileo / GPS 切换到 BeiDou B1I 等另一系统时，手机高通/系统 GNSS 引擎常卡在旧历书/搜星状态并报 `eph=0`；**每次切换星座前必须 `adb -s e03e3272 reboot`**，并保持飞行模式 + 清 aiding。
+3. **Mi 10 C/N0 过饱和**：BeiDou B1I 增益过强（例如 `C/N0 55`）会使手机前端饱和导致 0 颗星；推荐 `gain 89.75 / C/N0 50 / bds_max_sat 10`。
+4. **UB482 主口与天线检测**：UB482 是双天线定向板，单天线定位与传导测试必须接在 **`ANT1`**；无源传导线使 `#ANTENNAA` 显示 `OFF,OFF,OFF,0` 属正常现象，不能仅凭 `OFF` 误判线没接，应结合 `#OBSVMA` / `$G*GSV` 与 `reset` 后搜星判定。
+5. **UB482 `MASK=0` 与陈旧缓存**：2026-11-28 `COM5` 实测确认板卡未屏蔽任何系统，但 NVM 会保留上次 GPS 17 颗星历；跨星座/跨时间测试应发 `reset`（勿 `saveconfig`）。
+6. **UB482 采样率边界（Galileo E1）**：`2.5 Msps` 对 BPSK(1) GPS L1 足够，但对 BOC(1,1) Galileo E1 会切掉两侧 ±2.046 MHz 能量；测高精度接收机 E1 时提高到 `5.0 Msps` 或 `20.46 Msps`。
+
+---
+
+## 第 7 章：自动化 Agent 改码与提交门禁
+
+每次修改代码后，在本地与服务器分别执行以下对应门禁，**全部通过才允许标记完成或写进 `status.json`**：
+
+```bash
+# Rust 信号核心
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+
+# Python 后端（Linux 服务器走 backend/.venv/bin/pytest；Windows 本地跑 python/tests）
+python -m pytest python/tests -q
+python python/render_progress.py --check
+
+# Web 前端
+cd web && npm test && npm run build
+```

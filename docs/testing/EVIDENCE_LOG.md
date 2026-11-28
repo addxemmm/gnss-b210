@@ -1,0 +1,89 @@
+# 实测与验证证据档案 (`EVIDENCE_LOG.md`)
+
+> 本文件仅记录**已实测、可追溯的原始数据与故障根因**，不重复存放待办计划表（总表与计划见 [`../tracking/PROGRESS_TABLE.md`](../tracking/PROGRESS_TABLE.md) 与 [`../tracking/BACKLOG.md`](../tracking/BACKLOG.md)）。
+
+---
+
+## 1. 2026-11-28 · 屏蔽箱双接收机联动实测（Mi 10 + UB482 `COM5`）
+
+在同一屏蔽箱安全射频环境下，先以 `receiver_probe.py ub482` 新增 `COM5` 串口支持（含 `reset` 清缓存、`#OBSVMA`/`#BESTPOSA`/`#*EPHEMA` 解析），随后串行发射 5 个主频信号并同步双端采集：
+
+| 信号 | 参数 (`fs` / `gain` / 地点) | 小米 Mi 10 (`e03e3272`) 结果 | UB482 (`COM5`) 结果 | 核心发现与诊断 |
+|---|---|---|---|---|
+| **GPS L1 C/A** | 2.5 Msps / 85 dB / Nairobi | 11 星可见，C/N0 45.1，**`eph=616`**, `alm=116`，140 s 未收敛 | ✅ **3D Fix** (`SOL_COMPUTED` 8/8 星，C/N0 42.0，**3D 误差 5.2 m**，`GST 1.67 m`) | 确认 UB482 + Mi 10 双端均进入屏蔽箱收星；Mi 10 跨城需要更多冷启动时间或清 aiding |
+| **BeiDou B1I** | 4.092 Msps / 89.75 dB / Beijing | ✅ **3D Fix** (`9/12 used`, C/N0 50.3, `eph=705`, **3D 误差 14.8 m**) | ✅ **3D Fix** (`6/6 used`, C/N0 45.0, **`#BDSEPHEMA=6`**, **3D 误差 4.2 m**, `GST 3.96 m`) | 最新 `main` 已直接打通 UB482 B1I 独立 3D Fix（此前 `INSUFFICIENT_OBS` 已被 BDT 修复解决，暂无需改 `TGD1`） |
+| **Galileo E1** | 5.0 Msps / 85 dB / Nairobi | ✅ **3D Fix** (`4/6 used`, C/N0 45.2, `eph=84`, **3D 误差 24.7 m**) | ⛔ 无 Fix (`OBSVMA=0`)，但解出 **`#GALEPHEMA` PRN 26/33 (`toe=534300`, `FINE` 时标)** | 5.0 Msps 使 UB482 成功解出 I/NAV 星历与 FINE 时间；该轮 `tx.log` 有 `6` 次 underflow / `2` 次 `send_timeout` |
+| **GLONASS G1** | 10.0 Msps / 85 dB / Moscow | ✅ **3D Fix** (`7/8 used`, 8 FDMA 频点全通, C/N0 49.5, **3D 误差 24.9 m**) | 🟡 **6/6 跟踪 + 解算出坐标**（`GSA fix=3`, `HDOP=1.4`, `#GLOEPHEMA=2`, `55.75575, 37.61720`，平面 ~8 m），被标 **`VARIANCE`** | `loop=false` 从 `runs/` 磁盘读 10 Msps 导致 **`489` 次 underflow** (`avg=8.409 Msps`)，拉大方差触发 `VARIANCE`；需改 `/dev/shm` 重测 |
+| **QZSS L1 C/A** | 2.5 Msps / 85 dB / Tokyo (`qzss_ignore_health`) | ✅ 频段 PASS（`QZS` 5 PRN，`seen=316`, C/N0 49.8；`eph=0`） | ⛔ 无 Fix (`OBSVMA=0`)，但在 `#GPSEPHEMA` 中解出 **PRN 34/35 (`a=4.22e7 m`, `e=0.0755`, `toe=535136`)** | 证实 UB482 将 QZSS 194/195 映为 PRN 34/35 且能解码 LNAV 星历；未形成 PVT（仅 2 颗解出 + 非 `/dev/shm` 流偶发 underflow） |
+
+关键工程发现：
+- **非持续模式 (`loop=false`) 磁盘 I/O 风险**：今日全部 5 轮 `loop=false` 从 `runs/` 磁盘直读均出现 `send_timeouts=2` 与 `underflows=3..489`（10 Msps 达 489 次）；而历史 `loop=true` 走 `/dev/shm` tmpfs 保持 `underflows=0`。后续高采样率/精准定位验证应尽量先将 `rf.iq` 放入 `/dev/shm` 或使用 `loop=true`。
+- **UB482 QZSS 存储号段**：`#GPSEPHEMA` 内 PRN `34` / `35` 对应 QZSS PRN `194` / `195`（半长轴 42,158–42,169 km，偏心率 0.075）。
+
+### 1.1 早先 UB482 串口空载基线诊断 (`COM5 @ 115200`)
+
+直接连接本机 `Prolific USB-to-Serial Comm Port (COM5, VID:PID=067B:2303)` 查询读数：
+
+- **`#VERSIONA`**：`"UB482","R3.00Build20655","B123G12R12E15bS1Z12-HRBMDFS0011N1-S20-P20-A3L:2121/Jan/4","2330320000023-GN1201202700918","2071261863753","2019/Aug/27"`
+  - 证实授权覆盖：BDS B1/B2/B3、GPS L1/L2、GLO G1/G2、GAL E1/E5b、SBAS S1、QZSS L1/L2。
+- **`mask`**：`$CONFIG,MASK,MASK -0.000000*3D` —— 未屏蔽任何星座/信号，推翻早先“被 mask 锁死”的猜测。
+- **`mode`**：`#MODE,98,GPS,UNKNOWN,0,0,0,0,18,504;mode rover,HEADINGMODE FIXLENGTH*51`。
+- **`config signalgroup`**：返回 `$command,config signalgroup,response: PARSING FAILD MISSING FIELD,*0D`（指令存在，需传参，对应手册注释中 BDS B1I/B2I vs B1I/B3I 频组切换）。
+- **`antennaa` & `bestposa`**：`#ANTENNAA,...,;OFF,OFF,OFF,0`；`#BESTPOSA,...,;INSUFFICIENT_OBS,NONE,...`；`loglist` 显示 `COM1`、`ICOM1`、`ICOM2` 均已开启 `OBSVMA` 与 `GNGGA/GPGGA/GNGSA/GNGSV` (1 Hz)。
+- **`gpsephema / bdsephema / galephema / gloephema`**：NVM 中缓存有 **17 条旧 GPS 星历（PRN 1,2,3,4,7,8,9,10,16,17,23,25,26,27,28,29,30；Week 2446）**；其余三个系统当前为空。
+
+> **排查结论**：UB482 未在固件层面屏蔽 BDS/GAL/GLO/QZSS。后续重点排查：1) RF 是否接入 `ANT1`；2) 测试非 GPS 前发 `reset` 清旧缓存；3) BeiDou B1I `BeidouEph::as_ephemeris()` 硬编码 `tgd: 0.0` 与 D1 子帧 1 广播真实 `tgd1` 不一致导致的 RAIM `INSUFFICIENT_OBS` 假设；4) Galileo E1 提升采样率至 `≥5.0 Msps`；5) 首次实测 GLONASS G1 与在线重测 QZSS。
+
+---
+
+## 2. 2026-11-27 · 小米 Mi 10 (`e03e3272`) 600 s 单系统路线实测
+
+方法：非 loop 单次生成 600 s IQ（附 `truth.csv`），B210 传导发射，`phone_validate.py --truth ... --truth-tolerance-m 50 --truth-speed-tolerance-mps 2`。
+
+| 信号 | 场景地点 | 匹配 Fix 历元 | 末次水平误差 | 末次 3D 误差 | 速度误差 | 结论 |
+|---|---|---:|---:|---:|---:|---|
+| **GPS L1 C/A** | Nairobi (`-1.2864, 36.8172`) | 5 | 4.7 m | 32.9 m | −0.02 m/s | ✅ PASS |
+| **Galileo E1** | Nairobi | 333 | 1.0 m | 25.8 m | +0.02 m/s | ✅ PASS |
+| **BeiDou B1I** | Beijing (`39.9042, 116.4074`) | 272 | 9.3 m | 10.8 m | −0.12 m/s | ✅ PASS（需先 `adb reboot`） |
+| **GLONASS G1** | Moscow (`55.7558, 37.6173`) | 196 | 8.4 m | 23.3 m | −0.88 m/s | ✅ PASS（静态 7 used / C/N0 50.6） |
+
+重要发现：
+- **跨星座状态卡死**：Galileo E1 → BeiDou B1I 首轮 600 s 可见 11–13 颗 C/N0 49.7 但 `eph=0 / used=0`（同一时段 IQ 在 GNSS-SDR 2374 PVT PASS）；`adb reboot` 后同一信号重跑立即 272 历元 PASS。
+- **副频与不支持频点（2026-11-27）**：
+  - GLONASS G2（Moscow, 200 s）与 BeiDou B2I（Beijing, 200 s）在 Mi 10 上分别 1246 MHz / 1207.14 MHz 完全不可见（手机硬件不支持）。
+  - GPS L5 / Galileo E5a / BeiDou B2a（20.46 Msps, USB3 `underflows=0`）单发在 Mi 10 上未捕获 1176.45 MHz（需主频同时在播辅助，单台 B210 共 TX LO 无法实现）。
+  - QZSS L1 C/A（Tokyo `35.6762, 139.6503`）：经 `826637b` 回退选星修复后东京可见 6 颗发播，Mi 10 见 3 颗、C/N0 最高 54.5，但 QZSS-only 仍 `eph=0 / used=0`（单系统未适配）；`--with-gps` 诊断组合可得 QZS 3/3 used + 3D Fix（不计入单系统）。
+
+---
+
+## 3. 2026-11-25 ~ 2026-11-27 · GNSS-SDR 文件级验收 (11/16 PASS)
+
+使用 `scripts/validate_iq.sh` 对生成的 `sc16` IQ 文件进行离线软件接收机验证：
+
+| 信号 | 采样率 (Msps) | 跟踪星数 / 特性 | PVT 个数 | 末次 3D 误差 | 关键配置修正常识 |
+|---|---:|---|---:|---:|---|
+| **GPS L1 C/A** | 2.5 | 7+ 颗 | 连续 | ~10 m 级 | 基线模板 `gnss-sdr_GPS_L1_ishort.conf` |
+| **GPS L2C** | 2.046 | 6 颗 (CM, C/N0 42.6) | 3904 | 26.9 m | 采集多普勒步长需 10 Hz（避免 PLL 拉偏） |
+| **GPS L5** | 20.46 | 5 颗 (I5/Q5 CNAV) | 1495 | 80.3 m | `Tracking_L5.extend_correlation_symbols=10` |
+| **Galileo E1** | 2.5 | 5+ 颗 (静态 + 动态均 PASS) | 连续 | ~10 m 级 | 4 ms 码周期累计偏移 + Word 7–10 历书已保存 |
+| **Galileo E5a** | 20.46 | 8 颗 (CS100 + 30 页 F/NAV) | 900 | 12.8 m | `Tracking_5X` F/NAV 解调 |
+| **Galileo E5b** | 20.46 | 6 颗 (I/NAV 复用) | 586 | 36.5 m | 启用 PVT averaging |
+| **BeiDou B1I** | 4.092 | 7–12 颗 (D1 + 72 页历书) | 2374–3209 | 22.2 m | BDT `toe` 17-bit + `AmEpID=3` 解出扩展历书 SV31 |
+| **BeiDou B2I*** | 4.092 | 12 颗（**B1I 基带等效**） | 1929 | 66.7 m | 2D 18.2 m；仅代表基带，1207.14 RF 待 UB482 |
+| **BeiDou B3I** | 20.46 | 7 颗 (D1/NH20) | 3784–6956 | 11.4 m | `Tracking_B3.extend_correlation_symbols=20` |
+| **GLONASS G1** | 10.0 | 6 颗 (FDMA 1602 中心) | 4155 | 10.1 m | 2D 2.0 m；垂直 −10 m 为 PZ-90/WGS84 未做 Helmert 正常现象 |
+| **GLONASS G2** | 10.0 | 7 颗 (FDMA 1246 中心) | 7275 | 25.9 m | 2D 1.1 m；`2G` 链 |
+
+- **自检信号（无 GNSS-SDR 接收链）**：`GPS L1C`、`BeiDou B1C`、`BeiDou B2a`、`BeiDou B2b`、`QZSS L1 C/A` 均通过 `gnss-core`/`gnss-synth` 编码与往返解码自检单元测试（含 B2b GF(64) LDPC 7/7 帧与 B1C FFT 峰值/中值 17）。
+
+---
+
+## 4. 2026-11-26 · UB482 早期 TCP 测试与故障快照
+
+- 测试点 `37.678960554, -87.388600711, 1795 m`（TCP `5001/5002`）：
+  - `04:44–04:48 UTC` GPS L1 C/A：`2.5 Msps / MCR 40 / gain 85`，**10 星 / 3D Fix / C/N0 42 / 3D 误差 24 m**；
+  - `04:41–04:44 UTC` GPS L2C：`2.046 Msps / MCR 40.92`，0 星；
+  - `04:48–04:58 UTC` Galileo E1：`2.5 Msps / MCR 40`，0 星；
+  - `04:59–05:10 UTC` BeiDou B1I：`4.092 Msps / MCR 40.92`，**8 星 C/N0 45–47 / `BDGSA 3D`**，GGA quality=0，`BESTPOSA=INSUFFICIENT_OBS`；
+  - `05:12 UTC` 之后 GPS/B1I 复测均 0 星，`#ANTENNAA` 返回 `OFF,OFF,OFF,0`（天线/射频线已断开）。
+  - 同时期 B210 曾意外降级为 USB 2.0 (480M) 导致 20.46 Msps 丢样，**已于 2026-11-26 晚恢复 USB 3.0 `5000M`**（20.46 Msps 实测 `underflows=0`）。

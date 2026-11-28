@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<!-- AUTO-GENERATED FROM docs/tracking/status.json BY python/render_progress.py. DO NOT EDIT DIRECTLY. -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GNSS-B210 开发 / 适配 / 验证总表</title>
+<style>
+  :root {
+    --bg: #f4f7fb; --card: #ffffff; --ink: #0f172a; --muted: #64748b;
+    --line: #e2e8f0; --head: #0f172a; --accent: #2563eb;
+    --ok-bg: #dcfce7; --ok-ink: #166534; --part-bg: #fef3c7; --part-ink: #92400e;
+    --no-bg: #fee2e2; --no-ink: #991b1b; --na-bg: #e2e8f0; --na-ink: #475569;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: linear-gradient(180deg, #eef4ff 0, var(--bg) 260px);
+    color: var(--ink); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    font-size: 14px; line-height: 1.5;
+  }
+  .wrap { max-width: 1620px; margin: 0 auto; padding: 28px 22px 60px; }
+  header.hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #0e7490 100%);
+    color: #fff; border-radius: 20px; padding: 26px 28px;
+    box-shadow: 0 18px 40px rgba(15, 23, 42, .18);
+    display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-end; justify-content: space-between;
+  }
+  header.hero h1 { margin: 0; font-size: 26px; letter-spacing: .02em; }
+  header.hero p { margin: 8px 0 0; color: #c7d2fe; font-size: 13px; }
+  .hero-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .hero-links a {
+    color: #fff; text-decoration: none; font-size: 12px; font-weight: 600;
+    padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.14);
+    border: 1px solid rgba(255,255,255,.22);
+  }
+  .hero-links a:hover { background: rgba(255,255,255,.25); }
+  .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; max-width: 780px; }
+  .chip {
+    display: inline-flex; align-items: center; padding: 5px 10px; border-radius: 999px;
+    background: rgba(255,255,255,.14); color: #e0e7ff; font-size: 12px;
+    border: 1px solid rgba(255,255,255,.18); white-space: nowrap;
+  }
+  .summary {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px; margin: 20px 0 22px;
+  }
+  .stat {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 15px 18px; box-shadow: 0 6px 18px rgba(15, 23, 42, .05);
+  }
+  .stat .label { color: var(--muted); font-size: 12px; }
+  .stat .value { font-size: 26px; font-weight: 700; letter-spacing: -.02em; margin-top: 4px; }
+  .stat .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .stat .bar {
+    height: 5px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-top: 8px;
+  }
+  .stat .bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+  .stat.accent { background: linear-gradient(135deg, #eff6ff, #ffffff); border-color: #bfdbfe; }
+  .search-input {
+    margin-left: auto; border: 1px solid #cbd5e1; background: #fff; color: var(--ink);
+    border-radius: 999px; padding: 5px 12px; font-size: 12px; min-width: 210px;
+  }
+  .search-input:focus { outline: none; border-color: var(--accent); }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .06); overflow: hidden; margin-top: 22px;
+  }
+  .card-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #ffffff, #f8fafc);
+  }
+  .card-head h2 { margin: 0; font-size: 17px; }
+  .card-head .sub { color: var(--muted); font-size: 12px; }
+  .filters {
+    display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: #f8fafc; align-items: center;
+  }
+  .filters label { color: var(--muted); font-size: 12px; margin-right: 4px; }
+  .fbtn {
+    border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px;
+    padding: 4px 11px; font-size: 12px; cursor: pointer; font-weight: 600;
+  }
+  .fbtn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 1180px; }
+  thead th {
+    position: sticky; top: 0; z-index: 2; background: var(--head); color: #e2e8f0;
+    font-size: 12px; font-weight: 600; padding: 10px 8px; text-align: center; white-space: nowrap;
+    border-bottom: 1px solid #1e293b;
+  }
+  thead th.left { text-align: left; }
+  thead th .dev { color: #93c5fd; }
+  tbody td {
+    padding: 8px; border-bottom: 1px solid var(--line);
+    text-align: center; vertical-align: middle; background: #fff;
+  }
+  tbody td.left { text-align: left; }
+  tbody tr:nth-child(even) td { background: #f8fafc; }
+  tbody tr:hover td { background: #eff6ff; }
+  tbody tr:last-child td { border-bottom: 0; }
+  .num { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .signal { font-weight: 650; white-space: nowrap; }
+  .sys { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+  .freq { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .note { text-align: left; min-width: 240px; color: #334155; font-size: 12.5px; }
+  .next { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  .tag {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 30px;
+    padding: 2px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 650;
+    white-space: nowrap; line-height: 1.5;
+  }
+  .ok { background: var(--ok-bg); color: var(--ok-ink); }
+  .part { background: var(--part-bg); color: var(--part-ink); }
+  .no { background: var(--no-bg); color: var(--no-ink); }
+  .na { background: var(--na-bg); color: var(--na-ink); }
+  .duo { display: flex; flex-direction: column; gap: 3px; align-items: stretch; }
+  .duo .line { display: flex; align-items: center; gap: 6px; white-space: nowrap; justify-content: flex-start; }
+  .duo .k { width: 14px; flex: 0 0 14px; text-align: center; color: var(--muted); font-size: 11px; }
+  .duo small { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 14px; padding: 14px 20px; color: var(--muted);
+    font-size: 12px; border-top: 1px solid var(--line); background: #fbfdff;
+  }
+  .foot { color: var(--muted); font-size: 12px; margin-top: 18px; }
+  .foot code { background: #e2e8f0; border-radius: 5px; padding: 1px 5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div>
+      <h1>GNSS-B210 开发 / 适配 / 验证总表</h1>
+      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 2026-11-28</p>
+      <div class="hero-links">
+        <a href="BACKLOG.md">任务卡 BACKLOG</a>
+        <a href="../testing/EVIDENCE_LOG.md">实测证据 EVIDENCE_LOG</a>
+        <a href="PROGRESS_TABLE.md">Markdown 镜像</a>
+        <a href="../INDEX.md">文档总入口</a>
+      </div>
+    </div>
+    <div class="hero-meta">
+      <span class="chip">USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)</span>
+      <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
+      <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
+      <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
+      <span class="chip">16 信号 · 基线 84e9f8b</span>
+      <span class="chip">单测 Rust 268 / BE 184 / Py 21 / Web 8</span>
+    </div>
+  </header>
+
+  <section class="summary">
+    <div class="stat"><div class="label">代码实现</div><div class="value">16 / 16</div><div class="hint">全部单系统信号</div><div class="bar"><span style="width:100%"></span></div></div>
+    <div class="stat"><div class="label">自研自检</div><div class="value">16 / 16</div><div class="hint">码 / 电文 / 相关峰</div><div class="bar"><span style="width:100%"></span></div></div>
+    <div class="stat accent"><div class="label">GNSS-SDR 静态</div><div class="value">11 / 16</div><div class="hint">文件级 PASS（另 5 个无接收链）</div><div class="bar"><span style="width:69%"></span></div></div>
+    <div class="stat"><div class="label">UB482 静态</div><div class="value">2 / 16</div><div class="hint">已过：GPS L1 C/A · BeiDou B1I（授权 10 项）</div><div class="bar"><span style="width:20%"></span></div></div>
+    <div class="stat"><div class="label">Mi 10 静态</div><div class="value">4 / 16</div><div class="hint">已过：GPS L1 / Galileo E1 / BeiDou B1I / GLONASS G1（支持 8 项）</div><div class="bar"><span style="width:100%"></span></div></div>
+    <div class="stat"><div class="label">Mi 10 动态</div><div class="value">4 / 16</div><div class="hint">600 s 路线 PASS 4/4；M2 推进 900 s &amp; 走停转弯</div><div class="bar"><span style="width:100%"></span></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>信号矩阵：代码 → GNSS-SDR / UB482 / Mi 10（静 · 动）</h2>
+      <div class="sub">每格：上行 = 静（静态），下行 = 动（动态） · 当前显示 <span id="visible-count">16</span> / 16</div>
+    </div>
+    <div class="filters">
+      <label>星座：</label>
+      <button class="fbtn active" data-filter-sys="ALL">全部</button>
+      <button class="fbtn" data-filter-sys="GPS">GPS</button>
+      <button class="fbtn" data-filter-sys="Galileo">Galileo</button>
+      <button class="fbtn" data-filter-sys="BeiDou">BeiDou</button>
+      <button class="fbtn" data-filter-sys="GLONASS">GLONASS</button>
+      <button class="fbtn" data-filter-sys="QZSS">QZSS</button>
+      <label style="margin-left:12px;">快速筛选：</label>
+      <button class="fbtn active" data-filter-focus="ALL">全部状态</button>
+      <button class="fbtn" data-filter-focus="PHONE_PASS">Mi 10 已通过</button>
+      <button class="fbtn" data-filter-focus="UB482_PASS">UB482 已通过</button>
+      <button class="fbtn" data-filter-focus="UB482_TODO">UB482 待查/待测</button>
+      <button class="fbtn" data-filter-focus="DYN_PASS">动态已通过</button>
+      <button class="fbtn" data-filter-focus="SELF_ONLY">仅自检 (无 SDR 链)</button>
+      <input id="sig-search" class="search-input" type="search" placeholder="搜索信号 / 频点 / 结论..." />
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th class="left">系统 / 信号</th>
+            <th>频点 MHz</th>
+            <th>代码</th>
+            <th>自检</th>
+            <th><span class="dev">GNSS-SDR</span><br>静 / 动</th>
+            <th><span class="dev">UB482</span><br>静 / 动</th>
+            <th><span class="dev">Mi 10</span><br>静 / 动</th>
+            <th class="left">当前结论与下一步</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="sig-row" data-sys="GPS" data-phone="pass" data-phone-dyn="pass" data-ub482="pass" data-ub482-dyn="partial" data-sdr="pass">
+            <td class="num">1</td>
+            <td class="left"><div class="signal">GPS L1 C/A</div><div class="sys">GPS · min 2.5 Msps / MCR 40</div></td>
+            <td class="freq">1575.42</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未单独跑</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>5.2 m (8 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>3D Fix 3.8 m</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600 s · h 4.7 m</small></div></div></td>
+            <td class="note"><b>端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)</b><br><span class="next">下一步：M2: Mi 10 900 s 跨分块 + 走停转弯 + 10 次冷启动 TTFF</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="GPS" data-phone="na" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="na">
+            <td class="num">2</td>
+            <td class="left"><div class="signal">GPS L1C</div><div class="sys">GPS · min 2.046 Msps / MCR 40.92</div></td>
+            <td class="freq">1575.42</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无 L1C 授权</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 L1C 授权</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>手机不支持</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>手机不支持</small></div></div></td>
+            <td class="note"><b>CNAV-2 / BCH / LDPC / TMBOC 自检 PASS</b><br><span class="next">下一步：M6: 需 PocketSDR / UM980</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="GPS" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="na" data-sdr="pass">
+            <td class="num">3</td>
+            <td class="left"><div class="signal">GPS L2C</div><div class="sys">GPS · min 2.046 Msps / MCR 40.92</div></td>
+            <td class="freq">1227.60</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>26.9 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发 0 星 / 需 L1?</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>待静态</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无 L2 频段</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 L2 频段</small></div></div></td>
+            <td class="note"><b>GNSS-SDR 文件级 PASS；UB482 单发 0 星（单台 B210 不能 L1+L2C 同发）</b><br><span class="next">下一步：M3-6: UB482 热启动缓存后复测 L2C 边界；M4: GNSS-SDR 动态 + 回环</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="GPS" data-phone="partial" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="pass">
+            <td class="num">4</td>
+            <td class="left"><div class="signal">GPS L5</div><div class="sys">GPS · min 20.46 Msps / MCR 40.92</div></td>
+            <td class="freq">1176.45</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>80.3 m (5 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无 L5 硬件</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 L5 硬件</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发未捕获</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>需主频辅助</small></div></div></td>
+            <td class="note"><b>GNSS-SDR 文件级 PASS；Mi 10 需 L1+L5 辅助（单台 B210 共 LO 无法同发）</b><br><span class="next">下一步：M4: B210 1176.45 MHz 回环校准 + GNSS-SDR 动态；M6: 双 SDR 同发 L1+L5</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="Galileo" data-phone="pass" data-phone-dyn="pass" data-ub482="fail" data-ub482-dyn="na" data-sdr="pass">
+            <td class="num">5</td>
+            <td class="left"><div class="signal">Galileo E1</div><div class="sys">Galileo · min 2.5 Msps / MCR 40</div></td>
+            <td class="freq">1575.42</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>轨迹正确</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>5 Msps 解出 2 星历 / OBS=0</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>待静态</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>7/7 · 9.9 m</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600 s · h 1.0 m</small></div></div></td>
+            <td class="note"><b>Mi 10 (5 Msps 24.7 m) 与 GNSS-SDR 全 PASS；UB482 5 Msps 解出 #GALEPHEMA PRN 26/33 与 FINE 时标，无 OBSVMA</b><br><span class="next">下一步：M2: Mi 10 900 s / 走停转弯 / TTFF；M3-4: UB482 走 /dev/shm 零 underflow 复测 5/20.46 Msps</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="Galileo" data-phone="partial" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="pass">
+            <td class="num">6</td>
+            <td class="left"><div class="signal">Galileo E5a</div><div class="sys">Galileo · min 20.46 Msps / MCR 40.92</div></td>
+            <td class="freq">1176.45</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>12.8 m (8 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>仅支持 E5b</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 E5a 硬件</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发未捕获</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>需 E1 辅助</small></div></div></td>
+            <td class="note"><b>GNSS-SDR PASS (12.8 m / 30 页 F/NAV)；Mi 10 需 E1+E5a 双 SDR</b><br><span class="next">下一步：M4: B210 1176.45 MHz 回环 + GNSS-SDR 动态；M6: 双 SDR</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="Galileo" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
+            <td class="num">7</td>
+            <td class="left"><div class="signal">Galileo E5b</div><div class="sys">Galileo · min 20.46 Msps / MCR 40.92</div></td>
+            <td class="freq">1207.14</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>36.5 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>有 E15b 授权待测</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无 E5b</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 E5b</small></div></div></td>
+            <td class="note"><b>GNSS-SDR 文件级 PASS；UB482 版本串含 E15b 授权，待串口复测</b><br><span class="next">下一步：M3-6: UB482 串口试测 E5b；M4: GNSS-SDR 动态</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="BeiDou" data-phone="pass" data-phone-dyn="pass" data-ub482="pass" data-ub482-dyn="partial" data-sdr="pass">
+            <td class="num">8</td>
+            <td class="left"><div class="signal">BeiDou B1I</div><div class="sys">BeiDou · min 4.092 Msps / MCR 40.92</div></td>
+            <td class="freq">1561.098</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT 22.2 m</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>4.2 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10/10 · 9.9 m</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600 s · h 9.3 m</small></div></div></td>
+            <td class="note"><b>UB482 (4.2 m / 6 星历) + Mi 10 (14.8 m) + GNSS-SDR 全部 PASS；无需改 TGD1</b><br><span class="next">下一步：M2: Mi 10 900 s / 走停转弯 / TTFF</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="na">
+            <td class="num">9</td>
+            <td class="left"><div class="signal">BeiDou B1C</div><div class="sys">BeiDou · min 2.046 Msps / MCR 40.92</div></td>
+            <td class="freq">1575.42</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无 B1C 授权</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 B1C 授权</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>证据不足</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
+            <td class="note"><b>B-CNAV1 / LDPC / QMBOC 自检 PASS</b><br><span class="next">下一步：M6: 需 PocketSDR / UM980</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="BeiDou" data-phone="partial" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="na">
+            <td class="num">10</td>
+            <td class="left"><div class="signal">BeiDou B2a</div><div class="sys">BeiDou · min 20.46 Msps / MCR 40.92</div></td>
+            <td class="freq">1176.45</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无 B2a 授权</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 B2a 授权</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发未捕获</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>需 B1I 辅助</small></div></div></td>
+            <td class="note"><b>B-CNAV2 / GF(64) LDPC 自检 PASS；Mi 10 需双 SDR B1I+B2a</b><br><span class="next">下一步：M6: PocketSDR / 双 SDR</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="na">
+            <td class="num">11</td>
+            <td class="left"><div class="signal">BeiDou B2b</div><div class="sys">BeiDou · min 20.46 Msps / MCR 40.92</div></td>
+            <td class="freq">1207.14</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>B2I ≠ B2b</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 B2b</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>手机不支持</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>手机不支持</small></div></div></td>
+            <td class="note"><b>B-CNAV3 / GF(64) LDPC 自检 7/7 帧 PASS</b><br><span class="next">下一步：M6: PocketSDR / UM980</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="na" data-sdr="pass">
+            <td class="num">12</td>
+            <td class="left"><div class="signal">BeiDou B3I</div><div class="sys">BeiDou · min 20.46 Msps / MCR 40.92</div></td>
+            <td class="freq">1268.52</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>11.4 m (7 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>需 SignalGroup 2</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>待静态</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>手机不支持</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>手机不支持</small></div></div></td>
+            <td class="note"><b>GNSS-SDR 文件级 PASS；UB482 版本含 B123 授权，待查 SignalGroup 2</b><br><span class="next">下一步：M3-6: 测试 UB482 CONFIG SIGNALGROUP 2；M4: GNSS-SDR 动态</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="GLONASS" data-phone="pass" data-phone-dyn="pass" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
+            <td class="num">13</td>
+            <td class="left"><div class="signal">GLONASS G1 C/A</div><div class="sys">GLONASS · min 10.0 Msps / MCR 40</div></td>
+            <td class="freq">1602.0</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10.1 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>6 星 VARIANCE (~8 m 平面)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>7 used · 3D Fix</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600 s · h 8.4 m</small></div></div></td>
+            <td class="note"><b>Mi 10 静/动 PASS；UB482 首次锁定 6/6 星解出莫斯科坐标，因磁盘发射 489 underflow 触发 VARIANCE</b><br><span class="next">下一步：M2: Mi 10 900 s / 走停转弯 / TTFF；M3-5: UB482 改 /dev/shm 零 underflow 复测 G1</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="QZSS" data-phone="fail" data-phone-dyn="fail" data-ub482="fail" data-ub482-dyn="na" data-sdr="na">
+            <td class="num">14</td>
+            <td class="left"><div class="signal">QZSS L1 C/A</div><div class="sys">QZSS · min 2.5 Msps / MCR 40</div></td>
+            <td class="freq">1575.42</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>解出 PRN 34/35 星历 / 无 PVT</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>待静态</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单系统 eph=0</small></div><div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>单系统未适配</small></div></div></td>
+            <td class="note"><b>UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0</b><br><span class="next">下一步：M3-5: UB482 零 underflow 延长至 240 s / 检查跟踪门限</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="GLONASS" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
+            <td class="num">15</td>
+            <td class="left"><div class="signal">GLONASS G2 C/A</div><div class="sys">GLONASS · min 10.0 Msps / MCR 40</div></td>
+            <td class="freq">1246.0</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>25.9 m (7 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>待测 (R12)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>1246 未见</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>不支持 L2</small></div></div></td>
+            <td class="note"><b>GNSS-SDR PASS；Mi 10 实测不支持 GLONASS L2；待 UB482 验收</b><br><span class="next">下一步：M3-6: UB482 串口测 G2；M4: GNSS-SDR 动态</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
+            <td class="num">16</td>
+            <td class="left"><div class="signal">BeiDou B2I</div><div class="sys">BeiDou · min 4.092 Msps / MCR 40.92</div></td>
+            <td class="freq">1207.14</td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>66.7 m* (基带等效)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>待测 (B123)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>1207 未见</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>不支持 B2I</small></div></div></td>
+            <td class="note"><b>B1I 链基带等效 PASS (1929 PVT)；Mi 10 实测不支持；待 UB482 1207.14 MHz 验收</b><br><span class="next">下一步：M3-6: UB482 串口测 B2I 射频；M4: GNSS-SDR 动态</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="legend">
+      <span>✅ 通过</span>
+      <span>🟡 部分通过 / 待测 / 需辅助</span>
+      <span>⛔ 未通过 / 阻塞</span>
+      <span>不适配 = 该接收机不支持该协议</span>
+      <span>注意：单台 USRP B210 双 TX 共享本振，不能同时发射 L1 (1575.42) 与 L5 (1176.45)</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>分阶段里程碑 (M1–M6)</h2>
+      <div class="sub">详细可执行任务卡见 <code>docs/tracking/BACKLOG.md</code>（优先推进 M2 Mi 10，随后 M3 UB482）</div>
+    </div>
+    <div class="table-scroll">
+      <table style="min-width: 960px;">
+        <thead>
+          <tr>
+            <th style="width: 110px;">阶段 / 优先级</th>
+            <th class="left">目标</th>
+            <th class="left">验收标准</th>
+            <th style="width: 90px;">状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="num"><b>M1</b> · P0</td>
+            <td class="left"><b>工程目录重构、参考清理与文档/进度 SSOT 化</b><br><span class="next">2026-11-28 完成，并纳入 UB482 COM5 实测诊断结论</span></td>
+            <td class="note">reference-icds 收纳 PDF、presets/{gnss-sdr,scenes} 分离、status.json→render_progress.py 校验零漂移、新文档/BACKLOG/AGENTS 落地</td>
+            <td><span class="tag ok">✅</span></td>
+          </tr>
+          <tr>
+            <td class="num"><b>M2</b> · P0</td>
+            <td class="left"><b>Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）</b><br><span class="next">优先推进；每次切换星座前必须 adb reboot</span></td>
+            <td class="note">GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num"><b>M3</b> · P1</td>
+            <td class="left"><b>UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）</b><br><span class="next">COM5 已实现；G1 解出 8 m 平面坐标 (VARIANCE)，E1 5 Msps 与 QZSS 均已解出星历</span></td>
+            <td class="note">M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；下一步以 /dev/shm 零 underflow 完成 G1/E1/QZSS 及副频 M3-6</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num"><b>M4</b> · P2</td>
+            <td class="left"><b>GNSS-SDR 动态批量验证（其余 10 信号）与 B210 TX→RX 传导回环校准</b><br><span class="next">无需手机/UB482 或可独立在服务器闭环执行</span></td>
+            <td class="note">11 个 GNSS-SDR 静态 PASS 信号全部补齐动态轨迹 PASS；B210 全频段（含 1176.45 MHz）回环频偏/增益校准表生成</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num"><b>M5</b> · P3</td>
+            <td class="left"><b>Web 控制台多 SDR 能力联动与第二个非 UHD 驱动实现</b><br><span class="next">遵循 docs/handbook/SDR_ABSTRACTION.md</span></td>
+            <td class="note">前端接入 /api/v1/devices 能力边界拦截；C++ SdrSink 新增一个实际驱动及单测</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num"><b>M6</b> · P4</td>
+            <td class="left"><b>硬件扩展：PocketSDR / UM980 新信号验收 &amp; 双 LO（双 B210 / X310）真双频同发</b><br><span class="next">单台 B210 共 TX LO 无法跨越 L1–L5 399 MHz 间隔</span></td>
+            <td class="note">L1C/B1C/B2a/B2b 独立接收端到端 PASS；真实 L1+L5 双频同发让手机捕获副频</td>
+            <td><span class="tag no">⛔</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>最近验证与变更日志</h2>
+      <div class="sub">完整历史实测证据见 <code>docs/testing/EVIDENCE_LOG.md</code></div>
+    </div>
+    <div class="table-scroll">
+      <table style="min-width: 900px;">
+        <thead>
+          <tr>
+            <th style="width: 120px;">日期</th>
+            <th class="left">项目</th>
+            <th style="width: 150px;">模式</th>
+            <th class="left">结果</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="num">2026-11-28</td>
+            <td class="left"><b>屏蔽箱双机联动实测 · GPS/B1I/E1/G1/QZSS</b></td>
+            <td>Mi 10 + UB482 COM5</td>
+            <td class="note">✅ M3-1 串口探针完成 (19 pytest)；✅ UB482 GPS L1 (5.2 m) &amp; BeiDou B1I (4.2 m / 6 星历) 3D Fix PASS；🟡 UB482 G1 锁定 6/6 星解出莫斯科坐标 8 m (489 underflow 触发 VARIANCE)；UB482 E1 5 Msps 解出 2 星历、QZSS 解出 PRN 34/35 星历；Mi 10 B1I/E1/G1 3D Fix PASS</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-28</td>
+            <td class="left"><b>M1 重构 + UB482 COM5 实测诊断</b></td>
+            <td>工程 / 串口</td>
+            <td class="note">✅ 清理旧参考目录，建立 status.json SSOT 流水线；COM5 实测推翻 MASK 假设（MASK -0.0），确认 GPSEPHEMA 残留 17 条旧星历、ANTENNAA=OFF，制定 Mi 10 优先 + UB482 分阶段计划</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>GPS L1 C/A · Mi 10 · 内罗毕</b></td>
+            <td>动态 600 s</td>
+            <td class="note">✅ truth 匹配 5 fix 历元；末次水平 4.7 m、3D 32.9 m、速度误差 -0.02 m/s</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>Galileo E1 · Mi 10 · 内罗毕</b></td>
+            <td>动态 600 s</td>
+            <td class="note">✅ 匹配 333 历元；水平 1.0 m、3D 25.8 m、速度误差 +0.02 m/s</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>BeiDou B1I · Mi 10 · 北京</b></td>
+            <td>动态 600 s</td>
+            <td class="note">✅ 重启手机后 PASS；匹配 272 历元；水平 9.3 m、3D 10.8 m、速度误差 -0.12 m/s</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>GLONASS G1 · Mi 10 · 莫斯科</b></td>
+            <td>动态 600 s</td>
+            <td class="note">✅ 匹配 196 历元；水平 8.4 m、3D 23.3 m、速度误差 -0.88 m/s；静态 7 used 3D Fix</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>GLONASS G2 · GNSS-SDR / Mi 10</b></td>
+            <td>静态 180 s / 200 s</td>
+            <td class="note">✅ GNSS-SDR 7 星 7275 PVT 3D 25.9 m；⛔ Mi 10 不支持 1246 MHz</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>BeiDou B2I · GNSS-SDR / Mi 10</b></td>
+            <td>静态 120 s / 200 s</td>
+            <td class="note">✅ GNSS-SDR 基带等效 12 星 1929 PVT 3D 66.7 m；⛔ Mi 10 不支持 1207.14 MHz</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>QZSS L1 C/A · Mi 10 · 东京</b></td>
+            <td>静态 / 诊断组合</td>
+            <td class="note">⛔ QZSS 单系统 3–6 星 C/N0 54.5 仍 eph=0；GPS+QZSS 诊断组合 QZS 3/3 used（不计入单系统）</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-27</td>
+            <td class="left"><b>GPS L5 / GAL E5a / BDS B2a · Mi 10</b></td>
+            <td>静态 20.46 Msps</td>
+            <td class="note">🟡 USB3 underflows=0，Mi 10 单发未捕获 1176.45 MHz；GNSS-SDR 此前已 PASS (L5/E5a)</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-26</td>
+            <td class="left"><b>UB482 初测 · TCP 5001/5002</b></td>
+            <td>静态</td>
+            <td class="note">✅ GPS L1 24 m；🟡 B1I 8 星但 INSUFFICIENT_OBS；⛔ E1 0 星；之后 ANTENNAA=OFF</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="foot">提示：修改 <code>docs/tracking/status.json</code> 后运行 <code>python python/render_progress.py</code>，提交前运行 <code>python python/render_progress.py --check</code> 校验一致性。</p>
+</div>
+<script>
+(function() {
+  let sysFilter = 'ALL';
+  let focusFilter = 'ALL';
+  let searchQuery = '';
+  const rows = Array.from(document.querySelectorAll('tr.sig-row'));
+  const countEl = document.getElementById('visible-count');
+  const searchEl = document.getElementById('sig-search');
+  function apply() {
+    let visible = 0;
+    const q = searchQuery.trim().toLowerCase();
+    for (const r of rows) {
+      const sysOk = (sysFilter === 'ALL') || (r.dataset.sys === sysFilter);
+      let focusOk = true;
+      if (focusFilter === 'PHONE_PASS') focusOk = (r.dataset.phone === 'pass');
+      else if (focusFilter === 'UB482_PASS') focusOk = (r.dataset.ub482 === 'pass');
+      else if (focusFilter === 'UB482_TODO') focusOk = (r.dataset.ub482 === 'partial' || r.dataset.ub482 === 'fail');
+      else if (focusFilter === 'DYN_PASS') focusOk = (r.dataset.phoneDyn === 'pass' || r.dataset.ub482Dyn === 'pass');
+      else if (focusFilter === 'SELF_ONLY') focusOk = (r.dataset.sdr === 'na');
+      const searchOk = (!q) || r.textContent.toLowerCase().includes(q);
+      const show = sysOk && focusOk && searchOk;
+      r.style.display = show ? '' : 'none';
+      if (show) visible += 1;
+    }
+    if (countEl) countEl.textContent = String(visible);
+  }
+  document.querySelectorAll('[data-filter-sys]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-filter-sys]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      sysFilter = btn.dataset.filterSys;
+      apply();
+    });
+  });
+  document.querySelectorAll('[data-filter-focus]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-filter-focus]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      focusFilter = btn.dataset.filterFocus;
+      apply();
+    });
+  });
+  if (searchEl) {
+    searchEl.addEventListener('input', () => {
+      searchQuery = searchEl.value || '';
+      apply();
+    });
+  }
+})();
+</script>
+</body>
+</html>

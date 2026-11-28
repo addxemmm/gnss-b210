@@ -1,0 +1,73 @@
+# 构建部署、存储体系 v2 与 API 速查 (`OPS_STORAGE_API.md`)
+
+> 更新：2026-11-28（整合自原 `BUILD.md`、`DEPLOY.md`、`STORAGE.md`、`API.md`）
+
+---
+
+## 1. 服务器部署与日常运维
+
+- **本地工作区**：`C:\Onedrive\Workspace\addx\GNSS\gnss-b210`（仅用 `main` 分支，遵循 `.gitattributes` LF 换行）。
+- **双远端同步**：
+  - `origin`：GitHub 私有仓库（代码备份）
+  - `deploy`：`ssh://gnss-b210/home/emba/workspace/gnss/repo/app.git`（`post-receive` 自动 checkout 至 `/home/emba/workspace/gnss/app`，该目录无 `.git`）
+
+```powershell
+# Windows 推送部署并在服务器构建重启（仅在确认改动无误后执行）
+git push origin main
+git push deploy main
+ssh gnss-b210 "cd /home/emba/workspace/gnss/app && ./scripts/build.sh && ./scripts/gnssctl.sh restart && ./scripts/doctor.sh"
+```
+
+- **Windows 辅助脚本**：`.\scripts\connect.ps1`（打开 `http://192.168.100.247:8080`）、`.\scripts\remote-start.ps1`、`.\scripts\remote-stop.ps1`。
+- **Python 环境差异**：服务器运行后端 pytest 需使用 `/home/emba/workspace/gnss/app/backend/.venv/bin/pytest -q`；Windows 本地可使用系统 Python 跑 `python -m pytest python/tests -q` 与 `backend/tests/{test_cleanup,test_storage_layout,test_sdr}.py`。
+
+---
+
+## 2. 存储体系 v2 (`GNSS_ROOT = /home/emba/workspace/gnss`)
+
+禁止再在代码或脚本中硬编码旧版 `data/`、`jobs/` 路径；统一由 `backend/app/paths.py` 解析：
+
+```text
+GNSS_ROOT/
+├── config/      # defaults.json, signal_profiles.json, storage.json, ui.json（永不自动删）
+├── inputs/      # 用户上传参考文件（永不自动删）
+├── library/     # ephemeris/eph_<sha10>/, routes/, trajectories/, scenes/, motion/
+├── runs/        # 每次运行独立自包含目录：j_<hex>/（job.json + inputs/ + out/）或 live_<UTC>/
+├── tmp/         # 临时分片与编译目录（TTL 清理；/dev/shm/gnss_live_* 优先）
+├── archive/     # 冷归档
+├── logs/        # 包含 tx_audit.ndjson 审计日志
+└── .storage-layout  # 内容 "2"
+```
+
+- 运维脚本：`./scripts/storage.sh status|migrate`、`./scripts/cleanup.sh`、`./scripts/disk-report.sh`。
+- 正在 `queued`/`running` 的任务与活跃 `stream_dir`（包括裸 `job_id` 与 `/dev/shm` 分片目录）受 `cleanup._protected()` 保护，不会被误清理。
+
+---
+
+## 3. REST / WebSocket API 核心端点（Base: `/api/v1`）
+
+### 3.1 健康、设备与时间
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| `GET` | `/health` | FPGA MD5、UHD 设备、USB 速率、时钟源、磁盘与活跃任务检查 |
+| `GET` | `/devices` | **多 SDR 能力表**（`driver`、`implemented`、`freq_range_hz`、`max_rate_sps`、`shared_tx_lo`、`tx_channels` 等） |
+| `POST` | `/devices/{id}/probe` | 重新探测硬件 |
+| `GET` | `/time/scales?utc=...` | UTC 换算 GPS / Galileo GST / BDT 周和周内秒 |
+
+### 3.2 一键任务台（`/quick/*`）与任务队列（`/jobs/*`）
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| `GET` | `/quick/status` | 当前生成/发射会话状态、硬件与门禁状态、`defaults` |
+| `POST` | `/quick/start` | 启动静态或逐段路线模拟（支持 `loop=true` 持续分块流、`tx_channel=0\|1`、`with_gps` 诊断等） |
+| `POST` | `/quick/stop` | 停止当前生成与 `gnss-tx` 发射，等待目录清理 |
+| `GET` | `/quick/log?lines=60` | 读取最新发射日志 |
+| `GET/PUT` | `/quick/defaults` | 读写默认参数与 `signal_profiles` |
+| `GET/POST` | `/jobs` & `/jobs/{id}/{start,stop,artifacts/{name}}` | 离线/手动队列任务管理与产物下载 (`rf.iq`, `truth.csv`, `rf.sigmf-meta`, `manifest.json`) |
+| `WS` | `/ws/jobs/{id}` | 任务实时事件流 |
+
+### 3.3 场景、路线、运动、星历与存储清理
+- `/scenes/*`、`/routes/plan`（OSRM / 手动）、`/routes/*`
+- `/motion-profiles/*`、`/motion/presets`（10 种内置运动体预设）
+- `/ephemeris/*`（RINEX 上传/下载/激活，落 `library/ephemeris/`）
+- `/storage/*`（查看各类别磁盘占用、更新 `storage.json`、触发安全清理）
+- `/settings`、`/settings/ui`（时区等 UI 设置）

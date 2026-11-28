@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "id": "urban_stop_and_go",
+  "name": "Urban Stop-and-Go + 90-deg Turn",
+  "mode": "route",
+  "signal": "GPS L1 C/A",
+  "preset": "car_city",
+  "route_hold_s": 120,
+  "fs_hz": 2500000,
+  "mcr_hz": 40000000,
+  "cn0_dbhz": 45.0,
+  "gain_db": 85.0,
+  "loop": false,
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [
+      [36.8172, -1.2864],
+      [36.8222, -1.2864],
+      [36.8222, -1.2814],
+      [36.8272, -1.2814]
+    ]
+  },
+  "segments": [
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[36.8172, -1.2864], [36.8222, -1.2864]]
+      },
+      "speed_mps": 10.0,
+      "accel_mps2": 1.5,
+      "decel_mps2": 1.5,
+      "stop_s": 20
+    },
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[36.8222, -1.2864], [36.8222, -1.2814]]
+      },
+      "speed_mps": 6.0,
+      "accel_mps2": 1.2,
+      "decel_mps2": 1.5,
+      "stop_s": 15
+    },
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[36.8222, -1.2814], [36.8272, -1.2814]]
+      },
+      "speed_mps": 12.0,
+      "accel_mps2": 1.8,
+      "decel_mps2": 2.0,
+      "stop_s": 30
+    }
+  ],
+  "notes": "Reusable M2-2 stop-and-go & 90-degree turn route; adapt signal/fs/gain when testing E1/B1I/G1."
+}

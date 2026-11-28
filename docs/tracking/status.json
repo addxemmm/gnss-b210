@@ -1,0 +1,633 @@
+{
+  "schema": 1,
+  "updated_at": "2026-11-28",
+  "git_baseline": "84e9f8b",
+  "devices": {
+    "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
+    "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
+    "ub482": "UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)",
+    "phone": "Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)"
+  },
+  "test_counts": {
+    "rust": 268,
+    "backend": 184,
+    "python": 21,
+    "web": 8
+  },
+  "signals": [
+    {
+      "index": 1,
+      "id": "gps_l1ca",
+      "name": "GPS L1 C/A",
+      "constellation": "GPS",
+      "freq_mhz": "1575.42",
+      "min_fs_msps": "2.5",
+      "mcr_mhz": "40",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "PVT",
+        "dynamic": "partial",
+        "dynamic_note": "未单独跑"
+      },
+      "ub482": {
+        "static": "pass",
+        "static_note": "5.2 m (8 星)",
+        "dynamic": "partial",
+        "dynamic_note": "待测"
+      },
+      "phone": {
+        "static": "pass",
+        "static_note": "3D Fix 3.8 m",
+        "dynamic": "pass",
+        "dynamic_note": "600 s · h 4.7 m"
+      },
+      "summary": "端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)",
+      "next_action": "M2: Mi 10 900 s 跨分块 + 走停转弯 + 10 次冷启动 TTFF"
+    },
+    {
+      "index": 2,
+      "id": "gps_l1c",
+      "name": "GPS L1C",
+      "constellation": "GPS",
+      "freq_mhz": "1575.42",
+      "min_fs_msps": "2.046",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "na",
+        "static_note": "无接收链",
+        "dynamic": "na",
+        "dynamic_note": "无接收链"
+      },
+      "ub482": {
+        "static": "na",
+        "static_note": "无 L1C 授权",
+        "dynamic": "na",
+        "dynamic_note": "无 L1C 授权"
+      },
+      "phone": {
+        "static": "na",
+        "static_note": "手机不支持",
+        "dynamic": "na",
+        "dynamic_note": "手机不支持"
+      },
+      "summary": "CNAV-2 / BCH / LDPC / TMBOC 自检 PASS",
+      "next_action": "M6: 需 PocketSDR / UM980"
+    },
+    {
+      "index": 3,
+      "id": "gps_l2c",
+      "name": "GPS L2C",
+      "constellation": "GPS",
+      "freq_mhz": "1227.60",
+      "min_fs_msps": "2.046",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "26.9 m (6 星)",
+        "dynamic": "partial",
+        "dynamic_note": "未跑"
+      },
+      "ub482": {
+        "static": "partial",
+        "static_note": "单发 0 星 / 需 L1?",
+        "dynamic": "na",
+        "dynamic_note": "待静态"
+      },
+      "phone": {
+        "static": "na",
+        "static_note": "无 L2 频段",
+        "dynamic": "na",
+        "dynamic_note": "无 L2 频段"
+      },
+      "summary": "GNSS-SDR 文件级 PASS；UB482 单发 0 星（单台 B210 不能 L1+L2C 同发）",
+      "next_action": "M3-6: UB482 热启动缓存后复测 L2C 边界；M4: GNSS-SDR 动态 + 回环"
+    },
+    {
+      "index": 4,
+      "id": "gps_l5",
+      "name": "GPS L5",
+      "constellation": "GPS",
+      "freq_mhz": "1176.45",
+      "min_fs_msps": "20.46",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "80.3 m (5 星)",
+        "dynamic": "partial",
+        "dynamic_note": "未跑"
+      },
+      "ub482": {
+        "static": "na",
+        "static_note": "无 L5 硬件",
+        "dynamic": "na",
+        "dynamic_note": "无 L5 硬件"
+      },
+      "phone": {
+        "static": "partial",
+        "static_note": "单发未捕获",
+        "dynamic": "na",
+        "dynamic_note": "需主频辅助"
+      },
+      "summary": "GNSS-SDR 文件级 PASS；Mi 10 需 L1+L5 辅助（单台 B210 共 LO 无法同发）",
+      "next_action": "M4: B210 1176.45 MHz 回环校准 + GNSS-SDR 动态；M6: 双 SDR 同发 L1+L5"
+    },
+    {
+      "index": 5,
+      "id": "gal_e1",
+      "name": "Galileo E1",
+      "constellation": "Galileo",
+      "freq_mhz": "1575.42",
+      "min_fs_msps": "2.5",
+      "mcr_mhz": "40",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "PVT",
+        "dynamic": "pass",
+        "dynamic_note": "轨迹正确"
+      },
+      "ub482": {
+        "static": "fail",
+        "static_note": "5 Msps 解出 2 星历 / OBS=0",
+        "dynamic": "na",
+        "dynamic_note": "待静态"
+      },
+      "phone": {
+        "static": "pass",
+        "static_note": "7/7 · 9.9 m",
+        "dynamic": "pass",
+        "dynamic_note": "600 s · h 1.0 m"
+      },
+      "summary": "Mi 10 (5 Msps 24.7 m) 与 GNSS-SDR 全 PASS；UB482 5 Msps 解出 #GALEPHEMA PRN 26/33 与 FINE 时标，无 OBSVMA",
+      "next_action": "M2: Mi 10 900 s / 走停转弯 / TTFF；M3-4: UB482 走 /dev/shm 零 underflow 复测 5/20.46 Msps"
+    },
+    {
+      "index": 6,
+      "id": "gal_e5a",
+      "name": "Galileo E5a",
+      "constellation": "Galileo",
+      "freq_mhz": "1176.45",
+      "min_fs_msps": "20.46",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "12.8 m (8 星)",
+        "dynamic": "partial",
+        "dynamic_note": "未跑"
+      },
+      "ub482": {
+        "static": "na",
+        "static_note": "仅支持 E5b",
+        "dynamic": "na",
+        "dynamic_note": "无 E5a 硬件"
+      },
+      "phone": {
+        "static": "partial",
+        "static_note": "单发未捕获",
+        "dynamic": "na",
+        "dynamic_note": "需 E1 辅助"
+      },
+      "summary": "GNSS-SDR PASS (12.8 m / 30 页 F/NAV)；Mi 10 需 E1+E5a 双 SDR",
+      "next_action": "M4: B210 1176.45 MHz 回环 + GNSS-SDR 动态；M6: 双 SDR"
+    },
+    {
+      "index": 7,
+      "id": "gal_e5b",
+      "name": "Galileo E5b",
+      "constellation": "Galileo",
+      "freq_mhz": "1207.14",
+      "min_fs_msps": "20.46",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "36.5 m (6 星)",
+        "dynamic": "partial",
+        "dynamic_note": "未跑"
+      },
+      "ub482": {
+        "static": "partial",
+        "static_note": "有 E15b 授权待测",
+        "dynamic": "partial",
+        "dynamic_note": "待测"
+      },
+      "phone": {
+        "static": "na",
+        "static_note": "无 E5b",
+        "dynamic": "na",
+        "dynamic_note": "无 E5b"
+      },
+      "summary": "GNSS-SDR 文件级 PASS；UB482 版本串含 E15b 授权，待串口复测",
+      "next_action": "M3-6: UB482 串口试测 E5b；M4: GNSS-SDR 动态"
+    },
+    {
+      "index": 8,
+      "id": "bds_b1i",
+      "name": "BeiDou B1I",
+      "constellation": "BeiDou",
+      "freq_mhz": "1561.098",
+      "min_fs_msps": "4.092",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "PVT 22.2 m",
+        "dynamic": "partial",
+        "dynamic_note": "未跑"
+      },
+      "ub482": {
+        "static": "pass",
+        "static_note": "4.2 m (6 星)",
+        "dynamic": "partial",
+        "dynamic_note": "待测"
+      },
+      "phone": {
+        "static": "pass",
+        "static_note": "10/10 · 9.9 m",
+        "dynamic": "pass",
+        "dynamic_note": "600 s · h 9.3 m"
+      },
+      "summary": "UB482 (4.2 m / 6 星历) + Mi 10 (14.8 m) + GNSS-SDR 全部 PASS；无需改 TGD1",
+      "next_action": "M2: Mi 10 900 s / 走停转弯 / TTFF"
+    },
+    {
+      "index": 9,
+      "id": "bds_b1c",
+      "name": "BeiDou B1C",
+      "constellation": "BeiDou",
+      "freq_mhz": "1575.42",
+      "min_fs_msps": "2.046",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "na",
+        "static_note": "无接收链",
+        "dynamic": "na",
+        "dynamic_note": "无接收链"
+      },
+      "ub482": {
+        "static": "na",
+        "static_note": "无 B1C 授权",
+        "dynamic": "na",
+        "dynamic_note": "无 B1C 授权"
+      },
+      "phone": {
+        "static": "na",
+        "static_note": "证据不足",
+        "dynamic": "na",
+        "dynamic_note": "无接收链"
+      },
+      "summary": "B-CNAV1 / LDPC / QMBOC 自检 PASS",
+      "next_action": "M6: 需 PocketSDR / UM980"
+    },
+    {
+      "index": 10,
+      "id": "bds_b2a",
+      "name": "BeiDou B2a",
+      "constellation": "BeiDou",
+      "freq_mhz": "1176.45",
+      "min_fs_msps": "20.46",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "na",
+        "static_note": "无接收链",
+        "dynamic": "na",
+        "dynamic_note": "无接收链"
+      },
+      "ub482": {
+        "static": "na",
+        "static_note": "无 B2a 授权",
+        "dynamic": "na",
+        "dynamic_note": "无 B2a 授权"
+      },
+      "phone": {
+        "static": "partial",
+        "static_note": "单发未捕获",
+        "dynamic": "na",
+        "dynamic_note": "需 B1I 辅助"
+      },
+      "summary": "B-CNAV2 / GF(64) LDPC 自检 PASS；Mi 10 需双 SDR B1I+B2a",
+      "next_action": "M6: PocketSDR / 双 SDR"
+    },
+    {
+      "index": 11,
+      "id": "bds_b2b",
+      "name": "BeiDou B2b",
+      "constellation": "BeiDou",
+      "freq_mhz": "1207.14",
+      "min_fs_msps": "20.46",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "na",
+        "static_note": "无接收链",
+        "dynamic": "na",
+        "dynamic_note": "无接收链"
+      },
+      "ub482": {
+        "static": "na",
+        "static_note": "B2I ≠ B2b",
+        "dynamic": "na",
+        "dynamic_note": "无 B2b"
+      },
+      "phone": {
+        "static": "na",
+        "static_note": "手机不支持",
+        "dynamic": "na",
+        "dynamic_note": "手机不支持"
+      },
+      "summary": "B-CNAV3 / GF(64) LDPC 自检 7/7 帧 PASS",
+      "next_action": "M6: PocketSDR / UM980"
+    },
+    {
+      "index": 12,
+      "id": "bds_b3i",
+      "name": "BeiDou B3I",
+      "constellation": "BeiDou",
+      "freq_mhz": "1268.52",
+      "min_fs_msps": "20.46",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "11.4 m (7 星)",
+        "dynamic": "partial",
+        "dynamic_note": "未跑"
+      },
+      "ub482": {
+        "static": "partial",
+        "static_note": "需 SignalGroup 2",
+        "dynamic": "na",
+        "dynamic_note": "待静态"
+      },
+      "phone": {
+        "static": "na",
+        "static_note": "手机不支持",
+        "dynamic": "na",
+        "dynamic_note": "手机不支持"
+      },
+      "summary": "GNSS-SDR 文件级 PASS；UB482 版本含 B123 授权，待查 SignalGroup 2",
+      "next_action": "M3-6: 测试 UB482 CONFIG SIGNALGROUP 2；M4: GNSS-SDR 动态"
+    },
+    {
+      "index": 13,
+      "id": "glo_g1",
+      "name": "GLONASS G1 C/A",
+      "constellation": "GLONASS",
+      "freq_mhz": "1602.0",
+      "min_fs_msps": "10.0",
+      "mcr_mhz": "40",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "10.1 m (6 星)",
+        "dynamic": "partial",
+        "dynamic_note": "未跑"
+      },
+      "ub482": {
+        "static": "partial",
+        "static_note": "6 星 VARIANCE (~8 m 平面)",
+        "dynamic": "partial",
+        "dynamic_note": "待测"
+      },
+      "phone": {
+        "static": "pass",
+        "static_note": "7 used · 3D Fix",
+        "dynamic": "pass",
+        "dynamic_note": "600 s · h 8.4 m"
+      },
+      "summary": "Mi 10 静/动 PASS；UB482 首次锁定 6/6 星解出莫斯科坐标，因磁盘发射 489 underflow 触发 VARIANCE",
+      "next_action": "M2: Mi 10 900 s / 走停转弯 / TTFF；M3-5: UB482 改 /dev/shm 零 underflow 复测 G1"
+    },
+    {
+      "index": 14,
+      "id": "qzss_l1ca",
+      "name": "QZSS L1 C/A",
+      "constellation": "QZSS",
+      "freq_mhz": "1575.42",
+      "min_fs_msps": "2.5",
+      "mcr_mhz": "40",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "na",
+        "static_note": "无接收链",
+        "dynamic": "na",
+        "dynamic_note": "无接收链"
+      },
+      "ub482": {
+        "static": "fail",
+        "static_note": "解出 PRN 34/35 星历 / 无 PVT",
+        "dynamic": "na",
+        "dynamic_note": "待静态"
+      },
+      "phone": {
+        "static": "fail",
+        "static_note": "单系统 eph=0",
+        "dynamic": "fail",
+        "dynamic_note": "单系统未适配"
+      },
+      "summary": "UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0",
+      "next_action": "M3-5: UB482 零 underflow 延长至 240 s / 检查跟踪门限"
+    },
+    {
+      "index": 15,
+      "id": "glo_g2",
+      "name": "GLONASS G2 C/A",
+      "constellation": "GLONASS",
+      "freq_mhz": "1246.0",
+      "min_fs_msps": "10.0",
+      "mcr_mhz": "40",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "25.9 m (7 星)",
+        "dynamic": "partial",
+        "dynamic_note": "未跑"
+      },
+      "ub482": {
+        "static": "partial",
+        "static_note": "待测 (R12)",
+        "dynamic": "partial",
+        "dynamic_note": "待测"
+      },
+      "phone": {
+        "static": "na",
+        "static_note": "1246 未见",
+        "dynamic": "na",
+        "dynamic_note": "不支持 L2"
+      },
+      "summary": "GNSS-SDR PASS；Mi 10 实测不支持 GLONASS L2；待 UB482 验收",
+      "next_action": "M3-6: UB482 串口测 G2；M4: GNSS-SDR 动态"
+    },
+    {
+      "index": 16,
+      "id": "bds_b2i",
+      "name": "BeiDou B2I",
+      "constellation": "BeiDou",
+      "freq_mhz": "1207.14",
+      "min_fs_msps": "4.092",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "66.7 m* (基带等效)",
+        "dynamic": "partial",
+        "dynamic_note": "未跑"
+      },
+      "ub482": {
+        "static": "partial",
+        "static_note": "待测 (B123)",
+        "dynamic": "partial",
+        "dynamic_note": "待测"
+      },
+      "phone": {
+        "static": "na",
+        "static_note": "1207 未见",
+        "dynamic": "na",
+        "dynamic_note": "不支持 B2I"
+      },
+      "summary": "B1I 链基带等效 PASS (1929 PVT)；Mi 10 实测不支持；待 UB482 1207.14 MHz 验收",
+      "next_action": "M3-6: UB482 串口测 B2I 射频；M4: GNSS-SDR 动态"
+    }
+  ],
+  "milestones": [
+    {
+      "id": "M1",
+      "priority": "P0",
+      "title": "工程目录重构、参考清理与文档/进度 SSOT 化",
+      "status": "pass",
+      "acceptance": "reference-icds 收纳 PDF、presets/{gnss-sdr,scenes} 分离、status.json→render_progress.py 校验零漂移、新文档/BACKLOG/AGENTS 落地",
+      "note": "2026-11-28 完成，并纳入 UB482 COM5 实测诊断结论"
+    },
+    {
+      "id": "M2",
+      "priority": "P0",
+      "title": "Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）",
+      "status": "partial",
+      "acceptance": "GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计",
+      "note": "优先推进；每次切换星座前必须 adb reboot"
+    },
+    {
+      "id": "M3",
+      "priority": "P1",
+      "title": "UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）",
+      "status": "partial",
+      "acceptance": "M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；下一步以 /dev/shm 零 underflow 完成 G1/E1/QZSS 及副频 M3-6",
+      "note": "COM5 已实现；G1 解出 8 m 平面坐标 (VARIANCE)，E1 5 Msps 与 QZSS 均已解出星历"
+    },
+    {
+      "id": "M4",
+      "priority": "P2",
+      "title": "GNSS-SDR 动态批量验证（其余 10 信号）与 B210 TX→RX 传导回环校准",
+      "status": "partial",
+      "acceptance": "11 个 GNSS-SDR 静态 PASS 信号全部补齐动态轨迹 PASS；B210 全频段（含 1176.45 MHz）回环频偏/增益校准表生成",
+      "note": "无需手机/UB482 或可独立在服务器闭环执行"
+    },
+    {
+      "id": "M5",
+      "priority": "P3",
+      "title": "Web 控制台多 SDR 能力联动与第二个非 UHD 驱动实现",
+      "status": "partial",
+      "acceptance": "前端接入 /api/v1/devices 能力边界拦截；C++ SdrSink 新增一个实际驱动及单测",
+      "note": "遵循 docs/handbook/SDR_ABSTRACTION.md"
+    },
+    {
+      "id": "M6",
+      "priority": "P4",
+      "title": "硬件扩展：PocketSDR / UM980 新信号验收 & 双 LO（双 B210 / X310）真双频同发",
+      "status": "fail",
+      "acceptance": "L1C/B1C/B2a/B2b 独立接收端到端 PASS；真实 L1+L5 双频同发让手机捕获副频",
+      "note": "单台 B210 共 TX LO 无法跨越 L1–L5 399 MHz 间隔"
+    }
+  ],
+  "changelog": [
+    {
+      "date": "2026-11-28",
+      "item": "屏蔽箱双机联动实测 · GPS/B1I/E1/G1/QZSS",
+      "mode": "Mi 10 + UB482 COM5",
+      "result": "✅ M3-1 串口探针完成 (19 pytest)；✅ UB482 GPS L1 (5.2 m) & BeiDou B1I (4.2 m / 6 星历) 3D Fix PASS；🟡 UB482 G1 锁定 6/6 星解出莫斯科坐标 8 m (489 underflow 触发 VARIANCE)；UB482 E1 5 Msps 解出 2 星历、QZSS 解出 PRN 34/35 星历；Mi 10 B1I/E1/G1 3D Fix PASS"
+    },
+    {
+      "date": "2026-11-28",
+      "item": "M1 重构 + UB482 COM5 实测诊断",
+      "mode": "工程 / 串口",
+      "result": "✅ 清理旧参考目录，建立 status.json SSOT 流水线；COM5 实测推翻 MASK 假设（MASK -0.0），确认 GPSEPHEMA 残留 17 条旧星历、ANTENNAA=OFF，制定 Mi 10 优先 + UB482 分阶段计划"
+    },
+    {
+      "date": "2026-11-27",
+      "item": "GPS L1 C/A · Mi 10 · 内罗毕",
+      "mode": "动态 600 s",
+      "result": "✅ truth 匹配 5 fix 历元；末次水平 4.7 m、3D 32.9 m、速度误差 -0.02 m/s"
+    },
+    {
+      "date": "2026-11-27",
+      "item": "Galileo E1 · Mi 10 · 内罗毕",
+      "mode": "动态 600 s",
+      "result": "✅ 匹配 333 历元；水平 1.0 m、3D 25.8 m、速度误差 +0.02 m/s"
+    },
+    {
+      "date": "2026-11-27",
+      "item": "BeiDou B1I · Mi 10 · 北京",
+      "mode": "动态 600 s",
+      "result": "✅ 重启手机后 PASS；匹配 272 历元；水平 9.3 m、3D 10.8 m、速度误差 -0.12 m/s"
+    },
+    {
+      "date": "2026-11-27",
+      "item": "GLONASS G1 · Mi 10 · 莫斯科",
+      "mode": "动态 600 s",
+      "result": "✅ 匹配 196 历元；水平 8.4 m、3D 23.3 m、速度误差 -0.88 m/s；静态 7 used 3D Fix"
+    },
+    {
+      "date": "2026-11-27",
+      "item": "GLONASS G2 · GNSS-SDR / Mi 10",
+      "mode": "静态 180 s / 200 s",
+      "result": "✅ GNSS-SDR 7 星 7275 PVT 3D 25.9 m；⛔ Mi 10 不支持 1246 MHz"
+    },
+    {
+      "date": "2026-11-27",
+      "item": "BeiDou B2I · GNSS-SDR / Mi 10",
+      "mode": "静态 120 s / 200 s",
+      "result": "✅ GNSS-SDR 基带等效 12 星 1929 PVT 3D 66.7 m；⛔ Mi 10 不支持 1207.14 MHz"
+    },
+    {
+      "date": "2026-11-27",
+      "item": "QZSS L1 C/A · Mi 10 · 东京",
+      "mode": "静态 / 诊断组合",
+      "result": "⛔ QZSS 单系统 3–6 星 C/N0 54.5 仍 eph=0；GPS+QZSS 诊断组合 QZS 3/3 used（不计入单系统）"
+    },
+    {
+      "date": "2026-11-27",
+      "item": "GPS L5 / GAL E5a / BDS B2a · Mi 10",
+      "mode": "静态 20.46 Msps",
+      "result": "🟡 USB3 underflows=0，Mi 10 单发未捕获 1176.45 MHz；GNSS-SDR 此前已 PASS (L5/E5a)"
+    },
+    {
+      "date": "2026-11-26",
+      "item": "UB482 初测 · TCP 5001/5002",
+      "mode": "静态",
+      "result": "✅ GPS L1 24 m；🟡 B1I 8 星但 INSUFFICIENT_OBS；⛔ E1 0 星；之后 ANTENNAA=OFF"
+    }
+  ]
+}

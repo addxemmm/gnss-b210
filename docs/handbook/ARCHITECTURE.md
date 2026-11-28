@@ -1,0 +1,57 @@
+# 总体架构 (`ARCHITECTURE.md`)
+
+> 更新：2026-11-28（对应基线 `84e9f8b`）
+
+## 1. 系统定位与边界
+
+本地 / 局域网使用的多星座 GNSS 场景模拟与硬件验证平台：
+
+```
+地图选点 / 路线规划 ─▶ 10 Hz 运动轨迹 ─▶ 场景编译 & 多线程信号合成 (Rust) ─▶ SDR 发射 (C++) ─▶ 接收机验证 (GNSS-SDR / Mi 10 / UB482)
+```
+
+核心设计约束：
+
+- **个人自研 clean-room**：仅参考开源工具协议设计与 ICD 规范，不商用、不分发、不照搬参考源码。
+- **无传统数据库**：全部配置、星历库、运行目录与审计日志均采用文件系统 + JSON / NDJSON / CSV / SigMF（Storage v2）。
+- **坐标与时标**：系统内部一律采用 **WGS84 / ECEF** 与连续 **GPS 时标**；GCJ-02/BD-09 仅在前端地图显示边界转换；BDT/GST/GLOT 仅在各星座电文编码与轨道/时标适配边界转换。
+- **默认单系统**：一次只发射单一 GNSS 信号，UI 与常规测试不开放跨系统/跨远隔频段混合（单台 B210 双 TX 共享同一本振）。
+
+---
+
+## 2. 五层软件架构
+
+| 层级 | 技术栈 | 核心目录 | 职责 |
+|---|---|---|---|
+| **L5 前端控制台** | React 18 + TS + Vite + Ant Design 5 + Leaflet | `web/src/` | 一键任务台（模块化 `components/console/*`）、高级场景/路线/运动/GNSS/星历/任务/存储清理/设置页 |
+| **L4 控制面后端** | Python 3.12 + FastAPI + uvicorn + Pydantic | `backend/app/` | REST + WS API、Storage v2 路径解析、星历与路线 CRUD、持续流分段调度、TX 安全门禁与心跳 watchdog、存储清理 |
+| **L3 信号与场景核心** | Rust Workspace | `crates/gnss-core`, `gnss-synth`, `gnss-cli` | RINEX 2/3 解析、星历重对齐 (`--retime` / `--retime-to`)、16 信号电文与扩频码、多线程 `sc16` IQ 合成、truth/SigMF/manifest |
+| **L2 SDR 发射器** | C++17 + UHD 4.6.0 (`SdrSink`) | `cpp/gnss-tx/src/` | `--driver uhd` (`UhdB210Sink`) 定时起流、MCR 与序列号硬校验、EOF/异常 EOB 收尾、`--follow-dir` 后台异步删块 |
+| **L1 自动化验证** | Bash + Python + GNSS-SDR + ADB + Serial | `scripts/`, `python/` | `validate_iq.sh` 文件级验收、`phone_validate.py` + `receiver_probe.py` 实测判定、`render_progress.py` 进度 SSOT |
+
+---
+
+## 3. 核心模块清单
+
+### 3.1 Rust 信号引擎 (`crates/`)
+
+- **`crates/gnss-core`**：纯数学与协议核心（无 UHD/OS 绑定）
+  - 时间与坐标：`time.rs`、`coords.rs`、`orbit.rs`、`rinex.rs`
+  - GPS：`ca.rs`、`lnav.rs`、`gps_l2c_codes.rs`、`gps_l5_codes.rs`、`cnav.rs`、`l1c_codes.rs`、`l1c_tables.rs`、`cnav2.rs`、`cnav2_tables.rs`
+  - Galileo：`galileo.rs`、`galileo_codes.rs`、`fnav.rs`
+  - BeiDou：`beidou.rs`、`beidou_codes.rs`、`b1c_codes.rs`、`b2a_codes.rs`、`b2b_codes.rs`、`bcnav1*.rs`、`bcnav2*.rs`、`bcnav3*.rs`
+  - GLONASS & QZSS：`glonass.rs`、`glonass_codes.rs`、`gnav.rs`（以及 `ca.rs`/LNAV 中的 QZSS 专用码与页面支持）
+- **`crates/gnss-synth`**：通道规划、100 ms 分块多线程合成、增量码相位步进与单态化混频（`synth.rs`）、SigMF/truth 输出。
+- **`crates/gnss-cli`**：`gnss-sim` 可执行文件入口（支持静态/CSV 轨迹、16 个单系统信号、诊断用 `--with-gps` / `--qzss-ignore-health`、`--retime` / `--retime-to`、`--warmup`）。
+
+### 3.2 C++ 发射引擎 (`cpp/gnss-tx/src/`)
+
+- `options.hpp/.cpp`：CLI 解析与 `--driver` 校验（区分 active `uhd` 与 planned 驱动）。
+- `sdr_sink.hpp/.cpp`：`SdrSink` 纯虚基类、`SdrDriverCapabilities` 与工厂 `create_sdr_sink()`。
+- `tx_engine.hpp/.cpp`：`UhdB210Sink`（二次核验 `mboard_serial`、强制 `end_of_burst`、50 ms 异步事件排空）、`FollowDir` 目录流式读取与销毁时安全 `join()` 回收线程。
+- `safety.hpp/.cpp`：`GNSS_ALLOW_TX=1` 与设备序列号白名单检查。
+
+### 3.3 控制面 (`backend/app/`) 与前端 (`web/src/`)
+
+- 控制面关键服务：`services/quick.py`（一键生成/300 s 或自适应分块持续流）、`services/jobs.py`（单次任务状态机）、`services/sdr.py`（SDR 驱动注册表与能力推导）、`services/safety.py`（FPGA MD5 / TX 审计日志 `logs/tx_audit.ndjson`）、`services/cleanup.py`（按类别清理与正在运行会话保护）、`paths.py`（Storage v2 解析）。
+- 前端控制台：`pages/Console.tsx` + `components/console/*`（地图、信号选择、运动分段编辑、发射/日志面板）以及 `Scene`、`Motion`、`Gnss`、`Ephemeris`、`Jobs`、`Storage`、`Settings`。

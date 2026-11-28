@@ -1,0 +1,637 @@
+#!/usr/bin/env python3
+"""Render PROGRESS_TABLE.html and PROGRESS_TABLE.md from docs/tracking/status.json.
+
+docs/tracking/status.json is the single source of truth (SSOT) for project
+signal readiness, milestones, and chronological validation logs. Never edit the
+generated PROGRESS_TABLE.html or PROGRESS_TABLE.md by hand.
+
+Usage:
+    python python/render_progress.py          # regenerate both tables
+    python python/render_progress.py --check  # exit 0 iff disk matches generated
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+VALID_STATUSES = ("pass", "partial", "fail", "na")
+REQUIRED_TOP_KEYS = ("schema", "updated_at", "git_baseline", "devices", "test_counts", "signals", "milestones", "changelog")
+REQUIRED_SIGNAL_KEYS = (
+    "index",
+    "id",
+    "name",
+    "constellation",
+    "freq_mhz",
+    "min_fs_msps",
+    "mcr_mhz",
+    "code",
+    "self_check",
+    "gnss_sdr",
+    "ub482",
+    "phone",
+    "summary",
+    "next_action",
+)
+
+BADGE_MAP = {
+    "pass": ("ok", "✅"),
+    "partial": ("part", "🟡"),
+    "fail": ("no", "⛔"),
+    "na": ("na", "不适配"),
+}
+
+MD_SYMBOL_MAP = {
+    "pass": "✅",
+    "partial": "🟡",
+    "fail": "⛔",
+    "na": "—",
+}
+
+
+@dataclass(frozen=True)
+class SummaryMetrics:
+    total: int
+    code_pass: int
+    self_check_pass: int
+    gnss_sdr_static_pass: int
+    ub482_static_pass: int
+    phone_static_pass: int
+    phone_dynamic_pass: int
+
+
+def validate_status(data: dict) -> SummaryMetrics:
+    """Validate status.json structure and compute KPI summary metrics."""
+    for key in REQUIRED_TOP_KEYS:
+        if key not in data:
+            raise ValueError(f"status.json missing required top-level key: {key}")
+
+    signals = data["signals"]
+    if not isinstance(signals, list) or len(signals) != 16:
+        raise ValueError(f"Expected exactly 16 signals, got {len(signals) if isinstance(signals, list) else type(signals)}")
+
+    seen_ids: set[str] = set()
+    for sig in signals:
+        for key in REQUIRED_SIGNAL_KEYS:
+            if key not in sig:
+                raise ValueError(f"Signal {sig.get('id', '?')} missing key: {key}")
+        if sig["id"] in seen_ids:
+            raise ValueError(f"Duplicate signal id: {sig['id']}")
+        seen_ids.add(sig["id"])
+
+        for field in ("code", "self_check"):
+            if sig[field] not in VALID_STATUSES:
+                raise ValueError(f"Signal {sig['id']}.{field} invalid status: {sig[field]}")
+
+        for rx in ("gnss_sdr", "ub482", "phone"):
+            block = sig[rx]
+            for mode in ("static", "dynamic"):
+                val = block.get(mode)
+                if val not in VALID_STATUSES:
+                    raise ValueError(f"Signal {sig['id']}.{rx}.{mode} invalid status: {val}")
+
+    if not data["milestones"]:
+        raise ValueError("milestones must not be empty")
+    for m in data["milestones"]:
+        if m.get("status") not in VALID_STATUSES:
+            raise ValueError(f"Milestone {m.get('id')} invalid status: {m.get('status')}")
+
+    if not data["changelog"]:
+        raise ValueError("changelog must not be empty")
+
+    return SummaryMetrics(
+        total=len(signals),
+        code_pass=sum(1 for s in signals if s["code"] == "pass"),
+        self_check_pass=sum(1 for s in signals if s["self_check"] == "pass"),
+        gnss_sdr_static_pass=sum(1 for s in signals if s["gnss_sdr"]["static"] == "pass"),
+        ub482_static_pass=sum(1 for s in signals if s["ub482"]["static"] == "pass"),
+        phone_static_pass=sum(1 for s in signals if s["phone"]["static"] == "pass"),
+        phone_dynamic_pass=sum(1 for s in signals if s["phone"]["dynamic"] == "pass"),
+    )
+
+
+def _esc(val: object) -> str:
+    return html.escape(str(val), quote=True)
+
+
+def _duo_cell_html(block: dict) -> str:
+    s_cls, s_lbl = BADGE_MAP[block["static"]]
+    d_cls, d_lbl = BADGE_MAP[block["dynamic"]]
+    s_note = f'<small>{_esc(block.get("static_note", ""))}</small>' if block.get("static_note") else ""
+    d_note = f'<small>{_esc(block.get("dynamic_note", ""))}</small>' if block.get("dynamic_note") else ""
+    return (
+        '<div class="duo">'
+        f'<div class="line"><span class="k">静</span><span class="tag {s_cls}">{s_lbl}</span>{s_note}</div>'
+        f'<div class="line"><span class="k">动</span><span class="tag {d_cls}">{d_lbl}</span>{d_note}</div>'
+        "</div>"
+    )
+
+
+def _pct(num: int, denom: int) -> int:
+    if denom <= 0:
+        return 0
+    return max(0, min(100, round(num * 100 / denom)))
+
+
+def render_html(data: dict, metrics: SummaryMetrics) -> str:
+    """Render interactive standalone HTML progress dashboard from status.json."""
+    devices = data["devices"]
+    tests = data["test_counts"]
+    signals = data["signals"]
+    ub482_pass_names = [s["name"] for s in signals if s["ub482"]["static"] == "pass"]
+    ub482_supported = sum(1 for s in signals if s["ub482"]["static"] != "na")
+    phone_pass_names = [s["name"] for s in signals if s["phone"]["static"] == "pass"]
+    phone_supported = sum(1 for s in signals if s["phone"]["static"] != "na")
+    ub482_pass_label = " · ".join(ub482_pass_names) if ub482_pass_names else "暂无"
+    phone_pass_label = " / ".join(n.replace(" C/A", "") for n in phone_pass_names) if phone_pass_names else "暂无"
+
+    chips = [
+        devices["sdr"],
+        devices["gnss_sdr"],
+        devices["ub482"],
+        devices["phone"],
+        f'{metrics.total} 信号 · 基线 {_esc(data["git_baseline"])}',
+        f'单测 Rust {tests["rust"]} / BE {tests["backend"]} / Py {tests["python"]} / Web {tests["web"]}',
+    ]
+    chip_html = "\n      ".join(f'<span class="chip">{_esc(c)}</span>' for c in chips)
+
+    signal_rows = []
+    for sig in signals:
+        c_cls, c_lbl = BADGE_MAP[sig["code"]]
+        sc_cls, sc_lbl = BADGE_MAP[sig["self_check"]]
+        phone_st = sig["phone"]["static"]
+        phone_dyn = sig["phone"]["dynamic"]
+        ub_st = sig["ub482"]["static"]
+        ub_dyn = sig["ub482"]["dynamic"]
+        sdr_st = sig["gnss_sdr"]["static"]
+        signal_rows.append(
+            f"""          <tr class="sig-row" data-sys="{_esc(sig['constellation'])}" data-phone="{_esc(phone_st)}" data-phone-dyn="{_esc(phone_dyn)}" data-ub482="{_esc(ub_st)}" data-ub482-dyn="{_esc(ub_dyn)}" data-sdr="{_esc(sdr_st)}">
+            <td class="num">{sig['index']}</td>
+            <td class="left"><div class="signal">{_esc(sig['name'])}</div><div class="sys">{_esc(sig['constellation'])} · min {_esc(sig['min_fs_msps'])} Msps / MCR {_esc(sig['mcr_mhz'])}</div></td>
+            <td class="freq">{_esc(sig['freq_mhz'])}</td>
+            <td><span class="tag {c_cls}">{c_lbl}</span></td>
+            <td><span class="tag {sc_cls}">{sc_lbl}</span></td>
+            <td>{_duo_cell_html(sig['gnss_sdr'])}</td>
+            <td>{_duo_cell_html(sig['ub482'])}</td>
+            <td>{_duo_cell_html(sig['phone'])}</td>
+            <td class="note"><b>{_esc(sig['summary'])}</b><br><span class="next">下一步：{_esc(sig['next_action'])}</span></td>
+          </tr>"""
+        )
+
+    milestone_rows = []
+    for m in data["milestones"]:
+        m_cls, m_lbl = BADGE_MAP[m["status"]]
+        milestone_rows.append(
+            f"""          <tr>
+            <td class="num"><b>{_esc(m['id'])}</b> · {_esc(m['priority'])}</td>
+            <td class="left"><b>{_esc(m['title'])}</b><br><span class="next">{_esc(m.get('note', ''))}</span></td>
+            <td class="note">{_esc(m['acceptance'])}</td>
+            <td><span class="tag {m_cls}">{m_lbl}</span></td>
+          </tr>"""
+        )
+
+    changelog_rows = []
+    for entry in data["changelog"]:
+        changelog_rows.append(
+            f"""          <tr>
+            <td class="num">{_esc(entry['date'])}</td>
+            <td class="left"><b>{_esc(entry['item'])}</b></td>
+            <td>{_esc(entry['mode'])}</td>
+            <td class="note">{_esc(entry['result'])}</td>
+          </tr>"""
+        )
+
+    return f"""<!DOCTYPE html>
+<!-- AUTO-GENERATED FROM docs/tracking/status.json BY python/render_progress.py. DO NOT EDIT DIRECTLY. -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GNSS-B210 开发 / 适配 / 验证总表</title>
+<style>
+  :root {{
+    --bg: #f4f7fb; --card: #ffffff; --ink: #0f172a; --muted: #64748b;
+    --line: #e2e8f0; --head: #0f172a; --accent: #2563eb;
+    --ok-bg: #dcfce7; --ok-ink: #166534; --part-bg: #fef3c7; --part-ink: #92400e;
+    --no-bg: #fee2e2; --no-ink: #991b1b; --na-bg: #e2e8f0; --na-ink: #475569;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    margin: 0; background: linear-gradient(180deg, #eef4ff 0, var(--bg) 260px);
+    color: var(--ink); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    font-size: 14px; line-height: 1.5;
+  }}
+  .wrap {{ max-width: 1620px; margin: 0 auto; padding: 28px 22px 60px; }}
+  header.hero {{
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #0e7490 100%);
+    color: #fff; border-radius: 20px; padding: 26px 28px;
+    box-shadow: 0 18px 40px rgba(15, 23, 42, .18);
+    display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-end; justify-content: space-between;
+  }}
+  header.hero h1 {{ margin: 0; font-size: 26px; letter-spacing: .02em; }}
+  header.hero p {{ margin: 8px 0 0; color: #c7d2fe; font-size: 13px; }}
+  .hero-links {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }}
+  .hero-links a {{
+    color: #fff; text-decoration: none; font-size: 12px; font-weight: 600;
+    padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.14);
+    border: 1px solid rgba(255,255,255,.22);
+  }}
+  .hero-links a:hover {{ background: rgba(255,255,255,.25); }}
+  .hero-meta {{ display: flex; flex-wrap: wrap; gap: 8px; max-width: 780px; }}
+  .chip {{
+    display: inline-flex; align-items: center; padding: 5px 10px; border-radius: 999px;
+    background: rgba(255,255,255,.14); color: #e0e7ff; font-size: 12px;
+    border: 1px solid rgba(255,255,255,.18); white-space: nowrap;
+  }}
+  .summary {{
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px; margin: 20px 0 22px;
+  }}
+  .stat {{
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 15px 18px; box-shadow: 0 6px 18px rgba(15, 23, 42, .05);
+  }}
+  .stat .label {{ color: var(--muted); font-size: 12px; }}
+  .stat .value {{ font-size: 26px; font-weight: 700; letter-spacing: -.02em; margin-top: 4px; }}
+  .stat .hint {{ color: var(--muted); font-size: 12px; margin-top: 2px; }}
+  .stat .bar {{
+    height: 5px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-top: 8px;
+  }}
+  .stat .bar > span {{ display: block; height: 100%; background: var(--accent); border-radius: 999px; }}
+  .stat.accent {{ background: linear-gradient(135deg, #eff6ff, #ffffff); border-color: #bfdbfe; }}
+  .search-input {{
+    margin-left: auto; border: 1px solid #cbd5e1; background: #fff; color: var(--ink);
+    border-radius: 999px; padding: 5px 12px; font-size: 12px; min-width: 210px;
+  }}
+  .search-input:focus {{ outline: none; border-color: var(--accent); }}
+  .card {{
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .06); overflow: hidden; margin-top: 22px;
+  }}
+  .card-head {{
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #ffffff, #f8fafc);
+  }}
+  .card-head h2 {{ margin: 0; font-size: 17px; }}
+  .card-head .sub {{ color: var(--muted); font-size: 12px; }}
+  .filters {{
+    display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: #f8fafc; align-items: center;
+  }}
+  .filters label {{ color: var(--muted); font-size: 12px; margin-right: 4px; }}
+  .fbtn {{
+    border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px;
+    padding: 4px 11px; font-size: 12px; cursor: pointer; font-weight: 600;
+  }}
+  .fbtn.active {{ background: var(--accent); color: #fff; border-color: var(--accent); }}
+  .table-scroll {{ overflow-x: auto; }}
+  table {{ width: 100%; border-collapse: separate; border-spacing: 0; min-width: 1180px; }}
+  thead th {{
+    position: sticky; top: 0; z-index: 2; background: var(--head); color: #e2e8f0;
+    font-size: 12px; font-weight: 600; padding: 10px 8px; text-align: center; white-space: nowrap;
+    border-bottom: 1px solid #1e293b;
+  }}
+  thead th.left {{ text-align: left; }}
+  thead th .dev {{ color: #93c5fd; }}
+  tbody td {{
+    padding: 8px; border-bottom: 1px solid var(--line);
+    text-align: center; vertical-align: middle; background: #fff;
+  }}
+  tbody td.left {{ text-align: left; }}
+  tbody tr:nth-child(even) td {{ background: #f8fafc; }}
+  tbody tr:hover td {{ background: #eff6ff; }}
+  tbody tr:last-child td {{ border-bottom: 0; }}
+  .num {{ color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }}
+  .signal {{ font-weight: 650; white-space: nowrap; }}
+  .sys {{ color: var(--muted); font-size: 11.5px; white-space: nowrap; }}
+  .freq {{ font-variant-numeric: tabular-nums; white-space: nowrap; }}
+  .note {{ text-align: left; min-width: 240px; color: #334155; font-size: 12.5px; }}
+  .next {{ color: var(--muted); font-size: 11.5px; font-weight: 400; }}
+  .tag {{
+    display: inline-flex; align-items: center; justify-content: center; min-width: 30px;
+    padding: 2px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 650;
+    white-space: nowrap; line-height: 1.5;
+  }}
+  .ok {{ background: var(--ok-bg); color: var(--ok-ink); }}
+  .part {{ background: var(--part-bg); color: var(--part-ink); }}
+  .no {{ background: var(--no-bg); color: var(--no-ink); }}
+  .na {{ background: var(--na-bg); color: var(--na-ink); }}
+  .duo {{ display: flex; flex-direction: column; gap: 3px; align-items: stretch; }}
+  .duo .line {{ display: flex; align-items: center; gap: 6px; white-space: nowrap; justify-content: flex-start; }}
+  .duo .k {{ width: 14px; flex: 0 0 14px; text-align: center; color: var(--muted); font-size: 11px; }}
+  .duo small {{ color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }}
+  .legend {{
+    display: flex; flex-wrap: wrap; gap: 14px; padding: 14px 20px; color: var(--muted);
+    font-size: 12px; border-top: 1px solid var(--line); background: #fbfdff;
+  }}
+  .foot {{ color: var(--muted); font-size: 12px; margin-top: 18px; }}
+  .foot code {{ background: #e2e8f0; border-radius: 5px; padding: 1px 5px; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div>
+      <h1>GNSS-B210 开发 / 适配 / 验证总表</h1>
+      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 {_esc(data['updated_at'])}</p>
+      <div class="hero-links">
+        <a href="BACKLOG.md">任务卡 BACKLOG</a>
+        <a href="../testing/EVIDENCE_LOG.md">实测证据 EVIDENCE_LOG</a>
+        <a href="PROGRESS_TABLE.md">Markdown 镜像</a>
+        <a href="../INDEX.md">文档总入口</a>
+      </div>
+    </div>
+    <div class="hero-meta">
+      {chip_html}
+    </div>
+  </header>
+
+  <section class="summary">
+    <div class="stat"><div class="label">代码实现</div><div class="value">{metrics.code_pass} / {metrics.total}</div><div class="hint">全部单系统信号</div><div class="bar"><span style="width:{_pct(metrics.code_pass, metrics.total)}%"></span></div></div>
+    <div class="stat"><div class="label">自研自检</div><div class="value">{metrics.self_check_pass} / {metrics.total}</div><div class="hint">码 / 电文 / 相关峰</div><div class="bar"><span style="width:{_pct(metrics.self_check_pass, metrics.total)}%"></span></div></div>
+    <div class="stat accent"><div class="label">GNSS-SDR 静态</div><div class="value">{metrics.gnss_sdr_static_pass} / {metrics.total}</div><div class="hint">文件级 PASS（另 {metrics.total - metrics.gnss_sdr_static_pass} 个无接收链）</div><div class="bar"><span style="width:{_pct(metrics.gnss_sdr_static_pass, metrics.total)}%"></span></div></div>
+    <div class="stat"><div class="label">UB482 静态</div><div class="value">{metrics.ub482_static_pass} / {metrics.total}</div><div class="hint">已过：{_esc(ub482_pass_label)}（授权 {ub482_supported} 项）</div><div class="bar"><span style="width:{_pct(metrics.ub482_static_pass, ub482_supported)}%"></span></div></div>
+    <div class="stat"><div class="label">Mi 10 静态</div><div class="value">{metrics.phone_static_pass} / {metrics.total}</div><div class="hint">已过：{_esc(phone_pass_label)}（支持 {phone_supported} 项）</div><div class="bar"><span style="width:{_pct(metrics.phone_static_pass, 4)}%"></span></div></div>
+    <div class="stat"><div class="label">Mi 10 动态</div><div class="value">{metrics.phone_dynamic_pass} / {metrics.total}</div><div class="hint">600 s 路线 PASS {metrics.phone_dynamic_pass}/4；M2 推进 900 s &amp; 走停转弯</div><div class="bar"><span style="width:{_pct(metrics.phone_dynamic_pass, 4)}%"></span></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>信号矩阵：代码 → GNSS-SDR / UB482 / Mi 10（静 · 动）</h2>
+      <div class="sub">每格：上行 = 静（静态），下行 = 动（动态） · 当前显示 <span id="visible-count">{metrics.total}</span> / {metrics.total}</div>
+    </div>
+    <div class="filters">
+      <label>星座：</label>
+      <button class="fbtn active" data-filter-sys="ALL">全部</button>
+      <button class="fbtn" data-filter-sys="GPS">GPS</button>
+      <button class="fbtn" data-filter-sys="Galileo">Galileo</button>
+      <button class="fbtn" data-filter-sys="BeiDou">BeiDou</button>
+      <button class="fbtn" data-filter-sys="GLONASS">GLONASS</button>
+      <button class="fbtn" data-filter-sys="QZSS">QZSS</button>
+      <label style="margin-left:12px;">快速筛选：</label>
+      <button class="fbtn active" data-filter-focus="ALL">全部状态</button>
+      <button class="fbtn" data-filter-focus="PHONE_PASS">Mi 10 已通过</button>
+      <button class="fbtn" data-filter-focus="UB482_PASS">UB482 已通过</button>
+      <button class="fbtn" data-filter-focus="UB482_TODO">UB482 待查/待测</button>
+      <button class="fbtn" data-filter-focus="DYN_PASS">动态已通过</button>
+      <button class="fbtn" data-filter-focus="SELF_ONLY">仅自检 (无 SDR 链)</button>
+      <input id="sig-search" class="search-input" type="search" placeholder="搜索信号 / 频点 / 结论..." />
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th class="left">系统 / 信号</th>
+            <th>频点 MHz</th>
+            <th>代码</th>
+            <th>自检</th>
+            <th><span class="dev">GNSS-SDR</span><br>静 / 动</th>
+            <th><span class="dev">UB482</span><br>静 / 动</th>
+            <th><span class="dev">Mi 10</span><br>静 / 动</th>
+            <th class="left">当前结论与下一步</th>
+          </tr>
+        </thead>
+        <tbody>
+{chr(10).join(signal_rows)}
+        </tbody>
+      </table>
+    </div>
+    <div class="legend">
+      <span>✅ 通过</span>
+      <span>🟡 部分通过 / 待测 / 需辅助</span>
+      <span>⛔ 未通过 / 阻塞</span>
+      <span>不适配 = 该接收机不支持该协议</span>
+      <span>注意：单台 USRP B210 双 TX 共享本振，不能同时发射 L1 (1575.42) 与 L5 (1176.45)</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>分阶段里程碑 (M1–M6)</h2>
+      <div class="sub">详细可执行任务卡见 <code>docs/tracking/BACKLOG.md</code>（优先推进 M2 Mi 10，随后 M3 UB482）</div>
+    </div>
+    <div class="table-scroll">
+      <table style="min-width: 960px;">
+        <thead>
+          <tr>
+            <th style="width: 110px;">阶段 / 优先级</th>
+            <th class="left">目标</th>
+            <th class="left">验收标准</th>
+            <th style="width: 90px;">状态</th>
+          </tr>
+        </thead>
+        <tbody>
+{chr(10).join(milestone_rows)}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>最近验证与变更日志</h2>
+      <div class="sub">完整历史实测证据见 <code>docs/testing/EVIDENCE_LOG.md</code></div>
+    </div>
+    <div class="table-scroll">
+      <table style="min-width: 900px;">
+        <thead>
+          <tr>
+            <th style="width: 120px;">日期</th>
+            <th class="left">项目</th>
+            <th style="width: 150px;">模式</th>
+            <th class="left">结果</th>
+          </tr>
+        </thead>
+        <tbody>
+{chr(10).join(changelog_rows)}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="foot">提示：修改 <code>docs/tracking/status.json</code> 后运行 <code>python python/render_progress.py</code>，提交前运行 <code>python python/render_progress.py --check</code> 校验一致性。</p>
+</div>
+<script>
+(function() {{
+  let sysFilter = 'ALL';
+  let focusFilter = 'ALL';
+  let searchQuery = '';
+  const rows = Array.from(document.querySelectorAll('tr.sig-row'));
+  const countEl = document.getElementById('visible-count');
+  const searchEl = document.getElementById('sig-search');
+  function apply() {{
+    let visible = 0;
+    const q = searchQuery.trim().toLowerCase();
+    for (const r of rows) {{
+      const sysOk = (sysFilter === 'ALL') || (r.dataset.sys === sysFilter);
+      let focusOk = true;
+      if (focusFilter === 'PHONE_PASS') focusOk = (r.dataset.phone === 'pass');
+      else if (focusFilter === 'UB482_PASS') focusOk = (r.dataset.ub482 === 'pass');
+      else if (focusFilter === 'UB482_TODO') focusOk = (r.dataset.ub482 === 'partial' || r.dataset.ub482 === 'fail');
+      else if (focusFilter === 'DYN_PASS') focusOk = (r.dataset.phoneDyn === 'pass' || r.dataset.ub482Dyn === 'pass');
+      else if (focusFilter === 'SELF_ONLY') focusOk = (r.dataset.sdr === 'na');
+      const searchOk = (!q) || r.textContent.toLowerCase().includes(q);
+      const show = sysOk && focusOk && searchOk;
+      r.style.display = show ? '' : 'none';
+      if (show) visible += 1;
+    }}
+    if (countEl) countEl.textContent = String(visible);
+  }}
+  document.querySelectorAll('[data-filter-sys]').forEach((btn) => {{
+    btn.addEventListener('click', () => {{
+      document.querySelectorAll('[data-filter-sys]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      sysFilter = btn.dataset.filterSys;
+      apply();
+    }});
+  }});
+  document.querySelectorAll('[data-filter-focus]').forEach((btn) => {{
+    btn.addEventListener('click', () => {{
+      document.querySelectorAll('[data-filter-focus]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      focusFilter = btn.dataset.filterFocus;
+      apply();
+    }});
+  }});
+  if (searchEl) {{
+    searchEl.addEventListener('input', () => {{
+      searchQuery = searchEl.value || '';
+      apply();
+    }});
+  }}
+}})();
+</script>
+</body>
+</html>
+"""
+
+
+def render_markdown(data: dict, metrics: SummaryMetrics) -> str:
+    """Render Markdown mirror table from status.json."""
+    ub482_pass_names = [s["name"] for s in data["signals"] if s["ub482"]["static"] == "pass"]
+    ub482_pass_label = " · ".join(ub482_pass_names) if ub482_pass_names else "暂无"
+    lines = [
+        "<!-- AUTO-GENERATED FROM docs/tracking/status.json BY python/render_progress.py. DO NOT EDIT DIRECTLY. -->",
+        "",
+        "# GNSS-B210 开发 / 适配 / 验证进度总表",
+        "",
+        f"> 最后更新：`{data['updated_at']}` · 基线提交：`{data['git_baseline']}` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)",
+        "",
+        "## 1. 关键指标汇总",
+        "",
+        "| 维度 | 已通过 / 总数 | 说明 |",
+        "|---|---:|---|",
+        f"| 代码实现 | **{metrics.code_pass} / {metrics.total}** | 全部单系统信号接入 CLI/API/Web |",
+        f"| 自研自检 | **{metrics.self_check_pass} / {metrics.total}** | 码、电文、BCH/LDPC/CRC、相关峰 |",
+        f"| GNSS-SDR 静态 | **{metrics.gnss_sdr_static_pass} / {metrics.total}** | 文件级 PASS（其余 {metrics.total - metrics.gnss_sdr_static_pass} 个无接收链） |",
+        f"| UB482 静态 | **{metrics.ub482_static_pass} / {metrics.total}** | 已过：{ub482_pass_label}（COM5 在线排查 M3） |",
+        f"| Mi 10 静态 | **{metrics.phone_static_pass} / {metrics.total}** | GPS L1 / Galileo E1 / BeiDou B1I / GLONASS G1 |",
+        f"| Mi 10 动态 | **{metrics.phone_dynamic_pass} / {metrics.total}** | 4 信号均已通过 600 s 路线验证 |",
+        "",
+        "## 2. 16 信号三维验证矩阵（静 / 动）",
+        "",
+        "图例：`✅` 通过 · `🟡` 部分通过/待测 · `⛔` 阻塞/未通过 · `—` 硬件不支持",
+        "",
+        "| # | 信号 | 频点 MHz | 代码 | 自检 | GNSS-SDR (静/动) | UB482 (静/动) | Mi 10 (静/动) | 当前结论 / 下一步 |",
+        "|---:|---|---:|:---:|:---:|---|---|---|---|",
+    ]
+    for sig in data["signals"]:
+        c_sym = MD_SYMBOL_MAP[sig["code"]]
+        sc_sym = MD_SYMBOL_MAP[sig["self_check"]]
+        gs = f"{MD_SYMBOL_MAP[sig['gnss_sdr']['static']]} {sig['gnss_sdr'].get('static_note', '')} / {MD_SYMBOL_MAP[sig['gnss_sdr']['dynamic']]} {sig['gnss_sdr'].get('dynamic_note', '')}"
+        ub = f"{MD_SYMBOL_MAP[sig['ub482']['static']]} {sig['ub482'].get('static_note', '')} / {MD_SYMBOL_MAP[sig['ub482']['dynamic']]} {sig['ub482'].get('dynamic_note', '')}"
+        ph = f"{MD_SYMBOL_MAP[sig['phone']['static']]} {sig['phone'].get('static_note', '')} / {MD_SYMBOL_MAP[sig['phone']['dynamic']]} {sig['phone'].get('dynamic_note', '')}"
+        lines.append(
+            f"| {sig['index']} | **{sig['name']}** | {sig['freq_mhz']} | {c_sym} | {sc_sym} | {gs} | {ub} | {ph} | {sig['summary']}；下一步：{sig['next_action']} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## 3. 分阶段里程碑 (M1–M6)",
+            "",
+            "| 里程碑 | 优先级 | 目标 | 验收标准 | 状态 |",
+            "|---|---|---|---|---|",
+        ]
+    )
+    for m in data["milestones"]:
+        lines.append(
+            f"| **{m['id']}** | {m['priority']} | {m['title']} | {m['acceptance']} | {MD_SYMBOL_MAP[m['status']]} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## 4. 验证与变更日志",
+            "",
+            "| 日期 | 项目 | 模式 | 结果 |",
+            "|---|---|---|---|",
+        ]
+    )
+    for entry in data["changelog"]:
+        lines.append(f"| {entry['date']} | {entry['item']} | {entry['mode']} | {entry['result']} |")
+
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _write_lf(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content.replace("\r\n", "\n").encode("utf-8"))
+
+
+def run(input_path: Path, out_dir: Path, check: bool = False) -> int:
+    data = json.loads(input_path.read_text(encoding="utf-8"))
+    metrics = validate_status(data)
+    html_text = render_html(data, metrics).replace("\r\n", "\n")
+    md_text = render_markdown(data, metrics).replace("\r\n", "\n")
+
+    html_path = out_dir / "PROGRESS_TABLE.html"
+    md_path = out_dir / "PROGRESS_TABLE.md"
+
+    if check:
+        stale: list[str] = []
+        for path, expected in ((html_path, html_text), (md_path, md_text)):
+            if not path.exists():
+                stale.append(f"{path} (missing)")
+            else:
+                actual = path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+                if actual != expected:
+                    stale.append(f"{path} (out of sync with status.json)")
+        if stale:
+            print("STALE:", ", ".join(stale), file=sys.stderr)
+            return 1
+        print(
+            f"OK: {html_path.name} & {md_path.name} match status.json "
+            f"(code={metrics.code_pass}/{metrics.total}, gnss-sdr={metrics.gnss_sdr_static_pass}, "
+            f"ub482={metrics.ub482_static_pass}, phone={metrics.phone_static_pass}/{metrics.phone_dynamic_pass})"
+        )
+        return 0
+
+    _write_lf(html_path, html_text)
+    _write_lf(md_path, md_text)
+    print(f"Rendered {html_path} and {md_path}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    repo_root = Path(__file__).resolve().parents[1]
+    default_in = repo_root / "docs" / "tracking" / "status.json"
+    default_out = repo_root / "docs" / "tracking"
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=default_in, help="Path to status.json")
+    parser.add_argument("--out-dir", type=Path, default=default_out, help="Output directory for HTML & MD")
+    parser.add_argument("--check", action="store_true", help="Verify generated files are up to date")
+    args = parser.parse_args(argv)
+    return run(args.input, args.out_dir, check=args.check)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

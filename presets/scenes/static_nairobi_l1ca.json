@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "static_nairobi_l1ca",
+  "name": "Nairobi Static Baseline (GPS L1 C/A)",
+  "mode": "static",
+  "signal": "GPS L1 C/A",
+  "lat": -1.2864,
+  "lon": 36.8172,
+  "alt": 1795.0,
+  "fs_hz": 2500000,
+  "mcr_hz": 40000000,
+  "cn0_dbhz": 45.0,
+  "gain_db": 85.0,
+  "atten_db": 0.0,
+  "max_sat": 12,
+  "duration_s": 180,
+  "loop": false,
+  "notes": "Mi 10 & UB482 Conducted RF Baseline; enable airplane mode & clear aiding on Mi 10."
+}

@@ -13,13 +13,13 @@
 # Signals:
 #   GPS_L1CA   GPS L1 C/A          -> gnss-sdr_GPS_L1_ishort.conf
 #   GPS_L1C    GPS L1C (CNAV-2)    -> self-check only (no GNSS-SDR L1C)
-#   GPS_L2C    GPS L2C (CNAV)      -> presets/gnss-sdr_GPS_L2C.conf
-#   GPS_L5     GPS L5 (CNAV)       -> presets/gnss-sdr_GPS_L5.conf
-#   GLONASS_L1 GLONASS G1 C/A      -> presets/gnss-sdr_GLONASS_L1.conf
-#   GLONASS_G2 GLONASS G2 C/A      -> presets/gnss-sdr_GLONASS_G2.conf
+#   GPS_L2C    GPS L2C (CNAV)      -> presets/gnss-sdr/gnss-sdr_GPS_L2C.conf
+#   GPS_L5     GPS L5 (CNAV)       -> presets/gnss-sdr/gnss-sdr_GPS_L5.conf
+#   GLONASS_L1 GLONASS G1 C/A      -> presets/gnss-sdr/gnss-sdr_GLONASS_L1.conf
+#   GLONASS_G2 GLONASS G2 C/A      -> presets/gnss-sdr/gnss-sdr_GLONASS_G2.conf
 #   GAL_E1     Galileo E1 (I/NAV)  -> gnss-sdr_Galileo_E1_ishort.conf
-#   GAL_E5A    Galileo E5a (F/NAV) -> presets/gnss-sdr_GAL_E5A.conf
-#   GAL_E5B    Galileo E5b         -> presets/gnss-sdr_GAL_E5B.conf
+#   GAL_E5A    Galileo E5a (F/NAV) -> presets/gnss-sdr/gnss-sdr_GAL_E5A.conf
+#   GAL_E5B    Galileo E5b         -> presets/gnss-sdr/gnss-sdr_GAL_E5B.conf
 #   BDS_B1I    BeiDou B1I          -> gnss-sdr_BDS_B1I_byte.conf (adapted to ishort)
 #   BDS_B2I    BeiDou B2I          -> B1I chain (same 2046 code + D1/NH20; baseband check)
 #   BDS_B3I    BeiDou B3I          -> gnss-sdr_BDS_B3I_short.conf
@@ -33,7 +33,7 @@ set -euo pipefail
 
 PROG="$(basename "$0")"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_PRESETS="$SCRIPT_DIR/../presets"
+REPO_PRESETS="$SCRIPT_DIR/../presets/gnss-sdr"
 CONF_DIR="${GNSS_SDR_CONF_DIR:-/usr/share/gnss-sdr/conf}"
 TOLERANCE_M=100
 TIMEOUT_S=900
@@ -204,7 +204,7 @@ $PROG: GPS L1C validation is self-check only
                      (BCH(51,8), LDPC(1200,600)/(548,274), CRC-24Q,
                       interleaver and ephemeris/UTC round-trip)
 
-  The placeholder preset is presets/gnss-sdr_GPS_L1C.conf.
+  The placeholder preset is presets/gnss-sdr/gnss-sdr_GPS_L1C.conf.
 EOF
   echo "RESULT:        SELF-CHECK ONLY (no GNSS-SDR L1C receiver)" >&2
   exit 2

@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "highway_cruise_900s",
+  "name": "Highway Cross-Chunk Streaming (900 s+)",
+  "mode": "route",
+  "signal": "GPS L1 C/A",
+  "preset": "car_highway",
+  "route_hold_s": 120,
+  "motion_speed_mps": 25.0,
+  "motion_accel_mps2": 1.5,
+  "motion_decel_mps2": 1.5,
+  "stop_at_end_s": 30,
+  "fs_hz": 2500000,
+  "mcr_hz": 40000000,
+  "cn0_dbhz": 45.0,
+  "gain_db": 85.0,
+  "loop": true,
+  "chunk_seconds": 300,
+  "target_total_s": 900,
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [
+      [36.8172, -1.2864],
+      [36.9800, -1.2864]
+    ]
+  },
+  "notes": "Designed for M2-1 cross-chunk live streaming (>= 3 chunks x 300 s = 900 s, underflows = 0)."
+}

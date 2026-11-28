@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "static_beijing_b1i",
+  "name": "Beijing Static (BeiDou B1I)",
+  "mode": "static",
+  "signal": "BeiDou B1I",
+  "lat": 39.9042,
+  "lon": 116.4074,
+  "alt": 50.0,
+  "fs_hz": 4092000,
+  "mcr_hz": 40920000,
+  "cn0_dbhz": 50.0,
+  "gain_db": 89.75,
+  "atten_db": 0.0,
+  "bds_max_sat": 10,
+  "duration_s": 240,
+  "loop": false,
+  "notes": "Requires 40.92 MHz MCR; Mi 10 must be rebooted if switching from another constellation."
+}

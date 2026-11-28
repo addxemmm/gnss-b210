@@ -1,101 +1,65 @@
 # GNSS-B210 Simulator
 
-本地/局域网使用的 GNSS 场景模拟平台：地图选点与路径规划 → 运动剖面 → 场景编译 → GNSS 信号生成 → USRP B210 发射 → 接收机验证。
+本地/局域网使用的多星座 GNSS 场景模拟与真机验证平台：地图选点与路径规划 → 10 Hz 运动剖面 → 场景编译与多星座 IQ 生成（Rust） → SDR 发射（C++ `SdrSink` / UHD） → 接收机自动验收（GNSS-SDR / Mi 10 / UB482）。
 
-> 安全第一：本项目默认只允许**传导/屏蔽**发射。发射前必须确认已连接衰减器/屏蔽箱，禁止直接接天线空口辐射。
+> 安全第一：本项目默认仅允许 `--dry-run` 与**传导/屏蔽**发射（≥40 dB 衰减器 + DC Block），严禁直接接天线对空口辐射；BlackSDR B210 mini 克隆板严禁使用 `uhd_images_downloader` 覆盖定制 FPGA（要求 MD5 `f8a3511c7a2a5d13ed07a494b49c874e`）。
 
-## 技术栈（v1）
+## 技术栈与能力概览
 
 | 层 | 选型 | 说明 |
 |---|---|---|
-| Web 控制台 | React 18 + TypeScript + Vite + Ant Design 5 | 地图/表单/任务/日志 |
-| 地图 | Leaflet + OSM/Esri/Carto + 高德栅格，预留百度/Google key | 内部统一 WGS84，显示层转换 GCJ-02/BD-09 |
-| 路径规划 | OSRM / Valhalla，预留高德 | provider 抽象 |
-| 控制面后端 | Python 3.12 + FastAPI + uvicorn + Pydantic | 任务/进程/文件/WebSocket |
-| 信号核心 | Rust（workspace） | 场景编译、轨道、电文、合成 |
-| SDR 发射 | C++17 + UHD | B210，定时/PPS，独立进程 |
-| 验证 | Python + GNSS-SDR/RTKLIB/u-blox | 相关/PSD/PVT/时间 |
-| 存储 | 文件系统（JSON/NDJSON/CSV/SigMF） | 不使用重型数据库 |
-| 部署 | 原生 systemd（默认）+ Docker（可选） | Linux 优先，Windows 后续 |
-| 同步 | GitHub 私有库（`origin`）+ 服务器 bare repo（`deploy`） | Windows ↔ Linux |
+| **Web 控制台** | React 18 + TS + Vite + Ant Design 5 + Leaflet | 一键任务台、场景/路线/运动分段编辑、存储清理、设置；WGS84 内部 / GCJ-02 显示 |
+| **控制面后端** | Python 3.12 + FastAPI + uvicorn + Pydantic | REST/WS、Storage v2、持续分块流、TX 审计（`tx_audit.ndjson`）与安全门禁 |
+| **信号核心** | Rust（`gnss-core` / `gnss-synth` / `gnss-cli`） | 16 个单系统信号：GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B1C/B2I/B2a/B2b/B3I、GLONASS G1/G2、QZSS L1 C/A |
+| **SDR 发射** | C++17 + UHD 4.6.0（`SdrSink`） | `--driver uhd`（`UhdB210Sink`）、定时起流、EOB 收尾、`--follow-dir` 后台删块 |
+| **自动化验证** | Bash + Python | GNSS-SDR (`validate_iq.sh`)、Mi 10 GNSScope (`phone_validate.py`)、UB482 (`receiver_probe.py`) |
+| **存储与部署** | 文件系统 Storage v2 + systemd | `config / inputs / library / runs / tmp / archive`，无重型数据库；`origin` + `deploy` 双远端 |
 
-## 目录
+## 目录结构
 
-```
+```text
 gnss-b210/
-├── backend/          FastAPI 控制面
-├── web/              React 前端
-├── crates/           Rust 信号核心（workspace）
-├── cpp/gnss-tx/      C++/UHD 发射器
-├── python/           验证/校准/工具
-├── presets/          场景模板
-├── cal/              校准结果
-├── deploy/           systemd/docker/脚本
-├── scripts/          开发/运维脚本
-├── tests/            集成/黄金向量
-├── data/             运行数据（gitignore）
-└── docs/             架构/API/部署/安全/路线
+├── AGENTS.md                 # Agent 首读入口与安全/门禁约束
+├── backend/                  # FastAPI 控制面（Storage v2, safety, sdr, quick）
+├── web/                      # React 前端控制台
+├── crates/                   # Rust 信号核心（gnss-core, gnss-synth, gnss-cli）
+├── cpp/gnss-tx/              # C++/UHD SDR 发射器（SdrSink 抽象）
+├── python/                   # 验证探针、手机一键脚本与 SSOT 进度渲染器
+├── presets/                  # gnss-sdr/ 接收机配置模板 & scenes/ 标准场景 JSON
+├── deploy/                   # systemd 服务模板与部署脚本
+├── scripts/                  # doctor/build/gnssctl/validate_iq/storage/connect
+├── tests/                    # 集成与黄金向量测试
+└── docs/
+    ├── INDEX.md              # 文档总索引
+    ├── tracking/             # status.json (SSOT) → PROGRESS_TABLE.{html,md} + BACKLOG.md
+    ├── handbook/             # 架构、核心技术手册、SDR 抽象、硬件与安全、运维 API
+    ├── testing/              # 测试 SOP 与实测证据归档
+    └── archive/              # 历史文档与早先设计草稿归档
 ```
 
-## 快速开始（服务器已部署）
+## 快速开始（服务器控制台）
 
 ```powershell
-# Windows：直接打开局域网 Web 控制台
+# Windows：打开局域网 Web 控制台 (http://192.168.100.247:8080)
 .\scripts\connect.ps1
-
-# 远程启动/停止 Web 服务
 .\scripts\remote-start.ps1
 .\scripts\remote-stop.ps1
 ```
 
-局域网地址：`http://192.168.100.247:8080`（服务器监听 `0.0.0.0:8080`，无反向代理）。
-
-> Web 控制台当前无登录认证，仅用于可信局域网；不要暴露到公网。能访问 8080 的人等同能操作发射。
-
-服务器上：
+Linux 服务器自检与构建：
 
 ```bash
-cd ~/workspace/gnss/app
-./scripts/doctor.sh          # FPGA/设备/磁盘/端口
+cd /home/emba/workspace/gnss/app
+./scripts/doctor.sh
 ./scripts/gnssctl.sh status
-./scripts/gnssctl.sh logs
+./scripts/build.sh
 ```
 
-## 快速开始（本地开发）
+## 文档与进度入口
 
-```bash
-# 后端
-cd backend
-python3 -m venv .venv && . .venv/bin/activate
-pip install -e .[dev]
-uvicorn app.main:app --host 0.0.0.0 --port 8080
-
-# 前端
-cd web
-npm install
-npm run dev
-
-# 生产：前端 build 后由后端静态托管
-```
-
-## 安全门禁
-
-- 启动发射前检查 `/usr/share/uhd/images/usrp_b210_fpga.bin` 的 MD5 必须等于 `f8a3511c7a2a5d13ed07a494b49c874e`；
-- 设备序列号必须匹配允许列表（当前 `2548123`）；
-- 默认 `tx_mode=conducted`，必须显式确认衰减器/屏蔽箱；
-- 禁止在页面上一键切到 `antenna` 模式；
-- 后端心跳丢失时，发射进程自动停止。
-
-## 文档
-
-- `docs/ARCHITECTURE.md`：总体架构、模块、数据流、状态机
-- `docs/API.md`：REST/WebSocket 契约
-- `docs/DEPLOY.md`：服务器、systemd/Docker、Git 同步
-- `docs/SAFETY.md`：FPGA/设备/发射安全
-- `docs/ROADMAP.md`：能力阶段（不排工期）
-- `docs/DEVICE_B210.md`：本机设备事实与 UHD 注意事项
-- `docs/STATUS.md`：实现细节与历史状态
-- `docs/VALIDATION.md`：**信号验证矩阵、接收机结果、下一步计划表（先看这个）**
-- `docs/TESTING.md`：GNSS-SDR 文件验证流程
-- `docs/STORAGE.md`：存储 v2 布局与清理策略
-- `AGENTS.md`：交接摘要、阻塞项、下一会话执行顺序
+- [`AGENTS.md`](AGENTS.md) — 首读约束、硬件红线与改码门禁
+- [`docs/INDEX.md`](docs/INDEX.md) — 完整文档索引
+- [`docs/tracking/PROGRESS_TABLE.html`](docs/tracking/PROGRESS_TABLE.html) · [`PROGRESS_TABLE.md`](docs/tracking/PROGRESS_TABLE.md) — 16 信号实时进度总表（由 `docs/tracking/status.json` 生成）
+- [`docs/tracking/BACKLOG.md`](docs/tracking/BACKLOG.md) — 分阶段可执行任务卡（M1–M6，当前优先 **M2 Mi 10** → **M3 UB482**）
+- [`docs/handbook/SIGNAL_ENGINE_GUIDE.md`](docs/handbook/SIGNAL_ENGINE_GUIDE.md) — 核心信号数学、电文与排错手册
+- [`docs/handbook/HARDWARE_AND_SAFETY.md`](docs/handbook/HARDWARE_AND_SAFETY.md) — B210 / Mi 10 / UB482 现场实测档案与安全红线
