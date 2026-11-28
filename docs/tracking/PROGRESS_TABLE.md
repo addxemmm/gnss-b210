@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-28` · 基线提交：`9726ba3` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-28` · 基线提交：`45c5b75` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,10 +17,10 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M2-1 · P0] Mi 10 跨分块 900 s 持续流（BDS B1I / GAL E1 / GLO G1 / GPS L1）**：BDS B1I 900 s 已定位 PASS（803 历元 / h 4.8 m，underflows=1）；手机 USB 掉线恢复后继续 GAL E1 / GLO G1 / GPS L1，GPS 同时验证 750 s 完整历书周期；门禁要求 underflows=0。
-- **[M2-2 · P0] Mi 10 走停转弯仅剩 GPS L1 C/A**：GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 若 900 s 后仍只有 ≤1 颗 el，保留 GnssStatus 并检查高通 HAL 历书注入，不再盲改编码。
-- **[M3-6 · P1] UB482 副频边界：GSV↔OBSVMA 与主副频交接（禁止 SIGNALGROUP）**：先做 G1 纯流采集的 GSV/星历 toe 来源对比，再做 B1I→B3I / G1→G2 / E1→E5b 交接实验；CONFIG SIGNALGROUP 已证伪且会自动保存/重启。
-- **[M4-1 · P2] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）**：纯离线批跑脚本完成（不占手机/UB482），把 gnss_sdr.dynamic 全线推至 11/16 PASS。
+- **[SHORT-1 · P0] 短时验收：60–120 s 静态 + 120–300 s 城市走停转弯（GAL/BDS/GLO）**：当前阶段不做长时欺骗；每轮结束立即 quick/stop 并确认 NO_TX。已有 900 s 长稳数据仅作参考，不再作为验收门槛。
+- **[GPS-L1 · P2] GPS L1 短时静态仍无 Fix 时停止长时发射**：保留 GnssStatus 原始记录，转查高通 HAL 缓存历书；P0-1 历书 δi 编码修复保留，不再盲改核心。
+- **[M3-5 · P1] UB482 GLO psr ≈ −2×truth 根因与主副频短时交接**：核对 OBSVMA 伪距定义/时标，做 B1I→B3I、G1→G2 短时交接；禁止 CONFIG SIGNALGROUP / freset / saveconfig。
+- **[M4-1 · P2] GNSS-SDR 短时动态批量补测（其余 10 个静态 PASS 信号）**：纯离线批跑，不占手机/UB482/长时 TX。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
 
@@ -60,6 +60,9 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-28 | 验证范围收敛为短时 + live 发射上限 30 min | policy / backend | ✅ 当前阶段只做 60–120 s 静态与 120–300 s 运动；LIVE_TX_CAP_S 8 h→30 min（28800 s 仅为安全上限，实际由 quick/stop 结束）；17 项 live 单测通过 |
+| 2026-11-28 | M2-1 · GLONASS G1 900 s 跨分块持续流 | 10 Msps / loop=true / /dev/shm | ✅ 849 历元 truth 匹配，末次水平 7.2 m / 3D 20.9 m / Δv +0.00 m/s；13 个 70 s 边界 ±10 s 均 20–21/21 Fix；underflows=0 |
+| 2026-11-28 | M2-1 · Galileo E1 900 s 跨分块持续流 | 5.0 Msps / loop=true / /dev/shm | ✅ 811 历元 truth 匹配，末次水平 2.2 m / 3D 19.1 m / Δv +0.00 m/s；150/300/450/600/750/900 s 六个边界 ±10 s 均 20/20 Fix；underflows=0 |
 | 2026-11-28 | M3-6 Step 1 · UB482 GLO G1 实时星历与观测 | COM5 只读 / 10 Msps 120 s | ✅ 基线 GLOEPHEMA=0；发射后 GLOEPHEMA=8、GLGSV 8 星、OBSVMA=8、C/N0 46.8，确认 live 解码与跟踪正常；但 psr=-40,614,994.595 m（负值）且 BESTPOSA=INSUFFICIENT_OBS，根因转向 GLONASS 伪距/时标链路 |
 | 2026-11-28 | M2-1 · BeiDou B1I 900 s 跨分块持续流 | 4.092 Msps / loop=true / /dev/shm | ✅ 803 历元 truth 匹配，末次水平 4.8 m / 3D 18.1 m / Δv +0.00 m/s；180/360/540/720 s 边界 ±10 s 均 20/20 Fix；🟡 underflows=1（861.9 s，非边界）；手机重启后 USB 掉线，其余 3 信号待恢复 |
 | 2026-11-28 | M2-2 · GLONASS G1 城市走停转弯 | 10 Msps / loop=true / /dev/shm | ✅ 8/8 FDMA used，361 历元 truth 匹配，末次水平 2.5 m / 3D 30.8 m / Δv +0.00 m/s；underflows=0，stream_storage=shm |

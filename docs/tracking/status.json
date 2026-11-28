@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-28",
-  "git_baseline": "9726ba3",
+  "git_baseline": "45c5b75",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -10,7 +10,7 @@
   },
   "test_counts": {
     "rust": 269,
-    "backend": 246,
+    "backend": 247,
     "python": 46,
     "web": 8
   },
@@ -527,7 +527,7 @@
       "title": "Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）",
       "status": "partial",
       "acceptance": "GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计",
-      "note": "M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；P0-0/P0-0b 控制面修复完成，P0-1 GPS 历书 δi 已修但手机仍用缓存历书；M2-1 BDS B1I 900 s 定位 PASS (803 历元, h 4.8 m, underflows=1)，手机 USB 掉线待恢复"
+      "note": "当前阶段只做 60–300 s 短时静态/运动：GAL E1 / BDS B1I / GLO G1 均 PASS；900 s 长稳数据（BDS/GAL/GLO）仅作参考，不再作为验收门槛；GPS 短时仍未 Fix"
     },
     {
       "id": "M3",
@@ -563,6 +563,24 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-28",
+      "item": "验证范围收敛为短时 + live 发射上限 30 min",
+      "mode": "policy / backend",
+      "result": "✅ 当前阶段只做 60–120 s 静态与 120–300 s 运动；LIVE_TX_CAP_S 8 h→30 min（28800 s 仅为安全上限，实际由 quick/stop 结束）；17 项 live 单测通过"
+    },
+    {
+      "date": "2026-11-28",
+      "item": "M2-1 · GLONASS G1 900 s 跨分块持续流",
+      "mode": "10 Msps / loop=true / /dev/shm",
+      "result": "✅ 849 历元 truth 匹配，末次水平 7.2 m / 3D 20.9 m / Δv +0.00 m/s；13 个 70 s 边界 ±10 s 均 20–21/21 Fix；underflows=0"
+    },
+    {
+      "date": "2026-11-28",
+      "item": "M2-1 · Galileo E1 900 s 跨分块持续流",
+      "mode": "5.0 Msps / loop=true / /dev/shm",
+      "result": "✅ 811 历元 truth 匹配，末次水平 2.2 m / 3D 19.1 m / Δv +0.00 m/s；150/300/450/600/750/900 s 六个边界 ±10 s 均 20/20 Fix；underflows=0"
+    },
     {
       "date": "2026-11-28",
       "item": "M3-6 Step 1 · UB482 GLO G1 实时星历与观测",
@@ -680,28 +698,28 @@
   ],
   "next_up": [
     {
-      "id": "M2-1",
+      "id": "SHORT-1",
       "priority": "P0",
-      "title": "Mi 10 跨分块 900 s 持续流（BDS B1I / GAL E1 / GLO G1 / GPS L1）",
-      "detail": "BDS B1I 900 s 已定位 PASS（803 历元 / h 4.8 m，underflows=1）；手机 USB 掉线恢复后继续 GAL E1 / GLO G1 / GPS L1，GPS 同时验证 750 s 完整历书周期；门禁要求 underflows=0。"
+      "title": "短时验收：60–120 s 静态 + 120–300 s 城市走停转弯（GAL/BDS/GLO）",
+      "detail": "当前阶段不做长时欺骗；每轮结束立即 quick/stop 并确认 NO_TX。已有 900 s 长稳数据仅作参考，不再作为验收门槛。"
     },
     {
-      "id": "M2-2",
-      "priority": "P0",
-      "title": "Mi 10 走停转弯仅剩 GPS L1 C/A",
-      "detail": "GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 若 900 s 后仍只有 ≤1 颗 el，保留 GnssStatus 并检查高通 HAL 历书注入，不再盲改编码。"
+      "id": "GPS-L1",
+      "priority": "P2",
+      "title": "GPS L1 短时静态仍无 Fix 时停止长时发射",
+      "detail": "保留 GnssStatus 原始记录，转查高通 HAL 缓存历书；P0-1 历书 δi 编码修复保留，不再盲改核心。"
     },
     {
-      "id": "M3-6",
+      "id": "M3-5",
       "priority": "P1",
-      "title": "UB482 副频边界：GSV↔OBSVMA 与主副频交接（禁止 SIGNALGROUP）",
-      "detail": "先做 G1 纯流采集的 GSV/星历 toe 来源对比，再做 B1I→B3I / G1→G2 / E1→E5b 交接实验；CONFIG SIGNALGROUP 已证伪且会自动保存/重启。"
+      "title": "UB482 GLO psr ≈ −2×truth 根因与主副频短时交接",
+      "detail": "核对 OBSVMA 伪距定义/时标，做 B1I→B3I、G1→G2 短时交接；禁止 CONFIG SIGNALGROUP / freset / saveconfig。"
     },
     {
       "id": "M4-1",
       "priority": "P2",
-      "title": "GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）",
-      "detail": "纯离线批跑脚本完成（不占手机/UB482），把 gnss_sdr.dynamic 全线推至 11/16 PASS。"
+      "title": "GNSS-SDR 短时动态批量补测（其余 10 个静态 PASS 信号）",
+      "detail": "纯离线批跑，不占手机/UB482/长时 TX。"
     }
   ]
 }

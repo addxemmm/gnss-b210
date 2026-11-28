@@ -154,8 +154,8 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 9726ba3</span>
-      <span class="chip">单测 Rust 269 / BE 246 / Py 46 / Web 8</span>
+      <span class="chip">16 信号 · 基线 45c5b75</span>
+      <span class="chip">单测 Rust 269 / BE 247 / Py 46 / Web 8</span>
     </div>
   </header>
 
@@ -175,20 +175,20 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M2-1 · P0</span><span>Mi 10 跨分块 900 s 持续流（BDS B1I / GAL E1 / GLO G1 / GPS L1）</span></div>
-        <div class="ndet">BDS B1I 900 s 已定位 PASS（803 历元 / h 4.8 m，underflows=1）；手机 USB 掉线恢复后继续 GAL E1 / GLO G1 / GPS L1，GPS 同时验证 750 s 完整历书周期；门禁要求 underflows=0。</div>
+        <div class="ntop"><span class="tag part">SHORT-1 · P0</span><span>短时验收：60–120 s 静态 + 120–300 s 城市走停转弯（GAL/BDS/GLO）</span></div>
+        <div class="ndet">当前阶段不做长时欺骗；每轮结束立即 quick/stop 并确认 NO_TX。已有 900 s 长稳数据仅作参考，不再作为验收门槛。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M2-2 · P0</span><span>Mi 10 走停转弯仅剩 GPS L1 C/A</span></div>
-        <div class="ndet">GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 若 900 s 后仍只有 ≤1 颗 el，保留 GnssStatus 并检查高通 HAL 历书注入，不再盲改编码。</div>
+        <div class="ntop"><span class="tag part">GPS-L1 · P2</span><span>GPS L1 短时静态仍无 Fix 时停止长时发射</span></div>
+        <div class="ndet">保留 GnssStatus 原始记录，转查高通 HAL 缓存历书；P0-1 历书 δi 编码修复保留，不再盲改核心。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M3-6 · P1</span><span>UB482 副频边界：GSV↔OBSVMA 与主副频交接（禁止 SIGNALGROUP）</span></div>
-        <div class="ndet">先做 G1 纯流采集的 GSV/星历 toe 来源对比，再做 B1I→B3I / G1→G2 / E1→E5b 交接实验；CONFIG SIGNALGROUP 已证伪且会自动保存/重启。</div>
+        <div class="ntop"><span class="tag part">M3-5 · P1</span><span>UB482 GLO psr ≈ −2×truth 根因与主副频短时交接</span></div>
+        <div class="ndet">核对 OBSVMA 伪距定义/时标，做 B1I→B3I、G1→G2 短时交接；禁止 CONFIG SIGNALGROUP / freset / saveconfig。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M4-1 · P2</span><span>GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）</span></div>
-        <div class="ndet">纯离线批跑脚本完成（不占手机/UB482），把 gnss_sdr.dynamic 全线推至 11/16 PASS。</div>
+        <div class="ntop"><span class="tag part">M4-1 · P2</span><span>GNSS-SDR 短时动态批量补测（其余 10 个静态 PASS 信号）</span></div>
+        <div class="ndet">纯离线批跑，不占手机/UB482/长时 TX。</div>
       </div>
     </div>
   </section>
@@ -443,7 +443,7 @@
           </tr>
           <tr>
             <td class="num"><b>M2</b> · P0</td>
-            <td class="left"><b>Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）</b><br><span class="next">M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；P0-0/P0-0b 控制面修复完成，P0-1 GPS 历书 δi 已修但手机仍用缓存历书；M2-1 BDS B1I 900 s 定位 PASS (803 历元, h 4.8 m, underflows=1)，手机 USB 掉线待恢复</span></td>
+            <td class="left"><b>Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）</b><br><span class="next">当前阶段只做 60–300 s 短时静态/运动：GAL E1 / BDS B1I / GLO G1 均 PASS；900 s 长稳数据（BDS/GAL/GLO）仅作参考，不再作为验收门槛；GPS 短时仍未 Fix</span></td>
             <td class="note">GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
@@ -492,6 +492,24 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-11-28</td>
+            <td class="left"><b>验证范围收敛为短时 + live 发射上限 30 min</b></td>
+            <td>policy / backend</td>
+            <td class="note">✅ 当前阶段只做 60–120 s 静态与 120–300 s 运动；LIVE_TX_CAP_S 8 h→30 min（28800 s 仅为安全上限，实际由 quick/stop 结束）；17 项 live 单测通过</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-28</td>
+            <td class="left"><b>M2-1 · GLONASS G1 900 s 跨分块持续流</b></td>
+            <td>10 Msps / loop=true / /dev/shm</td>
+            <td class="note">✅ 849 历元 truth 匹配，末次水平 7.2 m / 3D 20.9 m / Δv +0.00 m/s；13 个 70 s 边界 ±10 s 均 20–21/21 Fix；underflows=0</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-28</td>
+            <td class="left"><b>M2-1 · Galileo E1 900 s 跨分块持续流</b></td>
+            <td>5.0 Msps / loop=true / /dev/shm</td>
+            <td class="note">✅ 811 历元 truth 匹配，末次水平 2.2 m / 3D 19.1 m / Δv +0.00 m/s；150/300/450/600/750/900 s 六个边界 ±10 s 均 20/20 Fix；underflows=0</td>
+          </tr>
           <tr>
             <td class="num">2026-11-28</td>
             <td class="left"><b>M3-6 Step 1 · UB482 GLO G1 实时星历与观测</b></td>
