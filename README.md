@@ -19,7 +19,8 @@
 
 ```text
 gnss-b210/
-├── AGENTS.md                 # Agent 首读入口与安全/门禁约束
+├── AGENTS.md                 # 本地 Agent 首读入口与硬件细则（不入库）
+├── CLAUDE.md                 # Claude Code 自动入口（指向 AGENT_GUIDE / AGENTS）
 ├── backend/                  # FastAPI 控制面（Storage v2, safety, sdr, quick）
 ├── web/                      # React 前端控制台
 ├── crates/                   # Rust 信号核心（gnss-core, gnss-synth, gnss-cli）
@@ -31,6 +32,7 @@ gnss-b210/
 ├── tests/                    # 集成与黄金向量测试
 └── docs/
     ├── INDEX.md              # 文档总索引
+    ├── AGENT_GUIDE.md        # 入库通用 Agent 协作、改动→文档同步矩阵与自检门禁
     ├── tracking/             # status.json (SSOT) → PROGRESS_TABLE.{html,md} + BACKLOG.md
     ├── handbook/             # 架构、核心技术手册、SDR 抽象、硬件与安全、运维 API
     ├── testing/              # 测试 SOP 与实测证据归档
@@ -58,7 +60,8 @@ cd /home/emba/workspace/gnss/app
 ## 文档与进度入口（人类 / AI 通用）
 
 - [`../README.md`](../README.md) — 上层工作区（`gnss-b210` / `gnsscope` / `ub482` / `reference-icds`）4 目录总览
-- [`AGENTS.md`](AGENTS.md) — 本地首读约束、硬件红线与 **Done-Means-Synced** 收尾规约（本地保留，不入库）
+- [`AGENTS.md`](AGENTS.md) · [`CLAUDE.md`](CLAUDE.md) — 本地首读约束与跨工具入口
+- [`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) — **入库通用 AI Agent 协作指南**（含改动→文档同步矩阵、交卷前 6 项自检与安全红线）
 - [`docs/INDEX.md`](docs/INDEX.md) — 完整文档索引与按角色 30 秒阅读路径
 - [`docs/tracking/PROGRESS_TABLE.html`](docs/tracking/PROGRESS_TABLE.html) · [`PROGRESS_TABLE.md`](docs/tracking/PROGRESS_TABLE.md) — **Next Up** 与 16 信号实时进度总表（由 [`docs/tracking/status.json`](docs/tracking/status.json) 自动生成）
 - [`docs/tracking/BACKLOG.md`](docs/tracking/BACKLOG.md) — 分阶段可执行任务卡（当前顺序：**`P0-0` 控制面流式修复 → M2 Mi 10 → M3 UB482 → M4 → M5 → M6**）

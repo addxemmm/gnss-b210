@@ -2,23 +2,25 @@
 
 > 任何人类开发者或自动化 Agent（Antigravity / OpenCode + DeepSeek / Claude Code / Codex）进入仓库前，请先阅读本索引，按角色或任务在 30 秒内定位目标文档。
 
-## 0. 任意 Agent 交接与收尾铁律（Done-Means-Synced）
+## 0. 任意 Agent 交接与收尾铁律（Done-Means-Documented & Synced）
 
+- **完整入库协作规范**：[`AGENT_GUIDE.md`](AGENT_GUIDE.md)（包含完整的「改动 → 必同步/补全文档映射表」与 6 项交卷前自检门禁，跨所有工具与克隆环境生效）。
 - **接手先看什么**：
-  1. 先看工作区本地规则 [`../AGENTS.md`](../AGENTS.md)（若存在；不入库文件）与最新基线；
+  1. 先看工作区本地规则 [`../AGENTS.md`](../AGENTS.md)（若存在；不入库文件）与 [`AGENT_GUIDE.md`](AGENT_GUIDE.md)；
   2. 看可视化总表 [`tracking/PROGRESS_TABLE.html`](tracking/PROGRESS_TABLE.html)（或 [`tracking/PROGRESS_TABLE.md`](tracking/PROGRESS_TABLE.md)）顶部的 **「Next Up」** 与 16 信号矩阵；
   3. 再看可执行任务书 [`tracking/BACKLOG.md`](tracking/BACKLOG.md) 顶部的 **Next Up** 与对应任务卡（执行顺序：`P0-0 → M2 → M3 → M4 → M5 → M6`）。
-- **收尾必做什么（未同步视为未完成）**：
+- **收尾必做什么（未补文档与同步进度视为未完成）**：
   1. 若开过射频发射，先 `POST /api/v1/quick/stop` 并确认 `pgrep -a gnss-tx` 为空（`NO_TX`）；
-  2. 将实测数字、underflows 与根因写入 [`testing/EVIDENCE_LOG.md`](testing/EVIDENCE_LOG.md)；
+  2. **补全受影响的技术文档**：对照 [`AGENT_GUIDE.md`](AGENT_GUIDE.md) 的映射表更新对应的 `handbook/*.md`、`testing/VALIDATION_SOP.md`、`presets/README.md` 与 `docs/INDEX.md`，并将实测数字、underflows 与根因写入 [`testing/EVIDENCE_LOG.md`](testing/EVIDENCE_LOG.md)；
   3. 更新 [`tracking/BACKLOG.md`](tracking/BACKLOG.md) 任务卡状态、实测结果与顶部 **Next Up**（本地有 `AGENTS.md` 时同步其基线）；
-  4. 更新 [`tracking/status.json`](tracking/status.json)（信号、`milestones`、`changelog`、`next_up`、`git_baseline`），执行 `python python/render_progress.py && python python/render_progress.py --check` 刷新 HTML/MD；
-  5. 跑通对应测试后按 Conventional Commits 提交 `main` 并推送 `origin` 与 `deploy`。
+  4. 更新 [`tracking/status.json`](tracking/status.json)（信号、`test_counts`、`milestones`、`changelog`、`next_up`、`git_baseline`），执行 `python python/render_progress.py && python python/render_progress.py --check` 刷新 HTML/MD；
+  5. 跑通对应测试后按 Conventional Commits 提交 `main` 并推送 `origin` 与 `deploy`，回复中列出同步的文档清单。
 
 ## 1. 按角色 / 场景的 30 秒阅读路径
 
 | 你想做什么 | 首读文档 | 接着读 |
 |---|---|---|
+| **AI Agent 首次接手 / 收尾文档同步规范** | [`AGENT_GUIDE.md`](AGENT_GUIDE.md) · [`../AGENTS.md`](../AGENTS.md)（若存在） | [`tracking/BACKLOG.md`](tracking/BACKLOG.md) |
 | **第一次接手项目 / 查进度** | [`../README.md`](../README.md) · [`tracking/PROGRESS_TABLE.html`](tracking/PROGRESS_TABLE.html) | [`tracking/BACKLOG.md`](tracking/BACKLOG.md) |
 | **直接开始做下一步任务** | [`tracking/BACKLOG.md`](tracking/BACKLOG.md)（看顶部 Next Up 与对应卡片） | [`testing/EVIDENCE_LOG.md`](testing/EVIDENCE_LOG.md)（防重复踩坑） |
 | **修改 Rust 信号 / 电文 / 调制** | [`handbook/SIGNAL_ENGINE_GUIDE.md`](handbook/SIGNAL_ENGINE_GUIDE.md) | [`handbook/ARCHITECTURE.md`](handbook/ARCHITECTURE.md) |
@@ -27,6 +29,11 @@
 | **接入第二个非 UHD SDR 驱动** | [`handbook/SDR_ABSTRACTION.md`](handbook/SDR_ABSTRACTION.md) | [`handbook/HARDWARE_AND_SAFETY.md`](handbook/HARDWARE_AND_SAFETY.md) |
 
 ## 2. 活跃文档清单（Active Docs，4 层结构）
+
+### 2.0 通用协作规范（根目录）
+| 文档 | 用途 | 维护方式 |
+|---|---|---|
+| [`AGENT_GUIDE.md`](AGENT_GUIDE.md) | **入库通用 AI Agent 协作指南**：改动→文档映射表、收尾 5 步、6 项自检门禁与红线 | 随工程流程演进同步更新 |
 
 ### 2.1 进度与可执行任务 (`tracking/`)
 | 文档 | 用途 | 维护方式 |
