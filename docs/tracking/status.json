@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-28",
-  "git_baseline": "09a7b5d",
+  "git_baseline": "76dea95",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -9,7 +9,7 @@
     "phone": "Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)"
   },
   "test_counts": {
-    "rust": 268,
+    "rust": 269,
     "backend": 218,
     "python": 21,
     "web": 8
@@ -43,8 +43,8 @@
         "dynamic": "pass",
         "dynamic_note": "600 s · h 4.7 m"
       },
-      "summary": "端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)",
-      "next_action": "M2: Mi 10 900 s 跨分块 + 走停转弯 + 10 次冷启动 TTFF"
+      "summary": "端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)；2026-11-28 定位到冷启动无 Fix 根因为 LNAV 历书 δi 编码溢出（P0-1 已修复）",
+      "next_action": "P0-1 重建 gnss-sim 后 start=09:30Z 复测 M2-2 走停转弯；随后 M2-1 900 s + TTFF"
     },
     {
       "index": 2,
@@ -527,7 +527,7 @@
       "title": "Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）",
       "status": "partial",
       "acceptance": "GPS L1 / GAL E1 / BDS B1I / GLO G1 均完成 300 s × 3 跨分块不中断（underflows=0）、走停转弯轨迹与 ≥10 次冷启动 TTFF 统计",
-      "note": "M2-2 走停转弯已完成 GAL E1 (3.8 m) 与 BDS B1I (11.5 m) PASS；P0-0 控制面修复已落地（truth.csv 跨块拼接 / 路线 0.1 s 对齐 / stream_storage 可见），GPS L1 与 GLO G1 待用 /dev/shm 复测后推进 M2-1/M2-3"
+      "note": "M2-2 走停转弯已完成 GAL E1 (3.8 m) 与 BDS B1I (11.5 m) PASS；P0-0 控制面修复已落地；P0-1 GPS 历书 δi 编码修复（269 tests）待真机复测，GLO G1 待补测"
     },
     {
       "id": "M3",
@@ -563,6 +563,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-28",
+      "item": "P0-1 · GPS LNAV 历书 δi 编码修复",
+      "mode": "core + tests",
+      "result": "✅ 定位 4 轮 Mi 10 GPS 冷启动无 Fix 根因：almanac_words 把完整 i0 写入 16-bit signed δi 导致环绕；改为 δi=i0-0.30 semicircles 并新增解包单测；cargo test 269 passed，待重建 gnss-sim 后 09:30Z 复测"
+    },
     {
       "date": "2026-11-28",
       "item": "Wave 3 · P0-0 控制面流式真值修复",
@@ -647,7 +653,7 @@
       "id": "M2-2",
       "priority": "P0",
       "title": "补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A & GLONASS G1）",
-      "detail": "GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；P0-0 已落地并部署，改用 /dev/shm (loop=true) 零 underflow 复测 GPS/G1（真发需用户明确授权）。"
+      "detail": "GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；P0-1 历书 δi 修复后重建 gnss-sim，GPS 用 start=09:30Z 复测；GLO G1 走停转弯补测（真发需用户明确授权）。"
     },
     {
       "id": "M2-1",

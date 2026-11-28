@@ -21,7 +21,7 @@
 >
 > **`P0-0` 已完成（2026-11-28）**：`quick.py` 多 chunk `truth.csv` 连续拼接、非整数路线时长 0.1 s 向上对齐 + `extend_hold`、`stream_storage` 与磁盘回落告警全部落地；新增 `backend/tests/test_quick_stream_truth.py`（13 例），本地后端全量 `197 passed`。下一步从 `M2-2` 开始（真发需用户明确授权）。
 
-1. **`[M2-2 · P0]`** 以 `loop=true`（`/dev/shm` 零 underflow）补全 Mi 10 城市走停转弯剩余 2 信号：**GPS L1 C/A** 与 **GLONASS G1**。
+1. **`[M2-2 · P0]`** 以 `loop=true`（`/dev/shm` 零 underflow）补全 Mi 10 城市走停转弯剩余 2 信号：**GPS L1 C/A**（先按 `P0-1` 重建 `gnss-sim` 并用 `start=09:30Z` 复测）与 **GLONASS G1**。
 2. **`[M2-1 · P0]`** 完成 Mi 10 跨分块 900 s 持续流（`300 s × 3`, `underflows=0`）× 4 信号（`GPS L1 / GAL E1 / BDS B1I / GLO G1`）。
 3. **`[M3-6 / M3-4 / M3-5 · P1]`** 查阅 `../ub482/UB482_User_Manual_CH_R41.pdf` 补全双参 `CONFIG SIGNALGROUP` 测 `BeiDou B3I`；离线/对比排查 UB482 解出 GLO/GAL 新星历却 `OBSVMA=0` 的触发门限。
 4. **`[M4-1 · P2]`** 纯离线批跑补齐其余 10 个 GNSS-SDR 静态 PASS 信号的动态轨迹验证。
@@ -51,6 +51,16 @@
 
 ---
 
+## `P0-1` · GPS LNAV 历书 `δi` 编码修复（M2-2 / M2-1 GPS 前置 · ✅ 代码完成，待真机复测）
+
+- **目标与当前状态**：✅ 已修复并单测通过；服务器重建 `gnss-sim` 后待 GPS 复测确认。
+- **证据（2026-11-28，见 `EVIDENCE_LOG.md` 0.3）**：GPS L1 连续 4 轮“12 星可见、C/N0 47–50、`eph` 数千，但 `fix=0/used=0`”；手机仅对 1–4 颗 PRN 给出 `el/az`。对照 11-27 成功轮，恰好 PRN 19/20/21/22 四颗可用才 Fix。`truth.csv` 证明 12 颗均在正仰角，排除几何问题。
+- **根因 / 改动**：`crates/gnss-core/src/lnav.rs::almanac_words()` 把完整 `i0/PI` 写入 16-bit signed 历书 `δi`，发生溢出环绕。改为 IS-GPS-200 规定的 `δi = i0 - 0.30` semicircles（LSB `2^-19`）。
+- **验证门禁**：新增 `gps_almanac_inclination_uses_delta_i_reference`；`cargo fmt --check` / `clippy -D warnings` / `cargo test` **269 passed**。真机复测：`start=09:30Z`（PRN 19/20/21/22 同时在空）GPS 600 s 应出现 ≥4 星 3D Fix，并完成 `M2-2` truth 判定。
+- **止损规则**：若重建后 GPS 仍只有 ≤3 颗 `el>0`，停止修改历书编码，转而保存 `GnssStatus` 原始数据并检查高通 GNSS HAL 的历书注入路径。
+
+---
+
 ## M1 · 工程目录重构、参考清理与文档/进度 SSOT 化（已完成 ✅）
 
 - **状态**：✅ 完成（2026-11-28 `ec6c7bf`..`8dfde48`）
@@ -64,7 +74,7 @@
 > **跨星座铁律**：切换信号前**必须执行 `adb -s e03e3272 reboot`** 并等 `sys.boot_completed == 1` + 开启飞行模式 + 清 aiding，否则旧星座状态会导致假 `eph=0`。
 
 ### `M2-2` · 高动态 / 走走停停 / 90° 转弯 / 静↔动切换 × 4 信号（🟡 2/4 已通过）
-- **目标与当前状态**：✅ **Galileo E1**（3.8 m / 58 历元 / −0.00 m/s）与 ✅ **BeiDou B1I**（11.5 m / 227 历元 / +0.00 m/s）已 PASS；🟡 **GPS L1 C/A** 与 **GLONASS G1** 待补通。
+- **目标与当前状态**：✅ **Galileo E1**（3.8 m / 58 历元 / −0.00 m/s）与 ✅ **BeiDou B1I**（11.5 m / 227 历元 / +0.00 m/s）已 PASS；🟡 **GPS L1 C/A** 已完成 `P0-1` 历书 `δi` 根因修复（待重建 `gnss-sim` 后复测）；🟡 **GLONASS G1** 待补通。
 - **涉及文件 / 符号**：`presets/scenes/urban_stop_and_go.json`、`backend/app/services/quick.py`（`P0-0` 后生效）、`python/receiver_probe.py`
 - **具体执行步骤**：
   1. `P0-0` 已落地并部署（`truth.csv` 跨块连续、`stream_storage=shm` 可见）；确认服务器 `/dev/shm` 空闲 `≥12.5 GB`（`ssh gnss-b210 "df -h /dev/shm"`）。
@@ -115,6 +125,7 @@
 - **实测结果**：最新 `main` 配合 `COM5` 实测直接 PASS：`6/6 used`，`#BDSEPHEMA=6`，3D 误差 **4.2 m**，`GST RMS 3.96 m`（无需修改 `T_GD1`）。
 
 ### `M3-4` / `M3-5` · UB482 Galileo E1 / GLONASS G1 / QZSS 解出星历却 `OBSVMA=0` 根因排查
+> **2026-11-28 复核修正**：`#OBSVMA` 的 `;N` 是**跟踪观测数**（V2 R3.2 §7.3.2），不是 PVT 使用数；`ub482/ub482.log` 中 GSV 可见系统从未在 OBSVMA 中缺失。`;0` 等价于“本历元没有任何跟踪星”。因此先按 `M3-6` 步骤 1 区分 **实时星历** 与 **NVM 缓存回读**（`reset` 会重载 Flash 星历），再判断是采集锁定还是伪距有效位问题；**禁止**用 `SIGNALGROUP` 解释此现象。
 - **目标与当前状态**：🟡 已证实可解星历，观测/PVT 链路待查：
   - **GLO G1**：`loop=false`（489 uf）曾锁定 6/6 星出莫斯科 ~8 m 平面坐标（标 `VARIANCE`）；`/dev/shm`（2 uf）刷新 6 条 `#GLOEPHEMA`（`toe=538218`），`OBSVMA=0`。
   - **GAL E1**：`5/20.46 Msps` 刷新 `#GALEPHEMA` PRN 26/33（`toe=538800`, `FINE` 时标），`OBSVMA=0`。
@@ -126,13 +137,19 @@
 - **量化验收门禁**：至少明确 1–2 个系统的缺失门限（并在修复/调参后取得 `SOL_COMPUTED` 3D Fix 误差 ≤ 30 m），或给出硬件/固件级明确诊断证据。
 - **止损规则**：在未对对比文件 `gnss-sdr` / `Mi 10` 发现任何错误前，**禁止盲改 `crates/gnss-core` 已在手机和 GNSS-SDR 通过的电文/扩频逻辑**；若要调 Rust，必须先用本地单元测试复现并写出对比差异。
 
-### `M3-6` · UB482 副频与 `CONFIG SIGNALGROUP` 边界实测（🟡 4/5 副频已界定，余 `BeiDou B3I` 双参切换）
-- **目标与当前状态**：✅ 已实测证明 `BeiDou B2I`（0 uf）、`GLONASS G2`（0 uf）、`Galileo E5b`（5 uf）、`GPS L1 热身→L2C`（0 uf）在单发 120 s 下均输出 `OBSVMA=0`（需双频同时在播）。🟡 仅剩 **`BeiDou B3I`** 待查双参 `CONFIG SIGNALGROUP` 语法后补测。
-- **具体执行步骤**：
-  1. 从 `../ub482/UB482_User_Manual_CH_R41.pdf` 查出 `CONFIG SIGNALGROUP` 完整参数语法（如 `CONFIG SIGNALGROUP <groupA> <groupB>`，不执行 `saveconfig`）。
-  2. 发送正确的双参 `CONFIG SIGNALGROUP` 切至含 B3I 的频组后，用 `loop=true`（`/dev/shm`）发射 `BeiDou B3I`（Beijing `39.9042, 116.4074, 50`, `fs=20460000`, `cn0=50`, `gain=89.75`）采集 `COM5` 150 s。
-  3. 停发后立即发 `CONFIG SIGNALGROUP` 恢复默认组，确认 `#MODE`/`CONFIG` 无永久修改。
-- **量化验收门禁**：确认切换频组后 UB482 是否能跟踪/解算独立 B3I，将明确结论（PASS / 需 B1I 辅助）写入 `EVIDENCE_LOG.md` 与 `status.json`。
+### `M3-6` · UB482 副频边界实测与 `CONFIG SIGNALGROUP` 前提复核（🟡 前提已证伪，改为纯只读/交接实验）
+- **目标与当前状态**：✅ 已实测证明 `BeiDou B2I`（0 uf）、`GLONASS G2`（0 uf）、`Galileo E5b`（5 uf）、`GPS L1 热身→L2C`（0 uf）在单发 120 s 下均输出 `OBSVMA=0`。
+- **2026-11-28 桌面复核结论（只读，未接触 COM5）**：
+  - UB482 R3.00 的命令集属于 **Nebulas-II**（`UB482_User_Manual_CH_R41.pdf` 只是 26 页安装手册，无命令附录；真正参考是 *Unicore Reference Commands Manual For High Precision Products V2 EN R3.2*，适用 UM4B0/UM482/**UB482**）。
+  - `CONFIG SIGNALGROUP` 是 **Nebulas-IV（UM980/UM982）** 的频组分配命令；且 **TypeNum 1–8 全部包含 BDS B3I**，因此它**不可能**是 B3I 单发无观测的开关。
+  - 该命令在 UB482 上无只读查询形式，修改会**自动保存并可能自动重启**（N4 手册 §4.23），无法证明可回滚 → **禁止在 UB482 上执行 `CONFIG SIGNALGROUP`**（原先“补双参后切 B3I”的计划作废）。
+- **重定义后的执行步骤（零持久配置修改）**：
+  1. **先验证星历来源**：GLO G1 `loop=true`（`/dev/shm`）纯流采集 120 s，**不发任何接收机命令**；同期记录 `$GLGSV` 的 C/N0 与 `#OBSVMA` 的 `;N`，并在采集前后各查一次 `#GLOEPHEMA` 的 `toe/PRN`，与本次 `generate.log` 的仿真 `toe` 对比，区分“实时解出”与“NVM 缓存回读”。
+  2. **判定规则**：GSV 有 C/N0、OBSVMA 仍 `;0` ⇒ 跟踪/伪距有效位问题；GSV 也无星 ⇒ 采集/锁定问题，停止追查输出门限。`#OBSVMA` 的 `;N` 是**跟踪观测数**而非 PVT 使用数（V2 R3.2 §7.3.2），`ub482/ub482.log` 的 7,537 个历元中 GSV 可见系统从未在 OBSVMA 中缺失。
+  3. **主/副频交接实验（不共发）**：B1I 发射 60 s 确认 `OBSVMA≥3` 后，**不重启/不 reset** 直接切 B3I，观察 B3I 记录是否在主频通道消失后出现；G1→G2、E1→E5b 同法。用于验证“副频必须由主频伴随捕获”的假设。
+  4. 全程仅允许 `versiona/config/mask/mode/loglist/antennaa/bestposa` 等只读查询；结束核对 `config`/`mask`/`mode` 与基线逐字一致，**禁止 `freset`、`saveconfig`、`unlog`、`CONFIG ANTENNA POWERON`**。
+- **量化验收门禁**：给出 GSV↔OBSVMA 一致的实测结论，并明确至少一个系统“无观测”属于跟踪锁定还是输出门限；若主/副频交接实验出现 B3I/G2/E5b 观测，则记录为“需主频伴随”的硬件边界。
+- **止损规则**：同一系统连续 2 次 120 s 仍 `GSV=0` 且无新证据时停止，不再尝试任何持久配置；保留原始 `receiver_probe --json-out` 与串口日志。
 
 ---
 

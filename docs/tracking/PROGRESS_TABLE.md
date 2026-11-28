@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-28` · 基线提交：`09a7b5d` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-28` · 基线提交：`76dea95` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,7 +17,7 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M2-2 · P0] 补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A & GLONASS G1）**：GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；P0-0 已落地并部署，改用 /dev/shm (loop=true) 零 underflow 复测 GPS/G1（真发需用户明确授权）。
+- **[M2-2 · P0] 补全 Mi 10 走停转弯剩余 2 信号（GPS L1 C/A & GLONASS G1）**：GAL E1 (3.8 m) 与 BDS B1I (11.5 m) 已 PASS；P0-1 历书 δi 修复后重建 gnss-sim，GPS 用 start=09:30Z 复测；GLO G1 走停转弯补测（真发需用户明确授权）。
 - **[M2-1 · P0] Mi 10 跨分块 900 s 持续流（300 s × 3, underflows=0）× 4 信号**：基于 presets/scenes/highway_cruise_900s.json 验证跨 chunk 边界不掉锁不中断。
 - **[M3-6 · P1] UB482 B3I 双参 SignalGroup & G1/E1 无 OBSVMA 原因排查**：查明 CONFIG SIGNALGROUP <g1> <g2> 双参数格式复测 BeiDou B3I；定位 G1/E1 已刷新星历却 OBSVMA=0 的门限/状态原因。
 - **[M4-1 · P2] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）**：纯离线批跑脚本完成（不占手机/UB482），把 gnss_sdr.dynamic 全线推至 11/16 PASS。
@@ -28,7 +28,7 @@
 
 | # | 信号 | 频点 MHz | 代码 | 自检 | GNSS-SDR (静/动) | UB482 (静/动) | Mi 10 (静/动) | 当前结论 / 下一步 |
 |---:|---|---:|:---:|:---:|---|---|---|---|
-| 1 | **GPS L1 C/A** | 1575.42 | ✅ | ✅ | ✅ PVT / 🟡 未单独跑 | ✅ 5.2 m (8 星) / 🟡 待测 | ✅ 3D Fix 3.8 m / ✅ 600 s · h 4.7 m | 端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)；下一步：M2: Mi 10 900 s 跨分块 + 走停转弯 + 10 次冷启动 TTFF |
+| 1 | **GPS L1 C/A** | 1575.42 | ✅ | ✅ | ✅ PVT / 🟡 未单独跑 | ✅ 5.2 m (8 星) / 🟡 待测 | ✅ 3D Fix 3.8 m / ✅ 600 s · h 4.7 m | 端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)；2026-11-28 定位到冷启动无 Fix 根因为 LNAV 历书 δi 编码溢出（P0-1 已修复）；下一步：P0-1 重建 gnss-sim 后 start=09:30Z 复测 M2-2 走停转弯；随后 M2-1 900 s + TTFF |
 | 2 | **GPS L1C** | 1575.42 | ✅ | ✅ | — 无接收链 / — 无接收链 | — 无 L1C 授权 / — 无 L1C 授权 | — 手机不支持 / — 手机不支持 | CNAV-2 / BCH / LDPC / TMBOC 自检 PASS；下一步：M6: 需 PocketSDR / UM980 |
 | 3 | **GPS L2C** | 1227.60 | ✅ | ✅ | ✅ 26.9 m (6 星) / 🟡 未跑 | 🟡 L1热身后单发0星 / — 待静态 | — 无 L2 频段 / — 无 L2 频段 | GNSS-SDR 文件级 PASS；UB482 L1 热身后切 L2C 仍 OBS=0（单台 B210 不能 L1+L2C 同发）；下一步：M4: GNSS-SDR 动态 + 回环；M6: 双发 L1+L2C 实测 UB482 |
 | 4 | **GPS L5** | 1176.45 | ✅ | ✅ | ✅ 80.3 m (5 星) / 🟡 未跑 | — 无 L5 硬件 / — 无 L5 硬件 | 🟡 单发未捕获 / — 需主频辅助 | GNSS-SDR 文件级 PASS；Mi 10 需 L1+L5 辅助（单台 B210 共 LO 无法同发）；下一步：M4: B210 1176.45 MHz 回环校准 + GNSS-SDR 动态；M6: 双 SDR 同发 L1+L5 |
@@ -60,6 +60,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-28 | P0-1 · GPS LNAV 历书 δi 编码修复 | core + tests | ✅ 定位 4 轮 Mi 10 GPS 冷启动无 Fix 根因：almanac_words 把完整 i0 写入 16-bit signed δi 导致环绕；改为 δi=i0-0.30 semicircles 并新增解包单测；cargo test 269 passed，待重建 gnss-sim 后 09:30Z 复测 |
 | 2026-11-28 | Wave 3 · P0-0 控制面流式真值修复 | backend + tests | ✅ 多 chunk truth.csv 连续拼接（仅首块写表头，后续追加数据行，UTC/TOW 绝对时标连续）；✅ 非流式路线时长 ceil 到 0.1 s 并 extend_hold(+0.2 s) 杜绝 365.096 vs 365.1 报错；✅ /quick/status 与 run.json 暴露 stream_storage=shm|disk，磁盘回落写 generate.log [WARN]；新增 test_quick_stream_truth.py 13 例（本地 197 / 服务器 218 passed），doctor OK，NO_TX |
 | 2026-11-28 | Wave 2 · /dev/shm 实测 & Mi 10 走停转弯 | M2-2 + M3-4/5/6 | ✅ M2-2 GAL E1 (3.8 m / 58 历元) 与 BDS B1I (11.5 m / 227 历元) 走停转弯 PASS；✅ 清理 /dev/shm 至 16G 后 GLO G1 (0–2 uf) 同期 Mi 10 8/8 3D Fix、UB482 刷新 6 条星历；✅ GAL E1 20.46M 刷新 PRN 26 星历；M3-6 实测 B2I/G2/E5b/L1→L2C 单发均 OBSVMA=0 |
 | 2026-11-28 | 屏蔽箱双机联动实测 · GPS/B1I/E1/G1/QZSS | Mi 10 + UB482 COM5 | ✅ M3-1 串口探针完成 (19 pytest)；✅ UB482 GPS L1 (5.2 m) & BeiDou B1I (4.2 m / 6 星历) 3D Fix PASS；🟡 UB482 G1 锁定 6/6 星解出莫斯科坐标 8 m (489 underflow 触发 VARIANCE)；UB482 E1 5 Msps 解出 2 星历、QZSS 解出 PRN 34/35 星历；Mi 10 B1I/E1/G1 3D Fix PASS |

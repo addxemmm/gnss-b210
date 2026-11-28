@@ -56,7 +56,7 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 
 | 信号 | 电文框架与速率 | 真机/接收机关键踩坑点（改动前必读） |
 |---|---|---|
-| **GPS L1 C/A** | LNAV 50 bps · 300 bit/子帧 · SF1–3 星历 + SF4/5 历书 | 1) **奇偶校验跨子帧**：下一子帧 Word1 的 `D29*/D30*` 来自上一子帧 Word10 最后两位；<br>2) `Cuc/Cus` 为 16-bit、`TGD` 在高字节；<br>3) 每 30 s 帧都必须含可解 page18/25，否则手机冷启动极慢或 `eph=0`。 |
+| **GPS L1 C/A** | LNAV 50 bps · 300 bit/子帧 · SF1–3 星历 + SF4/5 历书 | 1) **奇偶校验跨子帧**：下一子帧 Word1 的 `D29*/D30*` 来自上一子帧 Word10 最后两位；<br>2) `Cuc/Cus` 为 16-bit、`TGD` 在高字节；<br>3) 每 30 s 帧都必须含可解 page18/25，否则手机冷启动极慢或 `eph=0`；<br>4) **SF4/5 历书的倾角字段是 `δi = i0 - 0.30` semicircles（LSB 2⁻¹⁹，16-bit signed），不是完整 `i0`**。直接写 `i0/PI` 会 16-bit 环绕，手机虽置 `hasAlmanacData=true` 却无法用该历书算方位/仰角，只认本地缓存历书里的少数星 → 冷启动长期不 Fix（2026-11-28 修复，见 `EVIDENCE_LOG` 0.3）。 |
 | **QZSS L1 C/A** | LNAV (Data ID=3) · PRN 193–202 | 1) QZO 偏心率可达 0.075，RINEX 过滤上限必须用 `0.10`（不能用 GPS 的 `0.05`）；<br>2) IODC MSB=`00` 且 **`AODO` 必须固定为 `31` (`11111`)**（误填 30 手机不解星历）；<br>3) SF4/5 需广播 SV51（历书 health）与 SV56/61（UTC/Iono）；<br>4) RINEX 中不健康记录多时，`<4` 颗健康星会自动回退到全部 QZSS 记录以保台架星座几何。 |
 | **Galileo E1 / E5b** | I/NAV 250 sps · 15 nominal pages / 30 s | 1) 奇数秒开始页面发送（even/odd page pair）；<br>2) 严格遵循 15 页/30 s Word 分配表及 Word 5 ICD Table 44 健康位布局；<br>3) Word 7–10 承载历书；I/NAV `ai0` 需合理 clamp 与 GST 周翻转处理。 |
 | **Galileo E5a** | F/NAV 50 sps · 500 bit/10 s | 1) E5a-I 加 `CS20`、E5a-Q 导频加 `CS100`；<br>2) Page 1–4 承载星历/钟差/GST-UTC，Page 5–6 承载历书。 |
