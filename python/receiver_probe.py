@@ -391,7 +391,7 @@ def read_ub482_serial(
             for cmd in cmds:
                 ser.write((cmd + "\r\n").encode("ascii"))
                 ser.flush()
-                q_end = time.monotonic() + 0.7
+                q_end = time.monotonic() + 1.3
                 while time.monotonic() < q_end:
                     data = ser.read(4096)
                     if data:

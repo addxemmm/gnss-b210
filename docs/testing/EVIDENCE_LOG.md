@@ -4,6 +4,39 @@
 
 ---
 
+## 0. 2026-11-28 Wave 2 · `/dev/shm` `loop=true` UB482 边界摸底 & Mi 10 `M2-2` 城市走停转弯
+
+### 0.1 `/dev/shm` tmpfs 流式 (`loop=true`) 与 UB482 `M3-4` / `M3-5` / `M3-6` 实测
+
+清理 `/dev/shm` 陈旧测试目录（释放至 `16G` 可用）后，后端 `quick_live` 路径自动落入 `/dev/shm/gnss_live_*`：
+
+| 信号 | 参数 (`fs` / `gain` / 地点 / 模式) | `tx.log` underflows | UB482 (`COM5`) 结果 | 同步对照 / 结论 |
+|---|---|---:|---|---|
+| **GLONASS G1 C/A** | 10.0 Msps / 85 dB / Moscow / `loop=true` 150 s | **0–2**（较磁盘 `489` 大幅消除） | 解出 **6 条最新 `#GLOEPHEMA`**（PRN `39,47,48,49,54,55`, `toe=538218`），无 `OBSVMA` / PVT | 同期 **Mi 10 实现 8/8 星 3D Fix（`C/N0 49.7`, `HDOP 0.9`）**，证明 `/dev/shm` G1 射频正常，UB482 未在无 `reset` 缓存下出观测 |
+| **Galileo E1** | 20.46 Msps 全 CBOC / 85 dB / Nairobi / `loop=true` 150 s | **5** | `#GALEPHEMA` PRN 26 刷新至 `toe=538800`，`OBSVMA=0` | 确认全带宽 CBOC 可触发 UB482 星历解码，观测输出仍待进一步查验 |
+| **BeiDou B2I** | 4.092 Msps / 89.75 dB / Beijing / `loop=true` 120 s | **0** | `OBSVMA=0`，星历未新增 | 独立单发 B2I 未获 UB482 锁定 |
+| **GLONASS G2 C/A** | 10.0 Msps / 85 dB / Moscow / `loop=true` 120 s | **0** | `OBSVMA=0` | 独立单发 G2 未获 UB482 锁定 |
+| **Galileo E5b** | 20.46 Msps / 85 dB / Nairobi / `loop=true` 120 s | **5** | `OBSVMA=0` | 独立单发 E5b 未获 UB482 锁定 |
+| **GPS L1 → L2C** | L1 60 s 热身 (`OBSVMA=6`, `vis=4`, `42.0 dB-Hz`) → L2C 2.046 Msps 120 s | **0** (L2C) | L2C 阶段 `OBSVMA=0` | 已有 GPS L1 星历/时间缓存后单发 L2C 仍未保持跟踪 |
+| **BeiDou B3I** | 20.46 Msps / 89.75 dB / Beijing / `loop=true` 120 s | **1** | `OBSVMA=0` | 注意 `CONFIG SIGNALGROUP 2` 返回 `MISSING FIELD`（需双参数格式），B3I 频组尚未实际切换，留待补测 |
+
+- 额外工程发现：UB482 `reset` 命令为读取 Flash 的热重启而非清空星历；且 `read_ub482_serial()` 查询 `#GLOEPHEMA`/`#BDSEPHEMA` 时 `0.7 s` 超时易漏包，已放宽至 **`1.3 s`**。
+
+### 0.2 小米 Mi 10 (`e03e3272`) `M2-2` 城市走停 + 90° 转弯动态实测
+
+按 `presets/scenes/urban_stop_and_go.json`（`car_city`, `route_hold_s=120`, 10 m/s → 停 20 s → 90° 转 6 m/s → 停 15 s → 12 m/s → 终点停 30 s，`duration_s=400`, `loop=false`）：
+
+| 信号 | 城市路线 | 匹配 Fix 历元 | 末次水平误差 | 最大水平误差 | 末次 3D 误差 | 末次速度误差 | 结论 |
+|---|---|---:|---:|---:|---:|---:|---|
+| **Galileo E1** (`5.0 Msps`) | Nairobi | **58** | **3.8 m** | 12.1 m | 19.5 m | **−0.00 m/s** | ✅ **PASS**（5/5 used, `eph=419`, `C/N0 46.0`） |
+| **BeiDou B1I** (`4.092 Msps`) | Beijing | **227** | **11.5 m** | 27.2 m | 42.0 m | **+0.00 m/s** | ✅ **PASS**（7/10 used, `eph=1624`, `C/N0 49.3`） |
+| **GPS L1 C/A** (`2.5 Msps`) | Nairobi | 0 | — | — | — | — | 🟡 见 12 星 `C/N0 46.5`，仅 PRN 17 `eph=104`（待加增益/`/dev/shm` 复测） |
+| **GLONASS G1** (`10.0 Msps`) | Moscow | 0 | — | — | — | — | 🟡 见 6 频点 `C/N0 50.7`、`eph=152`，磁盘 `loop=false` 下 400 s 拖尾至 440 s 未收敛 Fix（待 `/dev/shm` 复测） |
+
+- 额外修复发现：`--duration` 与 10 Hz 轨迹末端若仅差 `0.004 s`（如 `365.096 s` vs `365.1 s`），`gnss-sim` 会报 `trajectory ends at 365.096 s but --duration is 365.1 s`；在请求中显式指定齐整 `duration_s`（如 `400`）可由 `extend_hold()` 稳定对齐。
+
+---
+
 ## 1. 2026-11-28 · 屏蔽箱双接收机联动实测（Mi 10 + UB482 `COM5`）
 
 在同一屏蔽箱安全射频环境下，先以 `receiver_probe.py ub482` 新增 `COM5` 串口支持（含 `reset` 清缓存、`#OBSVMA`/`#BESTPOSA`/`#*EPHEMA` 解析），随后串行发射 5 个主频信号并同步双端采集：

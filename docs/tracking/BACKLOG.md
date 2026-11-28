@@ -36,10 +36,14 @@
   - 跨过 chunk 边界前后 ≥ 10 s 内手机 `fix_count` 连续不掉线；
   - `phone_validate.py` 输出 `RESULT: PASS`，终点水平误差 ≤ 20 m，速度误差 ≤ 1.5 m/s。
 
-### `M2-2` · 高动态 / 走走停停 / 90° 转弯 / 静↔动切换 × 4 信号
+### `M2-2` · 高动态 / 走走停停 / 90° 转弯 / 静↔动切换 × 4 信号（🟡 2/4 已通过）
 - **优先级**：P0
 - **前置**：`M2-1` 或同等基线正常。
 - **涉及文件**：`presets/scenes/urban_stop_and_go.json`、`backend/app/services/motion.py`、`python/phone_validate.py`
+- **2026-11-28 Wave 2 实测进度**：
+  - ✅ **Galileo E1 (`5.0 Msps`)**：`5/5` used，`58` 历元对齐，末次水平 **3.8 m**（最大 12.1 m），速度误差 **−0.00 m/s**。
+  - ✅ **BeiDou B1I (`4.092 Msps`)**：`7/10` used，`227` 历元对齐，末次水平 **11.5 m**（最大 27.2 m），速度误差 **+0.00 m/s**（`duration_s=400` 避开 `365.096` vs `365.1` 轨迹边界报错）。
+  - 🟡 **GPS L1 C/A (`2.5 Msps`)** / **GLONASS G1 (`10.0 Msps`)**：首轮 `loop=false` 仅见星与部分星历未出 Fix，待切用 `/dev/shm` 流或提高增益后补全。
 - **执行步骤**：
   1. 读取 `presets/scenes/urban_stop_and_go.json` 的三段几何与分阶段参数（120 s 原地冷启动 → 10 m/s 东向 + 20 s 停车 → 90° 左转 6 m/s 北向 + 15 s 停车 → 12 m/s 再加速到终点停 30 s），针对 `GPS L1 C/A`、`Galileo E1`、`BeiDou B1I`、`GLONASS G1` 分别下发（换系统前 `adb reboot`）。
   2. 用 `phone_validate.py --truth ...` 拉取 GNSScope 日志与 10 Hz `truth.csv` 对齐。
@@ -89,13 +93,15 @@
   1. **GLONASS G1**：首次跟踪 **6/6 颗**（`HDOP=1.4`，C/N0 48.0，`#GLOEPHEMA=2`），`#BESTPOSA` 解出 `55.75575, 37.61720, 118.9 m`（平面误差 ~8 m），因 `loop=false` 磁盘直读 10 Msps 触发 `489` 次 underflow 导致协方差标为 `VARIANCE`（GGA 屏蔽未出 Fix）。下一步：**将 IQ 放入 `/dev/shm`（或用 `loop=true`）消除 underflow 后重测即可冲刺 `SOL_COMPUTED`**。
   2. **QZSS L1 C/A**：东京坐标下 UB482 在 `#GPSEPHEMA` 中成功解码 **PRN 34/35**（即 QZSS 194/195，`a=4.22e7 m`, `toe=535136`），但无 `OBSVMA/PVT`。下一步：配合 `--qzss --with-gps` 或先 `/dev/shm` 零 underflow + 240 s 观测确认 UB482 对纯 QZSS 最小星数与跟踪门限。
 
-### `M3-6` · UB482 副频与 SignalGroup 边界实测（B2I / G2 / E5b / L2C / B3I）
+### `M3-6` · UB482 副频与 SignalGroup 边界实测（B2I / G2 / E5b / L2C / B3I）（🟡 4/5 已界定，余 B3I 双参切换）
 - **优先级**：P2
 - **前置**：`M3-2`–`M3-5` 完成（确保主频工作模式明确）。
+- **2026-11-28 Wave 2 实测结论**：
+  1. **BeiDou B2I** (`4.092 Msps`, `0 uf`)、**GLONASS G2** (`10.0 Msps`, `0 uf`)、**Galileo E5b** (`20.46 Msps`, `5 uf`)、**GPS L1 热身→L2C** (`2.046 Msps`, `0 uf`) 单发 120 s 在 UB482 上均输出 `OBSVMA=0`（需主频并行锁定方能出副频观测，属于单台 B210 共 LO 限制）。
+  2. **BeiDou B3I**：`CONFIG SIGNALGROUP 2` 返回 `MISSING FIELD`（需查阅手册双参数格式），尚未切到 B3I 频组，留待补测。
 - **执行步骤**：
-  1. 实测 `BeiDou B2I`（1207.14 MHz / 4.092 Msps / MCR 40.92）、`GLONASS G2`（1246 MHz / 10 Msps / MCR 40）、`Galileo E5b`（1207.14 MHz / 20.46 Msps / MCR 40.92）、`GPS L2C`（1227.60 MHz / 2.046 Msps / MCR 40.92）。
-  2. **热启动缓存对比测试**：先给 UB482 发对应主频（L1 / B1I / G1 / E1）让其拿到时间与星历（不 `reset`），立刻切发对应副频，验证 UB482 是否能在已有主频星历下锁定单频 L2C / B2I / G2 / E5b！
-  3. 串口测试 `CONFIG SIGNALGROUP 1` 与 `CONFIG SIGNALGROUP 2`（不 `saveconfig`），验证 `#VERSIONA` 含 `B123` 的板卡是否切换到 SignalGroup 2 后可跟踪 `BeiDou B3I`（1268.52 MHz）。
+  1. 若需进一步验证双频辅助，在 `M6` 双 SDR 环境下同发 `L1+L2C` / `B1I+B2I` / `G1+G2` / `E1+E5b`；
+  2. 查明 UB482 `CONFIG SIGNALGROUP <g1> <g2>` 双参数格式后补测 `BeiDou B3I`（不 `saveconfig`）。
 - **验收标准**：
   - 对 5 个副频分别给出明确结论（独立 PASS / 需热启动辅助 PASS / 固件硬件限制），更新 `status.json`。
 
