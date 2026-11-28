@@ -162,6 +162,9 @@ def summarize_nmea(text: str, seconds: float) -> NmeaSummary:
         line = raw.strip()
         if not line.startswith("$"):
             continue
+        lower_line = line.lower()
+        if lower_line.startswith(("$command,", "$devicename,")):
+            continue
         body, _, checksum = line[1:].partition("*")
         if checksum:
             try:
@@ -180,22 +183,25 @@ def summarize_nmea(text: str, seconds: float) -> NmeaSummary:
         summary.talkers.add(talker)
         if kind.endswith("GGA") and len(fields) > 9:
             summary.utc = fields[1] or summary.utc
+            quality = _float(fields[6])
+            q = int(quality) if quality is not None else 0
+            summary.fix_quality = max(summary.fix_quality, q)
+            used = _float(fields[7])
+            if used is not None:
+                summary.used = max(summary.used, int(used))
             lat = _lat(fields[2], fields[3])
             lon = _lat(fields[4], fields[5])
-            summary.lat = lat if lat is not None else summary.lat
-            summary.lon = lon if lon is not None else summary.lon
-            quality = _float(fields[6])
-            summary.fix_quality = int(quality) if quality is not None else 0
-            used = _float(fields[7])
-            summary.used = int(used) if used is not None else summary.used
+            alt = _float(fields[9])
+            if q >= 1 or (summary.lat is None and lat is not None):
+                summary.lat = lat if lat is not None else summary.lat
+                summary.lon = lon if lon is not None else summary.lon
+                summary.alt = alt if alt is not None else summary.alt
             hdop = _float(fields[8])
             summary.hdop = hdop if hdop is not None else summary.hdop
-            alt = _float(fields[9])
-            summary.alt = alt if alt is not None else summary.alt
         elif kind.endswith("GSA") and len(fields) > 2:
             fix = _float(fields[2])
             if fix is not None:
-                summary.fix_type = int(fix)
+                summary.fix_type = max(summary.fix_type, int(fix))
             # mode, fix, 12 x PRN, PDOP, HDOP, VDOP
             hdop = _float(fields[-2]) if len(fields) >= 4 else None
             summary.hdop = hdop if hdop is not None else summary.hdop
@@ -271,6 +277,131 @@ def check_antenna(host: str, port: int) -> bool | None:
     return None
 
 
+def parse_unicore_diagnostics(text: str) -> dict:
+    """Extract #ANTENNAA, #BESTPOSA, #OBSVMA, and #*EPHEMA summaries."""
+    antenna: list[str] | None = None
+    bestpos: dict | None = None
+    obsvma_max = 0
+    ephem_prns: dict[str, set[str]] = {
+        "GPS": set(),
+        "BDS": set(),
+        "GAL": set(),
+        "GLO": set(),
+        "QZS": set(),
+    }
+    ephem_prefixes = {
+        "#GPSEPHEMA": "GPS",
+        "#BDSEPHEMA": "BDS",
+        "#GALEPHEMA": "GAL",
+        "#GLOEPHEMA": "GLO",
+        "#QZSEPHEMA": "QZS",
+    }
+
+    for raw in text.replace("\r", "\n").split("\n"):
+        line = raw.strip()
+        if not line.startswith("#") or ";" not in line:
+            continue
+        header, _, rest = line.partition(";")
+        payload = rest.split("*", 1)[0]
+        fields = [item.strip() for item in payload.split(",")]
+        tag = header.split(",", 1)[0].upper()
+
+        if tag == "#ANTENNAA" and len(fields) >= 3:
+            antenna = [item.upper() for item in fields[:3]]
+        elif tag == "#BESTPOSA" and len(fields) >= 5:
+            svs = _float(fields[13]) if len(fields) > 13 else None
+            soln_svs = _float(fields[14]) if len(fields) > 14 else None
+            bestpos = {
+                "sol_stat": fields[0],
+                "pos_type": fields[1],
+                "lat": _float(fields[2]),
+                "lon": _float(fields[3]),
+                "hgt": _float(fields[4]),
+                "svs": int(svs) if svs is not None else None,
+                "soln_svs": int(soln_svs) if soln_svs is not None else None,
+            }
+        elif tag == "#OBSVMA" and fields and fields[0]:
+            cnt = _float(fields[0])
+            if cnt is not None:
+                obsvma_max = max(obsvma_max, int(cnt))
+        elif tag in ephem_prefixes and fields and fields[0]:
+            sys_key = ephem_prefixes[tag]
+            if tag == "#GPSEPHEMA":
+                prn_val = _float(fields[0])
+                if prn_val is not None and int(prn_val) >= 33:
+                    sys_key = "QZS"
+            ephem_prns[sys_key].add(fields[0])
+
+    return {
+        "antenna": antenna,
+        "bestpos": bestpos,
+        "obsvma_max": obsvma_max,
+        "ephem_counts": {k: len(v) for k, v in ephem_prns.items()},
+    }
+
+
+def read_ub482_serial(
+    port: str,
+    baud: int,
+    seconds: float,
+    cold_reset: bool = False,
+    query_ephem: bool = True,
+) -> tuple[str, float]:
+    """Read UB482 NMEA + Unicore ASCII logs from a local serial port."""
+    try:
+        import serial  # type: ignore[import-untyped]
+    except ImportError as exc:
+        raise SystemExit("pyserial is required for --serial mode (pip install pyserial)") from exc
+
+    try:
+        ser = serial.Serial(port, baud, timeout=0.25, write_timeout=1.0)
+    except Exception as exc:
+        raise SystemExit(f"open serial {port}@{baud} failed: {exc}") from exc
+
+    chunks: list[bytes] = []
+    try:
+        ser.reset_input_buffer()
+        if cold_reset:
+            # Clear cached NVM ephemeris/clock without erasing saved config (never freset).
+            ser.write(b"reset\r\n")
+            ser.flush()
+            time.sleep(5.0)
+            ser.reset_input_buffer()
+            ser.write(b"OBSVMA COM1 1\r\n")
+            ser.flush()
+
+        started = time.monotonic()
+        deadline = started + max(0.5, seconds)
+        while time.monotonic() < deadline:
+            data = ser.read(4096)
+            if data:
+                chunks.append(data)
+        elapsed = time.monotonic() - started
+
+        if query_ephem:
+            cmds = [
+                "ANTENNAA",
+                "BESTPOSA",
+                "GPSEPHEMA",
+                "BDSEPHEMA",
+                "GALEPHEMA",
+                "GLOEPHEMA",
+                "QZSEPHEMA",
+            ]
+            for cmd in cmds:
+                ser.write((cmd + "\r\n").encode("ascii"))
+                ser.flush()
+                q_end = time.monotonic() + 0.7
+                while time.monotonic() < q_end:
+                    data = ser.read(4096)
+                    if data:
+                        chunks.append(data)
+    finally:
+        ser.close()
+
+    return b"".join(chunks).decode("ascii", "replace"), elapsed
+
+
 def read_ub482(
     host: str, port: int, seconds: float, retries: int = 5
 ) -> tuple[str, float]:
@@ -314,16 +445,36 @@ def read_ub482(
 
 def cmd_ub482(args: argparse.Namespace) -> int:
     antenna_ok = None
-    if not args.no_antenna:
-        antenna_ok = check_antenna(args.host, args.cmd_port)
-        if antenna_ok is False:
-            print("WARNING: all antenna inputs are OFF; no RF can reach the receiver")
-    text, elapsed = read_ub482(args.host, args.port, args.seconds)
+    if args.serial:
+        source = f"serial:{args.serial}@{args.baud}"
+        text, elapsed = read_ub482_serial(
+            args.serial,
+            args.baud,
+            args.seconds,
+            cold_reset=args.cold_reset,
+            query_ephem=True,
+        )
+    else:
+        source = f"{args.host}:{args.port}"
+        if not args.no_antenna:
+            antenna_ok = check_antenna(args.host, args.cmd_port)
+            if antenna_ok is False:
+                print("WARNING: all antenna inputs are OFF; no RF can reach the receiver")
+        text, elapsed = read_ub482(args.host, args.port, args.seconds)
+
     summary = summarize_nmea(text, elapsed)
+    diag = parse_unicore_diagnostics(text)
+    if args.serial and diag["antenna"] is not None:
+        states = diag["antenna"]
+        print(f"antenna: {', '.join(states)} (ANT1/ANT2/ANT3)")
+        antenna_ok = any(state.startswith("ON") for state in states)
+
     if args.save:
-        Path(args.save).write_text(text, encoding="utf-8")
+        save_path = Path(args.save)
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        save_path.write_text(text, encoding="utf-8")
     print(
-        f"UB482 {args.host}:{args.port}  sampled {elapsed:.1f}s  "
+        f"UB482 {source}  sampled {elapsed:.1f}s  "
         f"lines={summary.lines}  bad_checksum={summary.bad_checksum}"
     )
     print(
@@ -332,6 +483,16 @@ def cmd_ub482(args: argparse.Namespace) -> int:
         f"visible={summary.visible}  HDOP={summary.hdop if summary.hdop is not None else '-'}  "
         f"RMC={summary.rmc_status or '-'}"
     )
+    if diag["bestpos"] or diag["obsvma_max"] or any(diag["ephem_counts"].values()):
+        bp = diag["bestpos"]
+        bp_str = (
+            f"{bp['sol_stat']}/{bp['pos_type']} (svs={bp['svs']}, soln={bp['soln_svs']})"
+            if bp
+            else "-"
+        )
+        ep_str = ", ".join(f"{k}={v}" for k, v in diag["ephem_counts"].items())
+        print(f"Unicore: BESTPOSA={bp_str}  OBSVMA_max={diag['obsvma_max']}  ephem=[{ep_str}]")
+
     if summary.lat is not None and summary.lon is not None:
         print(
             f"position={summary.lat:.8f},{summary.lon:.8f},"
@@ -357,6 +518,7 @@ def cmd_ub482(args: argparse.Namespace) -> int:
     passed = has_fix and summary.used >= 4
     if args.require_antenna and antenna_ok is False:
         passed = False
+    error_report: dict | None = None
     if args.expect_lat is not None and args.expect_lon is not None:
         if summary.lat is None or summary.lon is None or not has_fix:
             print("expected position given, but the receiver has no 2-D/3-D fix")
@@ -370,6 +532,13 @@ def cmd_ub482(args: argparse.Namespace) -> int:
                 args.expect_lon,
                 args.expect_alt,
             )
+            error_report = {
+                "east_m": round(east, 2),
+                "north_m": round(north, 2),
+                "up_m": round(up, 2),
+                "error_3d_m": round(dist, 2),
+                "tolerance_m": args.tolerance_m,
+            }
             print(
                 f"error: E {east:+.1f} m  N {north:+.1f} m  U {up:+.1f} m  "
                 f"3D {dist:.1f} m (tolerance {args.tolerance_m:.1f})"
@@ -380,6 +549,39 @@ def cmd_ub482(args: argparse.Namespace) -> int:
         cn0_ok = bool(cmax and cmax >= args.min_cn0)
         print(f"min C/N0 {args.min_cn0:.1f} dB-Hz: {'ok' if cn0_ok else 'FAIL'}")
         passed = passed and cn0_ok
+
+    if args.json_out:
+        report = {
+            "passed": passed,
+            "source": source,
+            "cold_reset": bool(getattr(args, "cold_reset", False)),
+            "elapsed_s": round(elapsed, 2),
+            "nmea": {
+                "lines": summary.lines,
+                "bad_checksum": summary.bad_checksum,
+                "utc": summary.utc,
+                "fix_quality": summary.fix_quality,
+                "fix_type": summary.fix_type,
+                "used": summary.used,
+                "visible": summary.visible,
+                "hdop": summary.hdop,
+                "rmc_status": summary.rmc_status,
+                "lat": summary.lat,
+                "lon": summary.lon,
+                "alt": summary.alt,
+                "gsv": {k: sorted(v) for k, v in summary.gsv.items()},
+                "cn0_max": summary.cn0_max,
+                "cn0_avg": summary.cn0_avg,
+                "gst_rms": summary.gst_rms,
+            },
+            "unicore": diag,
+            "error": error_report,
+        }
+        target = Path(args.json_out)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"report: {target}")
+
     print("RESULT:", "PASS" if passed else "FAIL")
     return 0 if passed else 1
 
@@ -946,10 +1148,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
-    ub = sub.add_parser("ub482", help="sample the UB482 NMEA TCP stream")
+    ub = sub.add_parser("ub482", help="sample the UB482 NMEA TCP or local serial stream")
     ub.add_argument("--host", default=UB482_HOST)
     ub.add_argument("--port", type=int, default=UB482_PORT)
     ub.add_argument("--cmd-port", type=int, default=UB482_CMD_PORT)
+    ub.add_argument("--serial", help="local serial port instead of TCP, e.g. COM5")
+    ub.add_argument("--baud", type=int, default=115200, help="serial baud rate")
+    ub.add_argument(
+        "--cold-reset",
+        action="store_true",
+        help="send non-destructive 'reset' over serial before sampling",
+    )
     ub.add_argument("--no-antenna", action="store_true", help="skip the ANTENNAA check")
     ub.add_argument(
         "--require-antenna",
@@ -957,7 +1166,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="fail when ANTENNAA reports all inputs OFF (conducted setups may legitimately be OFF)",
     )
     ub.add_argument("--seconds", type=float, default=8.0)
-    ub.add_argument("--save", help="write the raw NMEA capture to this file")
+    ub.add_argument("--save", help="write the raw capture to this file")
+    ub.add_argument("--json-out", help="write a machine-readable report to this path")
     ub.add_argument("--expect-lat", type=float)
     ub.add_argument("--expect-lon", type=float)
     ub.add_argument("--expect-alt", type=float, default=0.0)

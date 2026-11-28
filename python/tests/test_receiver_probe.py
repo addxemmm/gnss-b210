@@ -296,3 +296,85 @@ def test_phone_files_latest_and_missing(tmp_path):
     assert [path.name for path in files] == ["b.ndjson"]
     with pytest.raises(SystemExit):
         receiver_probe.phone_files([str(tmp_path / "missing.ndjson")])
+
+
+def test_summarize_nmea_preserves_peak_multi_constellation_fix():
+    text = (
+        "$GNGGA,123519,3954.252,N,11624.444,E,1,07,1.0,50.0,M,0.0,M,,\n"
+        "$GPGGA,123519,,,,0,00,,,M,,M,,\n"
+        "$BDGSA,A,3,06,07,08,09,10,11,12,,,,,,2.0,1.0,1.7\n"
+        "$GPGSA,,1,,,,,,,,,,,,,,,\n"
+        "$BDGSV,2,1,08,06,45,120,46,07,50,210,47\n"
+    )
+    summary = receiver_probe.summarize_nmea(text, 5.0)
+    assert summary.fix_quality == 1
+    assert summary.fix_type == 3
+    assert summary.used == 7
+    assert summary.lat == pytest.approx(39.9042)
+    assert summary.lon == pytest.approx(116.4074)
+    assert summary.gsv["BDS"] == {6, 7}
+    assert summary.cn0_max == pytest.approx(47.0)
+
+
+def test_parse_unicore_diagnostics():
+    text = (
+        "#ANTENNAA,COM1,0,98.0,UNKNOWN,0,0.0,100,0,18;OFF,OFF,OFF,0*a608bc33\n"
+        "#OBSVMA,98,GPS,UNKNOWN,0,0,0,0,18,2;0*981998e3\n"
+        "#OBSVMA,98,GPS,FINE,2446,1000.0,0,0,18,2;8,12,0,0*1234\n"
+        "#BESTPOSA,COM1,0,98.0,FINE,2446,1000.0,0,0,18,2;SOL_COMPUTED,SINGLE,39.90420000,116.40740000,50.0,0.0,WGS84,1.0,1.0,1.0,\"\",0.0,0.0,8,7,7,0,0,0,0,0*00\n"
+        "#GPSEPHEMA,COM1,0,98.0,FINE,2446,1000.0,0,0,18,2;1,100.0*00\n"
+        "#GPSEPHEMA,COM1,0,98.0,FINE,2446,1000.0,0,0,18,2;2,100.0*00\n"
+        "#BDSEPHEMA,COM1,0,98.0,FINE,2446,1000.0,0,0,18,2;6,100.0*00\n"
+    )
+    diag = receiver_probe.parse_unicore_diagnostics(text)
+    assert diag["antenna"] == ["OFF", "OFF", "OFF"]
+    assert diag["obsvma_max"] == 8
+    assert diag["bestpos"]["sol_stat"] == "SOL_COMPUTED"
+    assert diag["bestpos"]["svs"] == 8
+    assert diag["bestpos"]["soln_svs"] == 7
+    assert diag["ephem_counts"]["GPS"] == 2
+    assert diag["ephem_counts"]["BDS"] == 1
+    assert diag["ephem_counts"]["GAL"] == 0
+
+
+def test_ub482_parser_accepts_serial_and_cold_reset():
+    args = receiver_probe.build_parser().parse_args(
+        [
+            "ub482",
+            "--serial",
+            "COM5",
+            "--baud",
+            "115200",
+            "--cold-reset",
+            "--seconds",
+            "30",
+            "--json-out",
+            "out.json",
+        ]
+    )
+    assert args.serial == "COM5"
+    assert args.baud == 115200
+    assert args.cold_reset is True
+    assert args.json_out == "out.json"
+
+
+def test_summarize_nmea_ignores_unicore_command_echo():
+    text = (
+        "$command,BESTPOSA,response: OK*1f\n"
+        "$devicename,UB482*00\n"
+        "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,\n"
+    )
+    summary = receiver_probe.summarize_nmea(text, 2.0)
+    assert summary.lines == 1
+    assert summary.bad_checksum == 0
+    assert summary.fix_quality == 1
+
+
+def test_parse_unicore_diagnostics_maps_qzss_prn_in_gpsephema():
+    text = (
+        "#GPSEPHEMA,COM1,0,98.0,FINE,2446,1000.0,0,0,18,2;34,100.0*00\n"
+        "#GPSEPHEMA,COM1,0,98.0,FINE,2446,1000.0,0,0,18,2;35,100.0*00\n"
+    )
+    diag = receiver_probe.parse_unicore_diagnostics(text)
+    assert diag["ephem_counts"]["QZS"] == 2
+    assert diag["ephem_counts"]["GPS"] == 0
