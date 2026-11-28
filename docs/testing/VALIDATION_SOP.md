@@ -49,12 +49,26 @@ python python/phone_validate.py --serial e03e3272 --seconds 920 --screen-off \
 ```
 
 - 推荐使用参数：`GPS L1` (2.5 Msps / MCR 40 / gain 85)、`GAL E1` (5.0 Msps / MCR 40 / gain 85 / cn0 48)、`BDS B1I` (**4.092 Msps / MCR 40.92 / gain 89.75 / C/N0 50 / bds_max_sat 10**)、`GLO G1` (10 Msps / MCR 40 / gain 85 / C/N0 50)。
-- **多段路线时长对齐注意**（在 `BACKLOG.md P0-0` 落地前）：`mode=route` 若三段累计耗时落在非 0.1 s 整数格点（如 `365.096 s`），`gnss-sim` 会报 `trajectory ends at 365.096 s but --duration is 365.1 s`；调用 `/api/v1/quick/start` 时请显式传入齐整 `"duration_s": 400` 触发 `extend_hold()` 对齐。
+- **多段路线时长对齐**：`P0-0` 已固化 `_align_route_duration()`（0.1 s 向上对齐 + 0.2 s `extend_hold`），无需再手工凑整；若排查旧版本仍可显式传 `"duration_s": 400`。
 - **拉取手机最新会话对表真值命令**：
   ```powershell
   python python/receiver_probe.py phone --log path\to\pulled\logs --latest 2 --since "2026-11-28 06:00:00" `
     --truth path\to\truth.csv --truth-tolerance-m 30 --truth-speed-tolerance-mps 2.5 --json-out out\report.json
   ```
+
+### 2.3 TTFF / hAcc 基准 (`python/ttff_bench.py`)
+
+`M2-3` 冷启动统计工具，直接读取 GNSScope NDJSON，不需要额外依赖：
+
+```powershell
+python python/ttff_bench.py --log path\to\pulled\logs --tag gps_l1_01 `
+  --start "2026-11-28 09:00:00 UTC" --stable-s 30 `
+  --json-out out\ttff_bench\gps_l1_01.json --csv-out out\ttff_bench\gps_l1_01.csv --max-ttff-s 120
+```
+
+- `--start` 为发射起始 UTC；省略时回退到 `session_start.utc`，再回退到首个 `state.utc`，并在 `anchor_source` 中标注。
+- TTFF 以首个 `fix>=3`（缺字段时才看 `solution=="3d"` / `location_fix` / `gga_fix`）为准；hAcc 取首 Fix 后 `--stable-s` 窗口内 `location.hacc_m` 的 P50/P90/Max，缺失字段返回 `null` 并给出原因。
+- 退出码 0 表示所有选中会话均 Fix 且不超过 `--max-ttff-s`，1 表示失败；4 信号 × 10 次冷启动汇总写入 `out/ttff_bench/`（不入库）。
 
 ---
 
@@ -63,7 +77,7 @@ python python/phone_validate.py --serial e03e3272 --seconds 920 --screen-off \
 ### 3.1 物理与模式检查
 - **端口**：USB 转串口连接 Windows 本机 **`COM5 @ 115200`**（或直连网口 `192.168.100.237:5001` NMEA / `5002` 命令）。
 - **射频口**：传导衰减输出通过 DC Block 接入 UB482 **主天线口 `ANT1`**（勿插从口 `ANT2`）。
-- **配置保护规范**：**禁止发 `freset` 或 `saveconfig`**。`reset` 为硬件重启并重载 NVM Flash 星历；若切 `CONFIG SIGNALGROUP`，测完立即恢复原值。
+- **配置保护规范**：**禁止发 `freset` 或 `saveconfig`**。`reset` 为硬件重启并重载 NVM Flash 星历。**禁止执行 `CONFIG SIGNALGROUP`**：它是 Nebulas-IV（UM980/982）命令，UB482 无只读查询、修改会自动保存并可能重启，且所有频组都含 B3I，不能用于本项目的信号开关。
 
 ### 3.2 探针运行命令
 ```powershell

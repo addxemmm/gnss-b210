@@ -99,10 +99,10 @@
 - **止损规则**：若 10 Msps 切块瞬间仍出现 >5 次 underflow，停止继续跑下一信号，在 `BACKLOG` 记录 chunk 切换阻塞点并汇报（需加 `gnss-sim` 线程上限或 `nice` 隔离 CPU）。
 
 ### `M2-3` · 冷启动 TTFF & hAcc 统计基准（4 信号各 ≥10 次）
-- **目标与当前状态**：🟡 待开发脚本与基准测试（前置：`M2-1`、`M2-2` 完成）。
+- **目标与当前状态**：🟡 脚本与单测已完成（`python/ttff_bench.py`，25 例；`python/tests` 46 passed），40 次冷启动实测待 `M2-1` 后执行。
 - **涉及文件 / 符号**：新增 `python/ttff_bench.py` 与 `python/tests/test_ttff_bench.py`
 - **具体执行步骤**：
-  1. 新增纯 Python 脚本 `python/ttff_bench.py`（支持解析单次运行从发射开始至首条 `fix==3` 的 TTFF 秒数及稳定 30 s `hAcc` P50/P90/Max，带 3+ 条单元测试）。
+  1. ✅ 已新增 `python/ttff_bench.py`（TTFF + 稳定 30 s hAcc P50/P90/Max，支持 `--start/--tag/--stable-s/--json-out/--csv-out/--max-ttff-s`），`python/tests/test_ttff_bench.py` 25 例；已在 11-27 四信号 600 s 日志上回放验证（GPS 418 s / GAL 71 s / B1I 31 s / GLO 37–146 s）。
   2. 对 `GPS L1 / GAL E1 / BDS B1I / GLO G1` 各连续执行 10 次冷启动，保存汇总 JSON/CSV 至 `out/ttff_bench/`（非 Git），写入 `docs/testing/EVIDENCE_LOG.md`。
 - **量化验收门禁**：4 × 10 = 40 次冷启动成功率 100%（单次 TTFF ≤ 120 s），`pytest python/tests -q` 全绿。
 - **止损规则**：单信号连续 2 次 TTFF > 120 s 立即中止该批统计并记录 `logcat`。

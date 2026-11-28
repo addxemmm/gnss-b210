@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-28` · 基线提交：`76dea95` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-28` · 基线提交：`637965b` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -60,6 +60,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-28 | M2-3 · TTFF/hAcc 基准脚本 | python + tests | ✅ 新增 python/ttff_bench.py（fix>=3 TTFF、30 s hAcc P50/P90/Max、JSON/CSV）；25 例单测，python/tests 46 passed；回放 11-27 日志：GPS 418 s / GAL 71 s / B1I 31 s / GLO 37–146 s |
 | 2026-11-28 | P0-1 · GPS LNAV 历书 δi 编码修复 | core + tests | ✅ 定位 4 轮 Mi 10 GPS 冷启动无 Fix 根因：almanac_words 把完整 i0 写入 16-bit signed δi 导致环绕；改为 δi=i0-0.30 semicircles 并新增解包单测；cargo test 269 passed，待重建 gnss-sim 后 09:30Z 复测 |
 | 2026-11-28 | Wave 3 · P0-0 控制面流式真值修复 | backend + tests | ✅ 多 chunk truth.csv 连续拼接（仅首块写表头，后续追加数据行，UTC/TOW 绝对时标连续）；✅ 非流式路线时长 ceil 到 0.1 s 并 extend_hold(+0.2 s) 杜绝 365.096 vs 365.1 报错；✅ /quick/status 与 run.json 暴露 stream_storage=shm|disk，磁盘回落写 generate.log [WARN]；新增 test_quick_stream_truth.py 13 例（本地 197 / 服务器 218 passed），doctor OK，NO_TX |
 | 2026-11-28 | Wave 2 · /dev/shm 实测 & Mi 10 走停转弯 | M2-2 + M3-4/5/6 | ✅ M2-2 GAL E1 (3.8 m / 58 历元) 与 BDS B1I (11.5 m / 227 历元) 走停转弯 PASS；✅ 清理 /dev/shm 至 16G 后 GLO G1 (0–2 uf) 同期 Mi 10 8/8 3D Fix、UB482 刷新 6 条星历；✅ GAL E1 20.46M 刷新 PRN 26 星历；M3-6 实测 B2I/G2/E5b/L1→L2C 单发均 OBSVMA=0 |

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-28",
-  "git_baseline": "76dea95",
+  "git_baseline": "637965b",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -11,7 +11,7 @@
   "test_counts": {
     "rust": 269,
     "backend": 218,
-    "python": 21,
+    "python": 46,
     "web": 8
   },
   "signals": [
@@ -563,6 +563,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-28",
+      "item": "M2-3 · TTFF/hAcc 基准脚本",
+      "mode": "python + tests",
+      "result": "✅ 新增 python/ttff_bench.py（fix>=3 TTFF、30 s hAcc P50/P90/Max、JSON/CSV）；25 例单测，python/tests 46 passed；回放 11-27 日志：GPS 418 s / GAL 71 s / B1I 31 s / GLO 37–146 s"
+    },
     {
       "date": "2026-11-28",
       "item": "P0-1 · GPS LNAV 历书 δi 编码修复",
