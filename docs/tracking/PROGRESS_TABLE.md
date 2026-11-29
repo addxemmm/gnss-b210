@@ -19,7 +19,7 @@
 
 - **[M3-5 · P1] UB482 主→副频交接硬件实验（脚本已就绪）**：ub482_handover.py + 5 mock tests 已完成；批跑结束后测 B1I→B3I/B2I、G1→G2、L1→L2C，只读 OBSVMA，禁止 SIGNALGROUP/freset/saveconfig。
 - **[M4-1 · P0] GNSS-SDR 动态补测（7/11 PASS，剩余 4 项 partial）**：GPS L1/L2C、GLO G1/G2、BDS B2I、GAL E1/E5B 已通过；BDS B1I、GPS L5、GAL E5A、BDS B3I 保留 100 m 门禁失败证据，后续单独调 PLL/DLL 或轨迹速度。
-- **[M5-1 · P1] Web 控制台多 SDR 能力联动与 stream_storage 告警**：接入 GET /api/v1/devices 校验频段/采样率/增益并禁用未实现驱动；LaunchDock 展示 stream_storage=shm|disk 告警并补 Vitest 单测。
+- **[M5-2 · P2] 实现第二个非 UHD SDR 驱动（HackrfSink）**：按 SDR_ABSTRACTION.md 在 cpp/gnss-tx 实现条件编译 sink、工厂注册与 C++/后端单测；无第二台硬件时仅构建与 mock 验证。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
 
@@ -59,6 +59,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-29 | M5-1 · Web 多 SDR 能力联动与磁盘回落告警 | web + Vitest | ✅ getDevices() + deviceCapabilities 校验 freq/fs/gain/channel，越界告警并阻止启动；面板显示当前/规划驱动；LaunchDock 显示 stream_storage=disk 风险；npm test 11 passed、build OK |
 | 2026-11-29 | M4-1 · GNSS-SDR 动态批量验证 | 10 信号离线动态 IQ | ✅ 7/11 动态 PASS（GPS L1/L2C、GLO G1/G2、BDS B2I、GAL E1/E5B）；BDS B1I、GPS L5、GAL E5A、BDS B3I 保留 partial；门禁未放宽 |
 | 2026-11-29 | 默认 TX 增益下调至 45 dB | backend/presets/docs | ✅ DEFAULT_DOC 与全部 SIGNAL_PROFILES 的 gain 由 85/89.75 统一为 45（40–50 区间）；scenes/文档同步；服务器持久化 defaults.json 也已改为 45；后端服务器 262 passed |
 | 2026-11-29 | M3-5 · UB482 G1→G2 短间隙交接 | COM5 / 只读 OBSVMA | ✅ 主频 G1 4 历元 → gap 13.659 s → 副频 G2 7 星 / 16 历元（psr +19.4~23.4 Mm）；B1I→B3I 与 L1→L2C 主频未起，无效轮；全程无配置修改 |

@@ -16,6 +16,51 @@ export type GnssCapabilities = {
   note: string
 }
 
+export type SdrDriverSpec = {
+  id: string
+  name: string
+  cli_driver: string
+  status: 'active' | 'planned'
+  freq_min_hz: number
+  freq_max_hz: number
+  max_bw_hz: number
+  sample_rate_min_hz: number
+  sample_rate_max_hz: number
+  mcr_min_hz: number | null
+  mcr_max_hz: number | null
+  tx_channels: number
+  shared_tx_lo: boolean
+  gain_min_db: number
+  gain_max_db: number
+  requires_fpga_md5: boolean
+  serial_whitelist: boolean
+  supports_mcr: boolean
+  notes: string
+}
+
+export type SdrDevice = {
+  id: string
+  type: string
+  driver: string
+  serial: string
+  uhd_args: string
+  found: boolean
+  usb: string
+  gpsdo: boolean
+  fpga_ok: boolean
+  capabilities: SdrDriverSpec
+}
+
+export type DevicesResponse = {
+  devices: SdrDevice[]
+  active_driver: string
+  drivers: SdrDriverSpec[]
+}
+
+export async function getDevices(): Promise<DevicesResponse> {
+  return json(await fetch('/api/v1/devices'))
+}
+
 export async function getGnssCapabilities(): Promise<GnssCapabilities> {
   return json(await fetch('/api/v1/gnss/capabilities'))
 }
@@ -384,6 +429,7 @@ export type QuickSession = {
   tx_started_at?: string
   tx_sent_s?: number
   tx_duration_s?: number
+  stream_storage?: 'shm' | 'disk'
   cn0?: number
   gain?: number
   atten_db?: number

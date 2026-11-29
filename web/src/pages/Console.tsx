@@ -31,6 +31,7 @@ import { DEFAULT_PROVIDER, type MapProviderId } from '../lib/mapProviders'
 import { useAppStore } from '../store/appStore'
 import {
   getAppSettings,
+  getDevices,
   getGnssCapabilities,
   getMotionPresets,
   getQuickLog,
@@ -46,9 +47,11 @@ import {
   type QuickSession,
   type QuickStartPayload,
   type RouteItem,
+  type SdrDriverSpec,
   type SignalProfile,
   type TimeScales,
 } from '../lib/api'
+import { capabilityIssues } from '../lib/deviceCapabilities'
 import { fmtRateMsps, QUICK_STATE_META, toLocalInput, isoFromLocal } from '../lib/format'
 import ConsoleMap, {
   type QueueSegment,
@@ -127,6 +130,11 @@ export default function Console() {
 
   const [presets, setPresets] = useState<MotionPreset[]>([])
   const [caps, setCaps] = useState<GnssCapabilities | null>(null)
+  const [deviceCap, setDeviceCap] = useState<SdrDriverSpec | null>(null)
+  const [driverInfo, setDriverInfo] = useState<{ name: string; planned: string[] }>({
+    name: '',
+    planned: [],
+  })
   const [mode, setMode] = useState<SceneMode>('static')
   const [providerId, setProviderId] = useState<MapProviderId>(
     outsideChina(DEFAULT_POINT.lat, DEFAULT_POINT.lon) ? 'osm' : DEFAULT_PROVIDER.id,
@@ -247,7 +255,7 @@ export default function Console() {
   const activeProfile = profiles[signal]
   const effDuration = duration ?? activeProfile?.duration_s ?? defaults?.defaults.duration_s ?? 90
   const effCn0 = cn0 ?? activeProfile?.cn0 ?? defaults?.defaults.cn0 ?? 45
-  const effGain = gain ?? activeProfile?.gain ?? defaults?.defaults.gain ?? 85
+  const effGain = gain ?? activeProfile?.gain ?? defaults?.defaults.gain ?? 45
   const effAtten = atten ?? activeProfile?.atten_db ?? defaults?.defaults.atten_db ?? 0
   const effLoop = loop ?? activeProfile?.loop ?? defaults?.defaults.loop ?? true
   const effFs = fs ?? activeProfile?.fs ?? defaults?.defaults.fs ?? 2_500_000
@@ -267,6 +275,20 @@ export default function Console() {
     [caps, signal],
   )
   const effFsUsed = Math.max(effFs, (signalInfo?.min_fs_msps ?? 0) * 1e6)
+  const signalFreqHz = (signalInfo?.freq_mhz ?? 0) * 1e6 || defaults?.defaults.freq || 0
+  const capIssues = useMemo(
+    () =>
+      deviceCap && signalFreqHz > 0
+        ? capabilityIssues({
+            freqHz: signalFreqHz,
+            fsHz: effFsUsed,
+            gainDb: effGain,
+            txChannel,
+            cap: deviceCap,
+          })
+        : [],
+    [deviceCap, signalFreqHz, effFsUsed, effGain, txChannel],
+  )
   const defaultEph = defaults?.ephemeris
   const now10 = Math.floor(clock / 10_000) * 10_000
   const ephMid = useMemo(() => {
@@ -360,6 +382,17 @@ export default function Console() {
   useEffect(() => {
     getMotionPresets().then(setPresets).catch(() => setPresets([]))
     getGnssCapabilities().then(setCaps).catch(() => setCaps(null))
+    getDevices()
+      .then((d) => {
+        const active =
+          d.devices.find((x) => x.driver === d.active_driver) ?? d.devices[0]
+        setDeviceCap(active?.capabilities ?? null)
+        setDriverInfo({
+          name: active?.capabilities?.name ?? '',
+          planned: d.drivers.filter((x) => x.status !== 'active').map((x) => x.name),
+        })
+      })
+      .catch(() => setDeviceCap(null))
     getRoutes().then(setRoutes).catch(() => setRoutes([]))
     getAppSettings()
       .then((s) => {
@@ -607,6 +640,10 @@ export default function Console() {
   }
 
   const startSim = async (overridePoint?: { lat: number; lon: number; alt?: number }) => {
+    if (capIssues.length) {
+      message.warning(capIssues[0])
+      return
+    }
     const payloadMode: SceneMode = overridePoint ? 'static' : mode
     if (payloadMode === 'route' && !hasRoute) {
       message.warning('路径模式至少需要两个点，或先加入一条路径队列')
@@ -935,6 +972,10 @@ export default function Console() {
                     qzssIgnoreHealth={qzssIgnoreHealth}
                     hasActiveProfile={Boolean(activeProfile)}
                     warnings={status?.warnings}
+                    gainMax={deviceCap?.gain_max_db ?? 89.75}
+                    capabilityIssues={capIssues}
+                    driverName={driverInfo.name}
+                    plannedDrivers={driverInfo.planned}
                     onChangeCn0={setCn0}
                     onChangeGain={setGain}
                     onChangeAtten={setAtten}

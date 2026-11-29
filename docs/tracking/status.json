@@ -12,7 +12,7 @@
     "rust": 269,
     "backend": 262,
     "python": 64,
-    "web": 8
+    "web": 11
   },
   "signals": [
     {
@@ -551,7 +551,7 @@
       "title": "Web 控制台多 SDR 能力联动与第二个非 UHD 驱动实现",
       "status": "partial",
       "acceptance": "前端接入 /api/v1/devices 能力边界拦截；C++ SdrSink 新增一个实际驱动及单测",
-      "note": "遵循 docs/handbook/SDR_ABSTRACTION.md"
+      "note": "M5-1 完成：前端读取 /devices 校验 freq/fs/gain/channel，越界禁用启动；RfTunePanel 显示当前/规划驱动；LaunchDock 展示 stream_storage=disk 告警；npm test 11 passed / build OK。M5-2 HackrfSink 待做"
     },
     {
       "id": "M6",
@@ -563,6 +563,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-29",
+      "item": "M5-1 · Web 多 SDR 能力联动与磁盘回落告警",
+      "mode": "web + Vitest",
+      "result": "✅ getDevices() + deviceCapabilities 校验 freq/fs/gain/channel，越界告警并阻止启动；面板显示当前/规划驱动；LaunchDock 显示 stream_storage=disk 风险；npm test 11 passed、build OK"
+    },
     {
       "date": "2026-11-29",
       "item": "M4-1 · GNSS-SDR 动态批量验证",
@@ -794,10 +800,10 @@
       "detail": "GPS L1/L2C、GLO G1/G2、BDS B2I、GAL E1/E5B 已通过；BDS B1I、GPS L5、GAL E5A、BDS B3I 保留 100 m 门禁失败证据，后续单独调 PLL/DLL 或轨迹速度。"
     },
     {
-      "id": "M5-1",
-      "priority": "P1",
-      "title": "Web 控制台多 SDR 能力联动与 stream_storage 告警",
-      "detail": "接入 GET /api/v1/devices 校验频段/采样率/增益并禁用未实现驱动；LaunchDock 展示 stream_storage=shm|disk 告警并补 Vitest 单测。"
+      "id": "M5-2",
+      "priority": "P2",
+      "title": "实现第二个非 UHD SDR 驱动（HackrfSink）",
+      "detail": "按 SDR_ABSTRACTION.md 在 cpp/gnss-tx 实现条件编译 sink、工厂注册与 C++/后端单测；无第二台硬件时仅构建与 mock 验证。"
     }
   ]
 }

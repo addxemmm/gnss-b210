@@ -12,6 +12,10 @@ export type RfTunePanelProps = {
   qzssIgnoreHealth: boolean
   hasActiveProfile: boolean
   warnings?: string[]
+  gainMax?: number
+  capabilityIssues?: string[]
+  driverName?: string
+  plannedDrivers?: string[]
   onChangeCn0: (v: number) => void
   onChangeGain: (v: number) => void
   onChangeAtten: (v: number) => void
@@ -29,6 +33,10 @@ export default function RfTunePanel({
   qzssIgnoreHealth,
   hasActiveProfile,
   warnings,
+  gainMax = 89.75,
+  capabilityIssues,
+  driverName,
+  plannedDrivers,
   onChangeCn0,
   onChangeGain,
   onChangeAtten,
@@ -40,6 +48,14 @@ export default function RfTunePanel({
 
   return (
     <div className="side-tab-body">
+      {driverName ? (
+        <Text type="secondary" style={{ fontSize: 11.5 }}>
+          当前 SDR：{driverName}
+          {plannedDrivers?.length
+            ? `；规划：${plannedDrivers.join('、')}（未实现）`
+            : ''}
+        </Text>
+      ) : null}
       <div>
         <Space style={{ width: '100%', justifyContent: 'space-between' }}>
           <Text type="secondary" style={{ fontSize: 12 }}>
@@ -69,7 +85,7 @@ export default function RfTunePanel({
         </Space>
         <Slider
           min={0}
-          max={89.75}
+          max={gainMax}
           step={0.25}
           value={effGain}
           onChange={onChangeGain}
@@ -147,6 +163,17 @@ export default function RfTunePanel({
       <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
         这些值只影响本次任务；长期默认值在「快速默认」里改。
       </Text>
+
+      {capabilityIssues?.length ? (
+        <div className="side-warnings">
+          {capabilityIssues.map((w) => (
+            <Text key={w} type="danger" style={{ fontSize: 11.5, display: 'block' }}>
+              <WarningOutlined style={{ marginRight: 5 }} />
+              {w}
+            </Text>
+          ))}
+        </div>
+      ) : null}
 
       {warnings?.length ? (
         <div className="side-warnings">

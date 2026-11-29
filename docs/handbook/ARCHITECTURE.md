@@ -63,4 +63,4 @@
 ### 3.3 控制面 (`backend/app/`) 与前端 (`web/src/`)
 
 - 控制面关键服务：`services/quick.py`（一键生成/300 s 或自适应分块持续流）、`services/jobs.py`（单次任务状态机）、`services/sdr.py`（SDR 驱动注册表与能力推导）、`services/safety.py`（FPGA MD5 / TX 审计日志 `logs/tx_audit.ndjson`）、`services/cleanup.py`（按类别清理与正在运行会话保护）、`paths.py`（Storage v2 解析）。
-- 前端控制台：`pages/Console.tsx` + `components/console/*`（地图、信号选择、运动分段编辑、发射/日志面板）以及 `Scene`、`Motion`、`Gnss`、`Ephemeris`、`Jobs`、`Storage`、`Settings`。
+- 前端控制台：`pages/Console.tsx` + `components/console/*`（地图、信号选择、运动分段编辑、发射/日志面板）以及 `Scene`、`Motion`、`Gnss`、`Ephemeris`、`Jobs`、`Storage`、`Settings`。控制台通过 `getDevices()` 读取 `GET /api/v1/devices`，在 `lib/deviceCapabilities.ts` 校验频段/采样率/增益/TX 通道并在越界时禁用启动；`RfTunePanel` 显示当前与规划驱动、绑定驱动增益上限，`LaunchDock` 在 `session.stream_storage === "disk"` 时显示磁盘回落告警。

@@ -1,4 +1,4 @@
-import { Button, Card, Col, Progress, Row, Segmented, Space, Switch, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Button, Card, Col, Progress, Row, Segmented, Space, Switch, Tag, Tooltip, Typography } from 'antd'
 import { CodeOutlined, PauseCircleOutlined, PlayCircleFilled } from '@ant-design/icons'
 import type { QuickSession } from '../../lib/api'
 import { fmtOffset, fmtOffsetLabel, QUICK_STATE_META } from '../../lib/format'
@@ -146,6 +146,15 @@ export default function LaunchDock({
               设为路线时长
             </Button>
           </Space>
+        ) : null}
+
+        {session?.stream_storage === 'disk' ? (
+          <Alert
+            type="warning"
+            showIcon
+            message="持续流已回落到磁盘 tmp/（未使用 /dev/shm），可能引发 underflow"
+            description="检查 /dev/shm 剩余空间或降低采样率；本次结果不建议作为零 underflow 证据。"
+          />
         ) : null}
 
         {running ? (

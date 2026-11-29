@@ -88,7 +88,7 @@ public:
 | `mcr_rule` | 给定目标采样率 `fs` 时对应的主时钟率（MCR）推导策略（如 B210：`4.092 / 20.46 Msps -> 40.92 MHz`，`5 / 10 / 20 Msps -> 40 MHz`，避免非整数抽取导致码率/载波时间漂移） |
 | `safety_requirements` | 发射前必须满足的硬件安全门禁（如 B210 必须校验自定义 FPGA MD5 与设备序列号白名单，并写入 `tx_audit.ndjson`） |
 
-控制面通过 `GET /api/v1/devices` 向前端暴露当前活跃驱动与已注册驱动的能力边界（同时保留既有响应字段向后兼容），并在拉起 `gnss-tx` 时显式传入 `--driver`、`--channel`、`--args serial=...` 与 `--mcr`。
+控制面通过 `GET /api/v1/devices` 向前端暴露当前活跃驱动与已注册驱动的能力边界（同时保留既有响应字段向后兼容），并在拉起 `gnss-tx` 时显式传入 `--driver`、`--channel`、`--args serial=...` 与 `--mcr`。前端 `lib/deviceCapabilities.ts` 对该响应做 `freq/sample_rate/gain/tx_channel` 校验，越界时在 `RfTunePanel` 告警并阻止 `startQuickSim`；规划的 HackRF/bladeRF/Pluto/LimeSDR/X310 在面板中标注“未实现”。`QuickSession.stream_storage` 为 `disk` 时 `LaunchDock` 显示 underflow 风险告警。
 
 ---
 

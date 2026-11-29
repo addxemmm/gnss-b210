@@ -79,7 +79,7 @@
 ---
 
 ### `M5-1` · Web 控制台多 SDR 能力边界联动与 `stream_storage` 状态展示（P1）
-- **目标与当前状态**：🟡 待开发（纯前端/接口联调，不依赖真机发射）。目前后端已有 `GET /api/v1/devices` 与 `/api/v1/quick/status` 的 `stream_storage` 字段，但前端 `Console.tsx` / `RfTunePanel.tsx` / `LaunchDock.tsx` 尚未消费，仍可填超限增益或未展示磁盘回落告警。
+- **目标与当前状态**：✅ **完成（核心）**：`getDevices()` + `deviceCapabilities.ts` 校验频段/采样率/增益/TX 通道，越界在 `RfTunePanel` 告警并阻止启动；面板显示当前/规划驱动；`LaunchDock` 对 `stream_storage=disk` 显示 underflow 告警；`npm test` 11 passed、`npm run build` 通过。驱动“选择器”仍为只读展示（只有 B210 实际实现）。
 - **涉及文件 / 符号**：
   - `backend/app/services/sdr.py` & `backend/app/api/gnss.py`（核对 `GET /api/v1/devices` 返回结构）
   - `web/src/lib/api.ts`（新增 `SdrDriverSpec`、`DevicesResponse`、`getDevices()`，以及 `QuickSession` 补全 `stream_storage?: 'shm' | 'disk'`）
