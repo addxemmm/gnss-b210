@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Generate a 10 Hz dynamic trajectory CSV for GNSS-SDR dynamic validation.
 
-Profile: ``static_s`` stationary, then a smooth acceleration to ``speed_mps``
-east, followed by a 90-degree turn north at two thirds of the motion time.
-The last position is printed so the caller can pass it to validate_iq.sh.
+Profile: ``static_s`` stationary cold-start prefix, smooth cosine acceleration
+to ``speed`` m/s east, smooth 90-degree turn north around the midpoint of
+motion, and smooth deceleration to rest at the end so narrow-band tracking loops
+stay locked without G-step discontinuities.  The final coordinates are printed
+to stdout for validate_iq.sh.
 """
 
 from __future__ import annotations
@@ -20,38 +22,47 @@ def build(
 ) -> list[tuple[float, float, float, float]]:
     rows: list[tuple[float, float, float, float]] = []
     motion = max(0.0, duration - static_s)
-    turn_s = motion * 2.0 / 3.0
     accel_s = min(10.0, motion / 4.0) if motion > 0 else 0.0
-    east = 0.0
-    north = 0.0
+    decel_s = min(10.0, motion / 6.0) if motion > 0 else 0.0
+    turn_start = motion * 0.5
+    turn_dur = min(15.0, motion / 4.0) if motion > 0 else 0.0
+
     lat = lat0
     lon = lon0
     dt = 0.1
     steps = int(round(duration / dt))
     m_per_deg_lat = EARTH_R * math.pi / 180.0
     m_per_deg_lon = m_per_deg_lat * math.cos(math.radians(lat0))
+
     for step in range(steps + 1):
         t = step * dt
-        if t <= static_s or motion <= 0:
+        local = t - static_s
+        if local <= 0.0 or motion <= 0.0:
             rows.append((t, lat, lon, alt))
             continue
-        # speed ramp at the beginning of motion
-        def speed_at(tt: float) -> float:
-            if tt >= motion:
-                return 0.0 if tt >= duration else speed
-            local = tt - static_s
-            if local < accel_s:
-                return speed * local / accel_s
-            return speed
 
-        v = speed_at(t)
-        heading_east = (t - static_s) < turn_s
-        ds = v * dt
-        if heading_east:
-            lon += ds / m_per_deg_lon
+        if local >= motion:
+            v = 0.0
+        elif accel_s > 0.0 and local < accel_s:
+            v = speed * 0.5 * (1.0 - math.cos(math.pi * local / accel_s))
+        elif decel_s > 0.0 and local > (motion - decel_s):
+            rem = max(0.0, motion - local)
+            v = speed * 0.5 * (1.0 - math.cos(math.pi * rem / decel_s))
         else:
-            # 90-degree turn: move north for the remaining motion, then hold
-            lat += ds / m_per_deg_lat
+            v = speed
+
+        if local <= turn_start or turn_dur <= 0.0:
+            heading = 0.0
+        elif local >= turn_start + turn_dur:
+            heading = math.pi / 2.0
+        else:
+            frac = (local - turn_start) / turn_dur
+            heading = (math.pi / 2.0) * 0.5 * (1.0 - math.cos(math.pi * frac))
+
+        ve = v * math.cos(heading)
+        vn = v * math.sin(heading)
+        lon += (ve * dt) / m_per_deg_lon
+        lat += (vn * dt) / m_per_deg_lat
         rows.append((t, lat, lon, alt))
     return rows
 

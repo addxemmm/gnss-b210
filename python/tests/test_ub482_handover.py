@@ -103,6 +103,26 @@ def test_handover_stops_on_capture_error(monkeypatch: pytest.MonkeyPatch) -> Non
     assert quick.stopped >= 1
 
 
+def test_handover_aborts_when_primary_has_no_obs(monkeypatch: pytest.MonkeyPatch) -> None:
+    quick = FakeQuick()
+    monkeypatch.setattr(ho.time, "sleep", lambda _seconds: None)
+    empty_line = "#OBSVMA,98,GPS,FINE,2446,555675000,0,0,18,0;0*0000"
+    result = ho.run_handover(
+        quick,
+        capture=lambda seconds: empty_line,
+        primary="b1i",
+        secondary="b3i",
+        prep_s=0,
+        secondary_warm_s=0,
+        secondary_capture_s=0,
+        primary_capture_s=0,
+    )
+    assert result["status"] == "primary_no_obs"
+    assert result["primary_epochs"] == 0
+    assert quick.signals == ["BeiDou B1I"]
+    assert quick.stopped >= 1
+
+
 def test_dry_run_prints_pair(capsys: pytest.CaptureFixture[str]) -> None:
     assert ho.main(["--pair", "g1-g2", "--dry-run"]) == 0
     out = capsys.readouterr().out

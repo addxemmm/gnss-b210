@@ -86,15 +86,20 @@ while IFS='|' read -r sig fs freq lat lon alt dur flags; do
     --tolerance-m "$TOLERANCE_M" --timeout 1800 >"$dir/validate.log" 2>&1 </dev/null
   val_rc=$?
 
-  python3 - "$sig" "$dir/validate.log" "$val_rc" "$DISP_MIN" "$TOLERANCE_M" <<'PY' >> "$RESULTS"
+  python3 - "$sig" "$dir/validate.log" "$val_rc" "$DISP_MIN" "$TOLERANCE_M" "$lat" "$lon" "$end_lat" "$end_lon" <<'PY' >> "$RESULTS"
 import json, math, re, sys
-sig, log, rc, disp_min, tol = sys.argv[1], sys.argv[2], int(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
+sig, log, rc, disp_min, tol, s_lat, s_lon, e_lat, e_lon = (
+    sys.argv[1], sys.argv[2], int(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5]),
+    float(sys.argv[6]), float(sys.argv[7]), float(sys.argv[8]), float(sys.argv[9]),
+)
 text = open(log, encoding="utf-8", errors="replace").read()
 def pos(label):
     m = re.search(rf"{label}:\s+(-?[0-9.]+), (-?[0-9.]+), (-?[0-9.]+)", text)
     return (float(m.group(1)), float(m.group(2)), float(m.group(3))) if m else None
 first = pos("First fix")
 last = pos(r"Last fix \(log\)")
+start_pt = (s_lat, s_lon)
+end_pt = (e_lat, e_lon)
 def hav(a, b):
     if not a or not b: return None
     r = 6371000.0
@@ -103,11 +108,32 @@ def hav(a, b):
     dl = math.radians(b[1] - a[1])
     h = math.sin(dp/2)**2 + math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
     return 2*r*math.asin(math.sqrt(h))
-disp = hav(first, last)
+expected_disp = hav(start_pt, end_pt)
+tracked_disp = hav(start_pt, (last[0], last[1])) if last else None
+first_to_last = hav((first[0], first[1]) if first else None, (last[0], last[1]) if last else None)
 m = re.search(r"Error \(last\):.*?3D ([0-9.]+) m", text)
 err3d = float(m.group(1)) if m else None
-ok = rc == 0 and disp is not None and disp >= disp_min and err3d is not None and err3d <= tol
-print(json.dumps({"signal": sig, "pass": ok, "rc": rc, "displacement_m": round(disp,1) if disp else None, "last_3d_m": err3d}, ensure_ascii=False))
+m_med = re.search(r"Last-10% med:.*?3D ([0-9.]+) m", text)
+med3d = float(m_med.group(1)) if m_med else None
+ok = (
+    rc == 0
+    and tracked_disp is not None
+    and expected_disp is not None
+    and tracked_disp >= disp_min
+    and abs(tracked_disp - expected_disp) <= tol
+    and err3d is not None
+    and err3d <= tol
+)
+print(json.dumps({
+    "signal": sig,
+    "pass": ok,
+    "rc": rc,
+    "tracked_disp_m": round(tracked_disp, 1) if tracked_disp is not None else None,
+    "expected_disp_m": round(expected_disp, 1) if expected_disp is not None else None,
+    "first_to_last_m": round(first_to_last, 1) if first_to_last is not None else None,
+    "last_3d_m": err3d,
+    "last10_med_3d_m": med3d,
+}, ensure_ascii=False))
 PY
 
   pass_flag=$(tail -1 "$RESULTS" | python3 -c 'import json,sys; print("PASS" if json.load(sys.stdin).get("pass") else "FAIL")')

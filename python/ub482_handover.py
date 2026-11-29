@@ -28,7 +28,6 @@ from typing import Any, Callable, Protocol
 from ttff_runner import SshQuick, parse_dt, utc_now
 
 # Primary / secondary signal profiles (static, loop=true).
-L1 = (1575.42, 2_500_000.0, 85.0, 50.0)
 PROFILES: dict[str, dict[str, Any]] = {
     "b1i": {
         "signal": "BeiDou B1I", "lat": 39.9042, "lon": 116.4074, "alt": 50.0,
@@ -164,6 +163,7 @@ def run_handover(
     primary_capture_s: float = 20.0,
     probe: Callable[[float], dict[str, Any]] | None = None,
     probe_s: float = 0.0,
+    require_primary: bool = True,
 ) -> dict[str, Any]:
     result: dict[str, Any] = {
         "generated_utc": utc_now(),
@@ -186,6 +186,11 @@ def run_handover(
         quick.stop()
         stopped = True
         stop_dt = parse_dt(utc_now())
+
+        if require_primary and result["primary_epochs"] == 0:
+            result["status"] = "primary_no_obs"
+            result["reason"] = "primary band produced 0 OBSVMA epochs; skipping secondary"
+            return result
 
         quick.start(build_payload(secondary, f"handover_{secondary}"))
         tx = quick.wait_transmitting()
@@ -228,6 +233,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--secondary-warm-s", type=float, default=30.0)
     parser.add_argument("--secondary-capture-s", type=float, default=60.0)
     parser.add_argument("--out-dir", type=Path, default=Path("out/ub482_handover"))
+    parser.add_argument("--allow-empty-primary", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     return parser
 
@@ -248,6 +254,7 @@ def main(argv: list[str] | None = None) -> int:
         prep_s=args.prep_s,
         secondary_warm_s=args.secondary_warm_s,
         secondary_capture_s=args.secondary_capture_s,
+        require_primary=not args.allow_empty_primary,
     )
     args.out_dir.mkdir(parents=True, exist_ok=True)
     path = args.out_dir / f"{args.pair}.json"

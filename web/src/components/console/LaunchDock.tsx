@@ -23,6 +23,7 @@ export type LaunchDockProps = {
   tzOffset: number
   clock: number
   notice: string | null
+  capabilityIssues?: string[]
   onChangeLoop: (v: boolean) => void
   onChangeTxAfterGenerate: (v: boolean) => void
   onChangeDuration: (d: number) => void
@@ -46,6 +47,7 @@ export default function LaunchDock({
   tzOffset,
   clock,
   notice,
+  capabilityIssues,
   onChangeLoop,
   onChangeTxAfterGenerate,
   onChangeDuration,
@@ -163,6 +165,11 @@ export default function LaunchDock({
               <Space>
                 {sessionState === 'transmitting' && <span className="live-dot" />}
                 <Text strong>{st.text}</Text>
+                {isLive && session?.stream_storage === 'shm' ? (
+                  <Tag color="green" style={{ marginInlineEnd: 0 }}>
+                    SHM tmpfs
+                  </Tag>
+                ) : null}
                 <Text type="secondary" style={{ fontSize: 12 }}>
                   {session?.message}
                 </Text>
@@ -228,7 +235,11 @@ export default function LaunchDock({
                 icon={<PlayCircleFilled />}
                 loading={starting}
                 onClick={onStart}
-                disabled={(mode === 'route' && !hasRoute) || (startMode === 'custom' && !startIso)}
+                disabled={
+                  Boolean(capabilityIssues?.length) ||
+                  (mode === 'route' && !hasRoute) ||
+                  (startMode === 'custom' && !startIso)
+                }
               >
                 {effLoop ? '开始持续模拟' : '开始模拟'}
               </Button>

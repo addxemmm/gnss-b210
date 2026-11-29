@@ -39,3 +39,21 @@ def test_turn_changes_heading() -> None:
     north_end = rows[-1]
     assert east_end[2] > rows[0][2]  # eastward displacement
     assert north_end[1] > rows[0][1]  # northward displacement after turn
+
+
+def test_acceleration_and_turn_are_physically_smooth() -> None:
+    rows = dyn.build(39.9042, 116.4074, 50.0, 240.0, 15.0, 120.0)
+    m_per_deg_lat = dyn.EARTH_R * math.pi / 180.0
+    m_per_deg_lon = m_per_deg_lat * math.cos(math.radians(39.9042))
+    vels = []
+    for a, b in zip(rows, rows[1:]):
+        dt = b[0] - a[0]
+        vn = ((b[1] - a[1]) * m_per_deg_lat) / dt
+        ve = ((b[2] - a[2]) * m_per_deg_lon) / dt
+        vels.append((ve, vn))
+    accels = [
+        math.hypot(vb[0] - va[0], vb[1] - va[1]) / 0.1
+        for va, vb in zip(vels, vels[1:])
+    ]
+    assert max(accels) <= 3.0
+    assert math.hypot(*vels[-1]) == 0.0

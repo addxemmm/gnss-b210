@@ -1,8 +1,8 @@
 # 可执行开发与验证任务卡 (`BACKLOG.md`)
 
-> **双轨执行总顺序**：
-> - **Track A（零射频/纯离线与工程高价值，当前立即可执行）**：**`M4-1`（GNSS-SDR 其余 10 信号动态补测 → `11/11` 全动态 PASS） → `M5-1`（Web 控制台 `/api/v1/devices` 多 SDR 能力联动与 `stream_storage` 告警） → `M5-2`（第二个非 UHD 驱动 `HackrfSink` 条件编译与单测）**。
-> - **Track B（真机专项与非盲调根因诊断，需屏蔽箱 + USB/COM5 就绪）**：**`M2-3`（自动化冷启动 `ttff_runner.py` + BDS/GAL/GLO `3×10` 批测） → `M2-4`（Mi 10 GPS L1 `eph=0/el=0` 纯诊断，禁长时发射与盲改） → `M3-5`（UB482 主→副频短间隙交接工具 + E1/QZSS 离线 ICD 核查） → `M4-2`（物理确认后 B210 TX→RX 全频段回环校准） → `M6`（硬件扩展）**。
+> **双轨执行总顺序（2026-11-29 审校后更新）**：
+> - **Track A（零射频/纯离线与平台工程，当前立即可执行）**：**`M4-1b`（用已修复平滑轨迹重跑 4 项 partial → 冲刺 `11/11` 全动态 PASS） → `M5-2`（第二个非 UHD 驱动 `HackrfSink` 条件编译与单测） → `M3-5 Part B`（Galileo E1 / QZSS 离线 ICD 深度审计） → `M4-2` 脚本离线部分（`loopback_cal.py` + mock 单测）**。
+> - **Track B（真机专项，需屏蔽箱 + USB/COM5 就绪）**：**`M3-5b`（核验新默认 `gain=45 dB` 在屏蔽箱+衰减链下的 C/N0 链路预算，并重测 UB482 `B1I→B3I/B2I`、`L1→L2C` 主副频交接） → `M4-2` 真机闭环（人工确认 ≥30–40 dB 衰减直连后测 B210 TX→RX 全频段平坦度与频偏） → `M6`（硬件扩展：PocketSDR / UM980 / 双 LO）**。
 >
 > ### 🔁 任意 Agent 收尾强制同步协议（Done-Means-Documented & Synced）
 > **不论使用 Antigravity / OpenCode / DeepSeek / Claude Code / Codex，每完成一项功能开发、Bug 修复或真机实测，收尾前必须同步完成以下 5 步，否则不算完成**（改动与技术手册同步映射见 [`../AGENT_GUIDE.md`](../AGENT_GUIDE.md)）：
@@ -19,14 +19,13 @@
 
 ## 🎯 当前状态与立即可执行的下一步（Next Up）
 
-> **当前基线（2026-11-29 · `e30951c`+）**：Rust `269` / Backend `247` / Python `46` / Web `8` tests 全绿 · 代码 & 自研自检 **16/16** · GNSS-SDR **11/16** 静态（动态 `1/11`，仅 GAL E1 已动态 PASS）· Mi 10 **4/4** 600 s 静/动 PASS（`M2-1` 900 s **3/4** BDS/GAL/GLO PASS、GPS 止损；`M2-2` 走停转弯 **3/4** GAL/BDS/GLO PASS、GPS 止损；`M2-3` 日志回放 BDS `33 s` / GAL `82 s` / GLO `59–61 s`）· UB482 **3/16**（GPS L1 `5.2 m`、BDS B1I `4.2 m`、**GLO G1 预热 55 s 后 8/8 `3.54 m` PASS**；`CONFIG SIGNALGROUP` 已证伪并永久禁用；E1/QZSS/B3I 止损）。
+> **当前基线（2026-11-29 下午 · `8387fe7`+）**：Rust `269` / Backend `262` / Python `66` / Web `11` tests 全绿 · 代码 & 自研自检 **16/16** · GNSS-SDR **11/16** 静态 PASS（动态 **7/11** PASS，已修复 `dynamic_trajectory.py` 15G 阶跃缺陷）· Mi 10 **4/4** 600 s 静/动 PASS（BDS/GAL/GLO 已全场景闭环：`900 s` **3/3**、`走停转弯` **3/3**、`3×10` TTFF **29/30=96.7%**；GPS L1 150 s 短采已定性商业 HAL 限制结项）· UB482 **3/16** 主频 PASS（GPS L1 `5.2 m`、BDS B1I `4.2 m`、GLO G1 `3.54 m`），且 **`G1→G2` 13.7 s 交接带起 7 颗 G2 观测**（`CONFIG SIGNALGROUP` 永久禁用；E1/QZSS/B3I 单发 0 观测暂停调参）· `M5-1` Web 多 SDR 能力联动与磁盘告警已落地加固。
 
-1. **`[M4-1 · P0 · 零射频立即可做]`** 在服务器纯离线批跑 GNSS-SDR 其余 **10 个静态 PASS 信号** 的动态轨迹（`GPS L1CA/L2C/L5`、`GAL E5a/E5b`、`BDS B1I/B2I(基带)/B3I`、`GLO G1/G2`），刷齐 `11/11` 静+动全 PASS 并写入 `EVIDENCE_LOG.md` 与 `status.json`。
-2. **`[M5-1 · P1 · 纯代码立即可做]`** Web 控制台接入 `GET /api/v1/devices` 多 SDR 能力边界（频段、采样率、增益、共享 TX LO 与未实现驱动禁用提示），并在 `LaunchDock` 展示 `stream_storage`（`shm` / `disk` 回落告警）。
-3. **`[M2-3 · P1 · 编排脚本 + 屏蔽箱批测]`** 新增 `python/ttff_runner.py` 自动化冷启动编排器（可先离线完成与 mock 单测）；待 Mi 10 USB (`e03e3272`) 就绪后，在屏蔽箱先跑 **BDS B1I / GAL E1 / GLO G1 各 10 次冷启动**（`3×10 = 30` 次），写入 `EVIDENCE_LOG.md`。
-4. **`[M2-4 · P1 · 纯诊断]`** Mi 10 GPS L1 `eph=0/el=0` 根因排查：先离线对照 IS-GPS-200 逐 bit 审计 `crates/gnss-core/src/lnav.rs`（Subframe 1–3 与 Page 18/25），再仅做 **1 次 ≤150 s** 短采 + `adb logcat`（`LocSvc|IzatSvc|Gnss`）抓包；**严禁长时发射与无单测证据改编码**。
-5. **`[M3-5 · P2 · 工具 + 交接/离线审计]`** 实现 `python/ub482_handover.py`（主频预热至 `OBSVMA≥4` 后零间隙切副频测 `B1I→B3I` / `B1I→B2I` / `G1→G2` / `L1→L2C`，**严禁 `CONFIG SIGNALGROUP` / `freset` / `saveconfig`**），并离线审计 GAL E1 CBOC/CS25 与 QZSS LNAV 标牌。
-6. **`[M5-2 · P2 · C++ 驱动扩展]`** 按 `docs/handbook/SDR_ABSTRACTION.md` 实现第二个非 UHD `SdrSink` 驱动：`HackrfSink` 条件编译骨架与 `sc16→sc8` 单测。
+1. **`[M4-1b · P0 · 零射频立即可做]`** 用已修复平滑余弦加减速/转弯的 `python/dynamic_trajectory.py` 与起终点追踪位移口径，在 `ssh gnss-b210` 重跑 4 项 `partial` 信号（**`BDS B1I`、`GPS L5`、`GAL E5A`、`BDS B3I`**）并复核 `GPS L2C`，冲刺 GNSS-SDR **11/11 全静+动 PASS**。
+2. **`[M5-2 · P1 · 纯代码立即可做]`** 在 `cpp/gnss-tx/` 实现第二个非 UHD `SdrSink` 驱动 **`HackrfSink`**（`GNSS_TX_ENABLE_HACKRF` 条件编译、`convert_sc16_to_sc8` 饱和转换与 CTest 单测，保持 `uhd` 零回归）。
+3. **`[M3-5 Part B · P1 · 纯离线代码审计]`** 对照 Galileo OS SIS ICD v2.1 与 IS-QZSS-PNT 离线核查 `crates/gnss-core` 与 `crates/gnss-synth`（E1B/E1C CBOC 分量符号、`CS25` 导频极性、I/NAV 奇偶页时序/SISA/DVS/HS、QZSS 健康字与 PRN 映射），查清 UB482 解星历却 `OBSVMA=0` 的潜在协议原因。
+4. **`[M3-5b & 45 dB 增益复核 · P2 · 屏蔽箱短测]`** 因最新提交已将所有默认发射增益从 `85–89.75 dB` 下调至 **`45 dB`**，真机测前必先用 B1I/G1 抽检一次屏蔽箱衰减链下 C/N0（目标 ≥ 42 dB-Hz，若过低须修正默认值或显式传参）；主频稳定锁定后使用已加 `primary_no_obs` 熔断的 `ub482_handover.py` 补测 `B1I→B3I/B2I` 与 `L1→L2C`。
+5. **`[M4-2 · P2 · 离线脚本先行 + 物理确认实测]`** 先离线实现 `python/loopback_cal.py` 与 mock 单测；待用户亲手确认 `TX0 → ≥30–40 dB 衰减 → RX0` 后测全 8 频段幅度平坦度与 TCXO ppm 频偏。
 
 ---
 
@@ -37,64 +36,37 @@
 | **`M1`** · 工程重构与 SSOT | ✅ PASS | `GNSS/` 4 目录精简、`presets/{gnss-sdr,scenes}` 分离、`status.json -> render_progress.py -> PROGRESS_TABLE.{html,md}`、`docs/AGENT_GUIDE.md` |
 | **`P0-0` / `P0-0b`** · 控制面流式真值 | ✅ PASS | 多 chunk `truth.csv` 连续拼接（边界 UTC 去重 + 换行修复）、路线 0.1 s 对齐 + `extend_hold`、`stream_storage=shm|disk` 暴露、同秒运行目录隔离、`LIVE_TX_CAP_S=1800 s`（30 min 防遗留安全上限）；后端服务器 `247 passed` / `doctor` OK |
 | **`P0-1`** · GPS LNAV 历书 `δi` | ✅ 编码已修 | `crates/gnss-core/src/lnav.rs` 修复 16-bit `δi = i0 - 0.30`；Rust `269 passed`。但 950 s 复测手机仍不用广播历书，长时发射已止损，转入 `M2-4` |
-| **`M2-1`** · 900 s 跨分块持续流 | 🟡 **3/4 收口** | ✅ **GAL E1**（811 历元 / h `2.2 m` / `0 uf`）、✅ **GLO G1**（849 / h `7.2 m` / `0 uf`）、✅ **BDS B1I**（803 / h `4.8 m` / `1 uf`）；⛔ GPS 950 s `eph=0/el=0` 已按 2 次止损收口（不再长时复测） |
-| **`M2-2`** · 城市走停 + 90° 转弯 | 🟡 **3/4 收口** | ✅ **GAL E1**（`3.8 m` / 58 历元）、✅ **BDS B1I**（`11.5 m` / 227 历元）、✅ **GLO G1**（`2.5 m` / 361 历元 / `0 uf`）；⛔ GPS L1 待 `M2-4` 明确根因 |
-| **`M3-1 ~ M3-3`** · UB482 串口与主频 | ✅ PASS | `receiver_probe.py ub482`（COM5 + `1.3 s` 星历窗 + 回显过滤 + QZSS 归类）；✅ **GPS L1 `5.2 m`**（8/8）、✅ **BDS B1I `4.2 m`**（6/6） |
-| **`M3-4` (`GLO G1`)** · 预热后 3D Fix | ✅ **GLO PASS** | 2026-11-29 证实 **预热 55 s** 后 `SOL_COMPUTED/SINGLE 8/8`、`GST RMS 3.54 m`；此前 `INSUFFICIENT_OBS`/负伪距为锁定前瞬态。E1 / QZSS / B3I 多次预热仍 0 观测已止损，**`CONFIG SIGNALGROUP` 永久禁用** |
+| **`M2-1`** · 900 s 跨分块持续流 | 🟡 **3/4 收口** | ✅ **GAL E1**（811 历元 / h `2.2 m` / `0 uf`）、✅ **GLO G1**（849 / h `7.2 m` / `0 uf`）、✅ **BDS B1I**（803 / h `4.8 m` / `1 uf`）；⛔ GPS 950 s 已按 2 次止损收口 |
+| **`M2-2`** · 城市走停 + 90° 转弯 | 🟡 **3/4 收口** | ✅ **GAL E1**（`3.8 m`）、✅ **BDS B1I**（`11.5 m`）、✅ **GLO G1**（`2.5 m` / `0 uf`）；⛔ GPS L1 归并至 `M2-4` 结项 |
+| **`M2-3`** · Mi 10 `3×10` 冷启动基准 | ✅ **BDS/GAL/GLO PASS** | `python/ttff_runner.py` 实测 `29/30 = 96.7%`：BDS **10/10**（P50 `61.2 s`）、GAL **9/10**（P50 `89.6 s`）、GLO **10/10**（P50 `58.8 s`），全 Fix < 120 s |
+| **`M2-4`** · GPS L1 `eph=0` 纯诊断 | ⛔ **商业 HAL 限制结项** | LNAV SF1–3 位级审计通过；150 s 短采见 12 星 `eph/alm=true` 但 `el=0/used=false`，无 HAL 拒收日志；保持 600 s 历史基线，禁盲改 |
+| **`M3-1 ~ M3-4`** · UB482 串口与主频 | ✅ **3/16 主频 PASS** | `receiver_probe.py ub482`；✅ GPS L1 `5.2 m`、✅ BDS B1I `4.2 m`、✅ **GLO G1 预热 55 s 后 `3.54 m`**；E1/QZSS/B3I 止损，**`CONFIG SIGNALGROUP` 永久禁用** |
+| **`M3-5 Part A`** · `G1→G2` 副频交接 | ✅ **`G2` 交接成立** | `python/ub482_handover.py` 实测 `G1→G2`（13.659 s gap）带起 **7 颗 G2 观测 / 16 历元（正常正 `psr`）**；已加固 `primary_no_obs` 熔断 |
+| **`M5-1`** · Web 多 SDR 能力联动 | ✅ **PASS** | `GET /api/v1/devices` 越界阻断 Start、`gainMin..gainMax`、CH1 禁用、`SHM tmpfs` / `disk` 告警；Vitest 11 passed + `npm run build` OK |
 
 ---
 
 ## Track A · 零射频 / 纯离线与平台工程任务卡（立即可执行）
 
-### `M4-1` · 补齐其余 10 个 GNSS-SDR 静态 PASS 信号的动态轨迹验收（P0 · 首项任务）
-- **目标与当前状态**：🟡 **7/11 PASS**：GPS L1/L2C、GLO G1/G2、BDS B2I、GAL E1/E5B 动态通过；BDS B1I（256 m/1137 m）、GPS L5（末点离群）、GAL E5A（末点离群，尾10% 70 m）、BDS B3I（北向滞后 688.8 m）保留 partial。脚本已修复 here-string 被 stdin 消耗与 `--beidou-b3i` 缺 `--beidou` 两处问题。
-- **前置条件**：确认服务器 `gnss-sim` 为最新构建、`/tmp` 有 ≥15 GB 临时空间（单个 20.46 Msps 300 s 文件约 24.5 GB！**必须跑完一个删一个 IQ 文件**，严禁 10 个并存占满 `/tmp`）。
-- **涉及文件 / 符号**：
-  - `scripts/validate_iq.sh`（支持 `--truth` 与末次/最晚 TOW 3D 误差检查）
-  - 新增 `scripts/validate_dynamic_batch.sh`（批跑脚本，逐信号生成 `/tmp/val_dyn/<sig>/` → 运行 `validate_iq.sh` → 解析末首 PVT 位移与 `truth.csv` 校验 → 保存轻量化日志/JSON 到 `out/gnss_sdr_dyn/` → 删除 `rf.iq` 释放空间）
-  - `presets/gnss-sdr/*.conf`（若特定信号动态下需确认 PLL/DLL 带宽参数）
-  - 可选：`python/tests/` 新增辅助校验单测（若抽离 JSON 汇总/位移核验 Python helper）
-- **分步实施清单**：
-  1. 先查 `ssh gnss-b210 "df -h /tmp /dev/shm"`，优先将瞬时大 IQ 放在磁盘空间充足的临时目录（注意 20.46 Msps × 300 s × 4 B ≈ **24.5 GB**；若 `/dev/shm` 空闲只有 16 GB，20.46 Msps 不可放 `/dev/shm`，放磁盘目录跑完即 `rm -f rf.iq`）。
-  2. 为静态先收敛、动态不失锁设计标准验证轨迹文件（可用 `gnss-sim` 内置运动或生成 10 Hz 轨迹 JSON）：
-     - 前 `120 s` 静止冷启（确保历书/星历与首 Fix 收敛）；
-     - 后 `120 s`（慢电文 `GPS_L2C` / `GPS_L5` / `GAL_E5A` / `GAL_E5B` / `BDS_B3I` 建议 `180 s`，总长 `300 s`）匀速 15 m/s 直线加速并转弯，累计位移 ≥ **1,800 m**。
-  3. 逐个验证以下 10 信号（跑完一个立即清理其 `rf.iq`）：
-     1. `GPS_L1CA`（2.5 Msps / Nairobi / 240 s）
-     2. `BDS_B1I`（4.092 Msps / Beijing / 240 s）
-     3. `GLONASS_L1`（10.0 Msps / Moscow / 240 s）
-     4. `GLONASS_G2`（10.0 Msps / Moscow / 240 s）
-     5. `BDS_B2I`（4.092 Msps / Beijing / 240 s，基带等效链）
-     6. `GPS_L2C`（2.046 Msps / Nairobi / 300 s）
-     7. `GPS_L5`（20.46 Msps / Nairobi / 300 s）
-     8. `GAL_E5A`（20.46 Msps / Nairobi / 300 s）
-     9. `GAL_E5B`（20.46 Msps / Nairobi / 300 s）
-     10. `BDS_B3I`（20.46 Msps / Beijing / 300 s）
-  4. **防假阳性位移核验**：除 `validate_iq.sh` 输出 `RESULT: PASS`（3D 误差 ≤ 100 m）外，还需确认最早 PVT 到最晚 PVT 的实际位移 ≥ **1,000 m** 且与 `truth.csv` 末点一致（证明接收机确实在跟踪动态轨迹而非停在初始静态解）。
+### `M4-1` / `M4-1b` · 用平滑动态轨迹补齐其余 4 项 GNSS-SDR 动态验收（P0 · 首项任务）
+- **目标与当前状态**：🟡 **7/11 PASS**（`GPS L1CA/L2C`、`GLO G1/G2`、`BDS B2I`、`GAL E1/E5B` 已动态 PASS）；剩余 4 项 `partial`（`BDS_B1I`、`GPS_L5`、`GAL_E5A`、`BDS_B3I`）。
+  - **2026-11-29 下午审校已修复两条脚本根因**：
+    1. 修复 `python/dynamic_trajectory.py` 原先将总时间 `t` 误作段内时间导致 `t=120.1 s` 出现 15 G 速度阶跃和急转弯的问题，改为平滑余弦加减速 + 90° 缓转弯 + 终点平滑停稳（最大加速度 ≤ 3.0 m/s²）；
+    2. 修复 `scripts/validate_dynamic_batch.sh` 用 `First fix → Last fix` 算位移受冷启离群点误导的问题，改为 `起点 → Last fix` 真实追踪位移 + 校验误差/期望位移一致。
+- **前置条件**：服务器 `/tmp` 临时空间 ≥ 15 GB（单个 20.46 Msps 300 s IQ 约 24.5 GB，脚本已保证跑完一个立即删除 `rf.iq`）。
+- **涉及文件 / 符号**：`scripts/validate_dynamic_batch.sh`、`scripts/validate_iq.sh`、`python/dynamic_trajectory.py`、`presets/gnss-sdr/*.conf`。
+- **分步实施清单（`M4-1b`）**：
+  1. 在 `ssh gnss-b210` 运行 `scripts/validate_dynamic_batch.sh --signals BDS_B1I,GPS_L5,GAL_E5A,BDS_B3I,GPS_L2C`，观察使用平滑轨迹后 4 项 `partial` 是否恢复锁定并达到末点 3D ≤ 100 m、位移 ≥ 1000 m（同时复核 `GPS_L2C` 新位移口径）。
+  2. 若仍有 1–2 个高频宽带宽信号（如 `L5`/`E5A`/`B3I`）在 `15 m/s` 下滞后 > 100 m，允许核查对应 `presets/gnss-sdr/*.conf` 的 PLL 环路带宽或先以 `--speed 8.0` 慢速动态复测一次（需明确记录速度条件，禁止静默放宽 100 m 门禁）。
 - **验证命令与量化 PASS 门禁**：
-  - `scripts/validate_dynamic_batch.sh` 可无报错跑完，11/11 静态 PASS 信号全部在 `truth` 末点 3D 误差 ≤ `100 m` 且有效轨迹跟踪位移 ≥ `1,000 m`。
-  - 汇总结果写入 `docs/testing/EVIDENCE_LOG.md`，更新 `docs/tracking/status.json` 中 10 个信号的 `gnss_sdr.dynamic="pass"`，通过 `python python/render_progress.py --check`。
-- **止损规则**：若某一信号在标准 15 m/s 动态轨迹下调参 2 次仍失锁或 3D 误差 > 100 m，保留其原始摘要日志，客观标记为 `partial/fail` 并继续跑完其余信号，禁止静默放宽 100 m 门禁或删除位移校验。
+  - 本地/服务器 `python -m pytest python/tests/test_dynamic_trajectory.py -q` 全绿。
+  - 服务器 `out/gnss_sdr_dyn/results.ndjson` 中目标信号 `pass == true`（目标 **11/11 全 PASS**），更新 `docs/testing/EVIDENCE_LOG.md`、`docs/tracking/status.json` 并过 `render_progress.py --check`。
+- **止损规则**：同一信号调整 2 次仍 > 100 m 则如实保留 `partial` 证据并说明 GNSS-SDR 环路带宽限制。
 
 ---
 
-### `M5-1` · Web 控制台多 SDR 能力边界联动与 `stream_storage` 状态展示（P1）
-- **目标与当前状态**：✅ **完成（核心）**：`getDevices()` + `deviceCapabilities.ts` 校验频段/采样率/增益/TX 通道，越界在 `RfTunePanel` 告警并阻止启动；面板显示当前/规划驱动；`LaunchDock` 对 `stream_storage=disk` 显示 underflow 告警；`npm test` 11 passed、`npm run build` 通过。驱动“选择器”仍为只读展示（只有 B210 实际实现）。
-- **涉及文件 / 符号**：
-  - `backend/app/services/sdr.py` & `backend/app/api/gnss.py`（核对 `GET /api/v1/devices` 返回结构）
-  - `web/src/lib/api.ts`（新增 `SdrDriverSpec`、`DevicesResponse`、`getDevices()`，以及 `QuickSession` 补全 `stream_storage?: 'shm' | 'disk'`）
-  - `web/src/pages/Console.tsx`、`web/src/components/console/RfTunePanel.tsx`、`web/src/components/console/LaunchDock.tsx`
-  - 新增测试：`web/src/lib/__tests__/sdrCapabilities.test.ts`（或并入 `web/src/lib/format.test.ts` 同级 Vitest 测试）
-- **分步实施清单**：
-  1. 确认 `GET /api/v1/devices` 字段（`active_driver`, `drivers[]` 内含 `id`, `name`, `cli_driver`, `status`, `freq_min_hz`, `freq_max_hz`, `max_bw_hz`, `sample_rate_min_hz`, `sample_rate_max_hz`, `tx_channels`, `shared_tx_lo`, `gain_min_db`, `gain_max_db`, `notes`）。
-  2. 在 `web/src/lib/api.ts` 补齐强类型定义与 `getDevices()`，抽离纯函数工具 `validateProfileAgainstDriver(profile, driver)`：校验信号中心频点是否在 `[freq_min_hz, freq_max_hz]`、请求采样率是否超出 `sample_rate_max_hz`、选定驱动 `status !== 'active'` 时阻断发射。
-  3. 在 `RfTunePanel.tsx` 显示当前激活 SDR（`Ettus USRP B210`）能力摘要与驱动选择器（规划驱动显示 `Planned / 未实现` 徽标），将增益控件范围与步进绑定 `gain_min_db..gain_max_db`，超出能力范围时给出明确告警并禁用启动。
-  4. 在 `LaunchDock.tsx` 读取 `status.stream_storage`：`shm` 显示绿色 `SHM tmpfs` 标签，`disk` 显示黄色 `磁盘回落 tmp/（高采样率易 underflow）` 警告。
-  5. 为 `validateProfileAgainstDriver()` 补充完整的 Vitest 单元测试。
-- **验证命令与量化 PASS 门禁**：
-  - `cd web && npm test && npm run build` 零报错全绿（覆盖新增能力校验单测）。
-  - 同步更新 `docs/handbook/ARCHITECTURE.md`（Web 模块）与 `docs/handbook/SDR_ABSTRACTION.md`（前端联动说明），刷新 `status.json` 中 `test_counts.web` 并过 `render_progress.py --check`。
-- **止损规则**：若后端 `/api/v1/devices` 某字段与前端需求冲突超过 2 处，优先按现有后端契约兼容适配，勿擅自破坏已有 REST API 向后兼容性。
+### `M5-1` · Web 控制台多 SDR 能力边界联动与 `stream_storage` 状态展示（✅ 已完成）
+- **落地状态**：✅ `web/src/lib/deviceCapabilities.ts` + `RfTunePanel.tsx` + `LaunchDock.tsx` + `Console.tsx` 已实现 `/api/v1/devices` 频段/采样率/增益/通道校验、`gainMin..gainMax`、单通道禁选 `CH1`、能力异常禁用 `Start` 按钮、及 `SHM tmpfs` / `disk` 告警；Vitest `11 passed`、`npm run build` OK。
 
 ---
 
@@ -154,19 +126,21 @@
 
 ---
 
-### `M3-5` · UB482 主→副频短间隙交接工具 + E1/QZSS 离线 ICD 核查（P2）
-- **目标与当前状态**：🟡 **Part A 硬件已跑**：G1→G2 在 **13.7 s** gap 下副频出现 **7 颗 G2 观测（16 历元）**；B1I→B3I（60/90 s）与 L1→L2C 主频未起，为无效轮。Part B 离线 ICD 核查待做。GLO G1 预热 55 s 已 PASS（**3/16**）；`CONFIG SIGNALGROUP` 永久禁用。
+### `M3-5` · UB482 主→副频交接 & E1/QZSS 离线 ICD 审计 + `45 dB` 默认增益复核（P1/P2）
+- **目标与当前状态**：
+  - ✅ **Part A (`G1→G2`) 已成立**：`python/ub482_handover.py` 实测 `G1` 预热 75 s（4 历元）后 `13.659 s` 间隙切 `G2`，副频带起 **7 颗 G2 观测（16 历元，正常正 `psr`）**。`ub482_handover.py` 已补上 `require_primary=True` 熔断避免主频 0 观测空转副频。
+  - 🟡 **Part B（纯离线代码审计，当前推荐做）**：`Galileo E1` 与 `QZSS L1` 在 UB482 上均能解星历（`#GALEPHEMA` / `#GPSEPHEMA 34/35`）但 `OBSVMA=0`，需纯离线对照 ICD 查明原因。
+  - 🟡 **Part C（屏蔽箱短测，含 `45 dB` 增益链路复核）**：`17e8054` 已将全平台默认增益从 `85–89.75 dB` 下调至 **`45 dB`**，硬件测试前必先抽检实际 C/N0 是否足够锁定。
 - **涉及文件 / 符号**：
-  - 新增 `python/ub482_handover.py` 与 `python/tests/test_ub482_handover.py`
-  - 离线审计：`crates/gnss-core/src/{galileo.rs,lnav.rs,ca.rs}`、`crates/gnss-synth/src/{galileo.rs,gps.rs}`
+  - `python/ub482_handover.py`、`python/tests/test_ub482_handover.py`
+  - 只读审计：`crates/gnss-core/src/{galileo.rs,lnav.rs,ca.rs}`、`crates/gnss-synth/src/{galileo.rs,gps.rs}`
+  - 链路抽检对比：`backend/app/services/defaults.py`
 - **分步实施清单**：
-  1. **Part A（交接工具与零配置实验）**：开发 `python/ub482_handover.py`——先发射主频（如 `BDS B1I` / `GLO G1` / `GPS L1`）65 s 直到 `COM5` 确认 `OBSVMA >= 4`；**不发送 `reset`、严禁 `CONFIG SIGNALGROUP`/`freset`/`saveconfig`**；调用 `stop → start` 以最短切换间隙连续发射副频（`B3I`、`B2I`、`G2`、`L2C`）60 s，全程记录切换前后 `GSV` 与 `OBSVMA` 是否从主频接力出观测。先写完整 mock 单测。
-  2. **Part B（离线协议核查，不盲发）**：对照 Galileo OS SIS ICD 与 IS-QZSS-PNT 离线核对：
-     - Galileo E1B/E1C 的 `CBOC(6,1,1/11)` 分量符号（`E1B` `+` vs `E1C` `-`）、导频二次码 `CS25` 起始相位/极性、I/NAV 奇偶页同步字与 `SISA/DVS/HS` 健康标志；
-     - QZSS PRN 193–197 的健康位、LNAV `alert`/`anti_spoof` 及多普勒/PRN 映射差异；尝试用公开实采静态基带片段与自研波形对比（**仅做纯离线分析，不盲目调参发射**）。
+  1. **Part B（纯离线 ICD 审计，不盲发）**：对照 Galileo OS SIS ICD v2.1 与 IS-QZSS-PNT 逐项核对 `galileo.rs`（E1B/E1C `CBOC(6,1,1/11)` 减法符号、导频二次码 `CS25` 极性/起始索引、I/NAV 奇偶页同步与 `SISA/DVS/HS` 健康状态）及 QZSS（`PRN 193–197` 健康字、`IS-QZSS` bit 差异），记录清晰证据链到 `EVIDENCE_LOG.md`；**有 Rust 单测证实明确 ICD 违规才允许改编码**。
+  2. **Part C（屏蔽箱安全抽检）**：用户确认屏蔽箱关闭后，先用 `45 dB` 增益短采 `BDS B1I`（60 s）看 Mi 10 与 UB482 实测 C/N0（若远低于 40 dB-Hz 导致不锁定，说明该链路需要 65–85 dB 或写回配置提醒）；再在 UB482 静置 ≥90 s 确认主频 `OBSVMA≥4` 后，用 `ub482_handover.py` 补测 `b1i-b3i`、`b1i-b2i`、`l1-l2c`（**严禁 `CONFIG SIGNALGROUP`/`freset`/`saveconfig`**）。
 - **验证命令与量化 PASS 门禁**：
   - `python -m pytest python/tests -q` 全绿。
-  - 若交接实验证明 UB482 必须主频伴随才能出副频观测，写入 `HARDWARE_AND_SAFETY.md` 边界档案（并明确需 `M6-2` 双 LO 验证）；若离线查出 E1/QZSS 明确 ICD 差异并有 Rust 单测证实，方可触发一次复测。
+  - 形成 E1/QZSS 离线 ICD 审计结论与 `45 dB` 链路实测记录写入 `EVIDENCE_LOG.md` 与 `HARDWARE_AND_SAFETY.md`。
 
 ---
 

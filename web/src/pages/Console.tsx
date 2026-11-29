@@ -972,7 +972,9 @@ export default function Console() {
                     qzssIgnoreHealth={qzssIgnoreHealth}
                     hasActiveProfile={Boolean(activeProfile)}
                     warnings={status?.warnings}
+                    gainMin={deviceCap?.gain_min_db ?? 0}
                     gainMax={deviceCap?.gain_max_db ?? 89.75}
+                    txChannels={deviceCap?.tx_channels ?? 2}
                     capabilityIssues={capIssues}
                     driverName={driverInfo.name}
                     plannedDrivers={driverInfo.planned}
@@ -1004,6 +1006,7 @@ export default function Console() {
           tzOffset={tzOffset}
           clock={clock}
           notice={notice}
+          capabilityIssues={capIssues}
           onChangeLoop={setLoop}
           onChangeTxAfterGenerate={setTxAfterGenerate}
           onChangeDuration={setDuration}

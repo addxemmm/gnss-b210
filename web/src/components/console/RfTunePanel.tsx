@@ -12,7 +12,9 @@ export type RfTunePanelProps = {
   qzssIgnoreHealth: boolean
   hasActiveProfile: boolean
   warnings?: string[]
+  gainMin?: number
   gainMax?: number
+  txChannels?: number
   capabilityIssues?: string[]
   driverName?: string
   plannedDrivers?: string[]
@@ -33,7 +35,9 @@ export default function RfTunePanel({
   qzssIgnoreHealth,
   hasActiveProfile,
   warnings,
+  gainMin = 0,
   gainMax = 89.75,
+  txChannels = 2,
   capabilityIssues,
   driverName,
   plannedDrivers,
@@ -77,14 +81,14 @@ export default function RfTunePanel({
       <div>
         <Space style={{ width: '100%', justifyContent: 'space-between' }}>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            发射增益（B210 0–89.75）
+            发射增益（{gainMin}–{gainMax} dB）
           </Text>
           <Tag color="geekblue" className="mono-num" style={{ marginInlineEnd: 0 }}>
             {effGain} dB
           </Tag>
         </Space>
         <Slider
-          min={0}
+          min={gainMin}
           max={gainMax}
           step={0.25}
           value={effGain}
@@ -127,7 +131,7 @@ export default function RfTunePanel({
           onChange={(v) => onChangeTxChannel(v as 0 | 1)}
           options={[
             { label: 'CH0 (TX/RX A)', value: 0 },
-            { label: 'CH1 (TX/RX B)', value: 1 },
+            { label: 'CH1 (TX/RX B)', value: 1, disabled: txChannels < 2 },
           ]}
         />
       </div>
