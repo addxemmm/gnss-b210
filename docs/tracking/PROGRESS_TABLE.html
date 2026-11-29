@@ -111,6 +111,7 @@
   tbody tr:last-child td { border-bottom: 0; }
   .num { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .signal { font-weight: 650; white-space: nowrap; }
+  .freq-inline { color: var(--muted); font-size: 11px; font-weight: 500; margin-left: 4px; }
   .sys { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
   .freq { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .note { text-align: left; min-width: 240px; color: #334155; font-size: 12.5px; }
@@ -216,8 +217,7 @@
         <thead>
           <tr>
             <th>#</th>
-            <th class="left">系统 / 信号</th>
-            <th>频点 MHz</th>
+            <th class="left">系统 / 信号（含频点）</th>
             <th>代码</th>
             <th>自检</th>
             <th><span class="dev">GNSS-SDR</span><br>静 / 动</th>
@@ -229,8 +229,7 @@
         <tbody>
           <tr class="sig-row" data-sys="GPS" data-phone="pass" data-phone-dyn="pass" data-ub482="pass" data-ub482-dyn="partial" data-sdr="pass">
             <td class="num">1</td>
-            <td class="left"><div class="signal">GPS L1 C/A</div><div class="sys">GPS · min 2.5 Msps / MCR 40</div></td>
-            <td class="freq">1575.42</td>
+            <td class="left"><div class="signal">GPS L1 C/A <span class="freq-inline">1575.42 MHz</span></div><div class="sys">GPS · min 2.5 Msps / MCR 40</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>动态 1338 m / 末点 9.8 m</small></div></div></td>
@@ -240,8 +239,7 @@
           </tr>
           <tr class="sig-row" data-sys="GPS" data-phone="na" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="na">
             <td class="num">2</td>
-            <td class="left"><div class="signal">GPS L1C</div><div class="sys">GPS · min 2.046 Msps / MCR 40.92</div></td>
-            <td class="freq">1575.42</td>
+            <td class="left"><div class="signal">GPS L1C <span class="freq-inline">1575.42 MHz</span></div><div class="sys">GPS · min 2.046 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
@@ -251,8 +249,7 @@
           </tr>
           <tr class="sig-row" data-sys="GPS" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="na" data-sdr="pass">
             <td class="num">3</td>
-            <td class="left"><div class="signal">GPS L2C</div><div class="sys">GPS · min 2.046 Msps / MCR 40.92</div></td>
-            <td class="freq">1227.60</td>
+            <td class="left"><div class="signal">GPS L2C <span class="freq-inline">1227.60 MHz</span></div><div class="sys">GPS · min 2.046 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>26.9 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>动态 212831 m* / 末点 17.2 m（PVT 位移含离群）</small></div></div></td>
@@ -262,8 +259,7 @@
           </tr>
           <tr class="sig-row" data-sys="GPS" data-phone="partial" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="pass">
             <td class="num">4</td>
-            <td class="left"><div class="signal">GPS L5</div><div class="sys">GPS · min 20.46 Msps / MCR 40.92</div></td>
-            <td class="freq">1176.45</td>
+            <td class="left"><div class="signal">GPS L5 <span class="freq-inline">1176.45 MHz</span></div><div class="sys">GPS · min 20.46 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>80.3 m (5 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>动态末点 338.8 km，PVT 离群/失锁</small></div></div></td>
@@ -273,8 +269,7 @@
           </tr>
           <tr class="sig-row" data-sys="Galileo" data-phone="pass" data-phone-dyn="pass" data-ub482="fail" data-ub482-dyn="na" data-sdr="pass">
             <td class="num">5</td>
-            <td class="left"><div class="signal">Galileo E1</div><div class="sys">Galileo · min 2.5 Msps / MCR 40</div></td>
-            <td class="freq">1575.42</td>
+            <td class="left"><div class="signal">Galileo E1 <span class="freq-inline">1575.42 MHz</span></div><div class="sys">Galileo · min 2.5 Msps / MCR 40</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>轨迹正确</small></div></div></td>
@@ -284,8 +279,7 @@
           </tr>
           <tr class="sig-row" data-sys="Galileo" data-phone="partial" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="pass">
             <td class="num">6</td>
-            <td class="left"><div class="signal">Galileo E5a</div><div class="sys">Galileo · min 20.46 Msps / MCR 40.92</div></td>
-            <td class="freq">1176.45</td>
+            <td class="left"><div class="signal">Galileo E5a <span class="freq-inline">1176.45 MHz</span></div><div class="sys">Galileo · min 20.46 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>12.8 m (8 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>动态末点 1.4 Mm 离群；尾10%中位 70 m</small></div></div></td>
@@ -295,8 +289,7 @@
           </tr>
           <tr class="sig-row" data-sys="Galileo" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
             <td class="num">7</td>
-            <td class="left"><div class="signal">Galileo E5b</div><div class="sys">Galileo · min 20.46 Msps / MCR 40.92</div></td>
-            <td class="freq">1207.14</td>
+            <td class="left"><div class="signal">Galileo E5b <span class="freq-inline">1207.14 MHz</span></div><div class="sys">Galileo · min 20.46 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>36.5 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>动态 1941 m / 末点 14.2 m</small></div></div></td>
@@ -306,8 +299,7 @@
           </tr>
           <tr class="sig-row" data-sys="BeiDou" data-phone="pass" data-phone-dyn="pass" data-ub482="pass" data-ub482-dyn="partial" data-sdr="pass">
             <td class="num">8</td>
-            <td class="left"><div class="signal">BeiDou B1I</div><div class="sys">BeiDou · min 4.092 Msps / MCR 40.92</div></td>
-            <td class="freq">1561.098</td>
+            <td class="left"><div class="signal">BeiDou B1I <span class="freq-inline">1561.098 MHz</span></div><div class="sys">BeiDou · min 4.092 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT 22.2 m</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>动态仅 256 m / 末点 1137 m</small></div></div></td>
@@ -317,8 +309,7 @@
           </tr>
           <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="na">
             <td class="num">9</td>
-            <td class="left"><div class="signal">BeiDou B1C</div><div class="sys">BeiDou · min 2.046 Msps / MCR 40.92</div></td>
-            <td class="freq">1575.42</td>
+            <td class="left"><div class="signal">BeiDou B1C <span class="freq-inline">1575.42 MHz</span></div><div class="sys">BeiDou · min 2.046 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
@@ -328,8 +319,7 @@
           </tr>
           <tr class="sig-row" data-sys="BeiDou" data-phone="partial" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="na">
             <td class="num">10</td>
-            <td class="left"><div class="signal">BeiDou B2a</div><div class="sys">BeiDou · min 20.46 Msps / MCR 40.92</div></td>
-            <td class="freq">1176.45</td>
+            <td class="left"><div class="signal">BeiDou B2a <span class="freq-inline">1176.45 MHz</span></div><div class="sys">BeiDou · min 20.46 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
@@ -339,8 +329,7 @@
           </tr>
           <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="na">
             <td class="num">11</td>
-            <td class="left"><div class="signal">BeiDou B2b</div><div class="sys">BeiDou · min 20.46 Msps / MCR 40.92</div></td>
-            <td class="freq">1207.14</td>
+            <td class="left"><div class="signal">BeiDou B2b <span class="freq-inline">1207.14 MHz</span></div><div class="sys">BeiDou · min 20.46 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
@@ -348,10 +337,19 @@
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>手机不支持</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>手机不支持</small></div></div></td>
             <td class="note"><b>B-CNAV3 / GF(64) LDPC 自检 7/7 帧 PASS</b><br><span class="next">下一步：M6: PocketSDR / UM980</span></td>
           </tr>
-          <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="na" data-sdr="pass">
+          <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
             <td class="num">12</td>
-            <td class="left"><div class="signal">BeiDou B3I</div><div class="sys">BeiDou · min 20.46 Msps / MCR 40.92</div></td>
-            <td class="freq">1268.52</td>
+            <td class="left"><div class="signal">BeiDou B2I <span class="freq-inline">1207.14 MHz</span></div><div class="sys">BeiDou · min 4.092 Msps / MCR 40.92</div></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><span class="tag ok">✅</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>66.7 m* (基带等效)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>动态 1266 m / 末点 51.4 m</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发 OBS=0 (0 uf)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待静态</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>1207 未见</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>不支持 B2I</small></div></div></td>
+            <td class="note"><b>GNSS-SDR 基带等效 PASS；UB482 1207.14 MHz 零 underflow 单发 120 s OBS=0；Mi 10 不支持</b><br><span class="next">下一步：M4: GNSS-SDR 动态；M6: 双发 B1I+B2I 验证 UB482</span></td>
+          </tr>
+          <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="na" data-sdr="pass">
+            <td class="num">13</td>
+            <td class="left"><div class="signal">BeiDou B3I <span class="freq-inline">1268.52 MHz</span></div><div class="sys">BeiDou · min 20.46 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>11.4 m (7 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>动态 1804 m 但北向滞后，末点 688.8 m</small></div></div></td>
@@ -360,9 +358,8 @@
             <td class="note"><b>GNSS-SDR 文件级 PASS；UB482 单发 120 s OBS=0；CONFIG SIGNALGROUP 已证伪且禁止执行，待 B1I→B3I 主副频短时交接</b><br><span class="next">下一步：M3-5: B1I→B3I 交接实验；M4: GNSS-SDR 动态</span></td>
           </tr>
           <tr class="sig-row" data-sys="GLONASS" data-phone="pass" data-phone-dyn="pass" data-ub482="pass" data-ub482-dyn="partial" data-sdr="pass">
-            <td class="num">13</td>
-            <td class="left"><div class="signal">GLONASS G1 C/A</div><div class="sys">GLONASS · min 10.0 Msps / MCR 40</div></td>
-            <td class="freq">1602.0</td>
+            <td class="num">14</td>
+            <td class="left"><div class="signal">GLONASS G1 C/A <span class="freq-inline">1602.0 MHz</span></div><div class="sys">GLONASS · min 10.0 Msps / MCR 40</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10.1 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>动态 1333 m / 末点 13.6 m</small></div></div></td>
@@ -370,21 +367,9 @@
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 · 3D Fix</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600 s · h 8.4 m · 900 s h 7.2 m</small></div></div></td>
             <td class="note"><b>Mi 10 静/动 + M2-2 走停转弯 PASS（361 历元，h 2.5 m）+ M2-1 900 s 849 历元 / h 7.2 m / 0 uf；UB482 GLO 预热 55 s 后 8/8 SOL_COMPUTED，GST 3.54 m</b><br><span class="next">下一步：M3-4/5: QZSS/B3I 按 55 s 预热流程；E1 暂停调参；M2-3: TTFF</span></td>
           </tr>
-          <tr class="sig-row" data-sys="QZSS" data-phone="fail" data-phone-dyn="fail" data-ub482="fail" data-ub482-dyn="na" data-sdr="na">
-            <td class="num">14</td>
-            <td class="left"><div class="signal">QZSS L1 C/A</div><div class="sys">QZSS · min 2.5 Msps / MCR 40</div></td>
-            <td class="freq">1575.42</td>
-            <td><span class="tag ok">✅</span></td>
-            <td><span class="tag ok">✅</span></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>55/120 s 预热仍 0 观测（QZS eph=0）</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>待静态</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单系统 eph=0</small></div><div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>单系统未适配</small></div></div></td>
-            <td class="note"><b>UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0</b><br><span class="next">下一步：M3-5: UB482 OBSVMA/PSR 链路 + 主频辅助短时交接</span></td>
-          </tr>
           <tr class="sig-row" data-sys="GLONASS" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
             <td class="num">15</td>
-            <td class="left"><div class="signal">GLONASS G2 C/A</div><div class="sys">GLONASS · min 10.0 Msps / MCR 40</div></td>
-            <td class="freq">1246.0</td>
+            <td class="left"><div class="signal">GLONASS G2 C/A <span class="freq-inline">1246.0 MHz</span></div><div class="sys">GLONASS · min 10.0 Msps / MCR 40</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>25.9 m (7 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>动态 1337 m / 末点 4.9 m</small></div></div></td>
@@ -392,16 +377,15 @@
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>1246 未见</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>不支持 L2</small></div></div></td>
             <td class="note"><b>GNSS-SDR PASS；UB482 单发 G2 OBS=0，但 G1 预热后 13.7 s 间隙交接可出现 7 颗 G2 观测（16 历元）</b><br><span class="next">下一步：M6-2 双 LO 同时 G1+G2；交接工具已证 G2 可伴随</span></td>
           </tr>
-          <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
+          <tr class="sig-row" data-sys="QZSS" data-phone="fail" data-phone-dyn="fail" data-ub482="fail" data-ub482-dyn="na" data-sdr="na">
             <td class="num">16</td>
-            <td class="left"><div class="signal">BeiDou B2I</div><div class="sys">BeiDou · min 4.092 Msps / MCR 40.92</div></td>
-            <td class="freq">1207.14</td>
+            <td class="left"><div class="signal">QZSS L1 C/A <span class="freq-inline">1575.42 MHz</span></div><div class="sys">QZSS · min 2.5 Msps / MCR 40</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>66.7 m* (基带等效)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>动态 1266 m / 末点 51.4 m</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发 OBS=0 (0 uf)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待静态</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>1207 未见</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>不支持 B2I</small></div></div></td>
-            <td class="note"><b>GNSS-SDR 基带等效 PASS；UB482 1207.14 MHz 零 underflow 单发 120 s OBS=0；Mi 10 不支持</b><br><span class="next">下一步：M4: GNSS-SDR 动态；M6: 双发 B1I+B2I 验证 UB482</span></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>55/120 s 预热仍 0 观测（QZS eph=0）</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>待静态</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单系统 eph=0</small></div><div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>单系统未适配</small></div></div></td>
+            <td class="note"><b>UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0</b><br><span class="next">下一步：M3-5: UB482 OBSVMA/PSR 链路 + 主频辅助短时交接</span></td>
           </tr>
         </tbody>
       </table>
@@ -488,6 +472,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-11-29</td>
+            <td class="left"><b>进度总表信号分组与频点内联</b></td>
+            <td>render_progress.py</td>
+            <td class="note">✅ 16 信号按 GPS → Galileo → BeiDou → GLONASS → QZSS 重排（B2I 回到 B1I/B2I/B3I 组，G2 紧随 G1）；信号列内联显示频点，移除独立频点列</td>
+          </tr>
           <tr>
             <td class="num">2026-11-29</td>
             <td class="left"><b>M5-1 · Web 多 SDR 能力联动与磁盘回落告警</b></td>

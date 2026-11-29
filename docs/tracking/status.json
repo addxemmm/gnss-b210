@@ -358,6 +358,37 @@
     },
     {
       "index": 12,
+      "id": "bds_b2i",
+      "name": "BeiDou B2I",
+      "constellation": "BeiDou",
+      "freq_mhz": "1207.14",
+      "min_fs_msps": "4.092",
+      "mcr_mhz": "40.92",
+      "code": "pass",
+      "self_check": "pass",
+      "gnss_sdr": {
+        "static": "pass",
+        "static_note": "66.7 m* (基带等效)",
+        "dynamic": "pass",
+        "dynamic_note": "动态 1266 m / 末点 51.4 m"
+      },
+      "ub482": {
+        "static": "partial",
+        "static_note": "单发 OBS=0 (0 uf)",
+        "dynamic": "partial",
+        "dynamic_note": "待静态"
+      },
+      "phone": {
+        "static": "na",
+        "static_note": "1207 未见",
+        "dynamic": "na",
+        "dynamic_note": "不支持 B2I"
+      },
+      "summary": "GNSS-SDR 基带等效 PASS；UB482 1207.14 MHz 零 underflow 单发 120 s OBS=0；Mi 10 不支持",
+      "next_action": "M4: GNSS-SDR 动态；M6: 双发 B1I+B2I 验证 UB482"
+    },
+    {
+      "index": 13,
       "id": "bds_b3i",
       "name": "BeiDou B3I",
       "constellation": "BeiDou",
@@ -388,7 +419,7 @@
       "next_action": "M3-5: B1I→B3I 交接实验；M4: GNSS-SDR 动态"
     },
     {
-      "index": 13,
+      "index": 14,
       "id": "glo_g1",
       "name": "GLONASS G1 C/A",
       "constellation": "GLONASS",
@@ -417,37 +448,6 @@
       },
       "summary": "Mi 10 静/动 + M2-2 走停转弯 PASS（361 历元，h 2.5 m）+ M2-1 900 s 849 历元 / h 7.2 m / 0 uf；UB482 GLO 预热 55 s 后 8/8 SOL_COMPUTED，GST 3.54 m",
       "next_action": "M3-4/5: QZSS/B3I 按 55 s 预热流程；E1 暂停调参；M2-3: TTFF"
-    },
-    {
-      "index": 14,
-      "id": "qzss_l1ca",
-      "name": "QZSS L1 C/A",
-      "constellation": "QZSS",
-      "freq_mhz": "1575.42",
-      "min_fs_msps": "2.5",
-      "mcr_mhz": "40",
-      "code": "pass",
-      "self_check": "pass",
-      "gnss_sdr": {
-        "static": "na",
-        "static_note": "无接收链",
-        "dynamic": "na",
-        "dynamic_note": "无接收链"
-      },
-      "ub482": {
-        "static": "fail",
-        "static_note": "55/120 s 预热仍 0 观测（QZS eph=0）",
-        "dynamic": "na",
-        "dynamic_note": "待静态"
-      },
-      "phone": {
-        "static": "fail",
-        "static_note": "单系统 eph=0",
-        "dynamic": "fail",
-        "dynamic_note": "单系统未适配"
-      },
-      "summary": "UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0",
-      "next_action": "M3-5: UB482 OBSVMA/PSR 链路 + 主频辅助短时交接"
     },
     {
       "index": 15,
@@ -482,34 +482,34 @@
     },
     {
       "index": 16,
-      "id": "bds_b2i",
-      "name": "BeiDou B2I",
-      "constellation": "BeiDou",
-      "freq_mhz": "1207.14",
-      "min_fs_msps": "4.092",
-      "mcr_mhz": "40.92",
+      "id": "qzss_l1ca",
+      "name": "QZSS L1 C/A",
+      "constellation": "QZSS",
+      "freq_mhz": "1575.42",
+      "min_fs_msps": "2.5",
+      "mcr_mhz": "40",
       "code": "pass",
       "self_check": "pass",
       "gnss_sdr": {
-        "static": "pass",
-        "static_note": "66.7 m* (基带等效)",
-        "dynamic": "pass",
-        "dynamic_note": "动态 1266 m / 末点 51.4 m"
+        "static": "na",
+        "static_note": "无接收链",
+        "dynamic": "na",
+        "dynamic_note": "无接收链"
       },
       "ub482": {
-        "static": "partial",
-        "static_note": "单发 OBS=0 (0 uf)",
-        "dynamic": "partial",
+        "static": "fail",
+        "static_note": "55/120 s 预热仍 0 观测（QZS eph=0）",
+        "dynamic": "na",
         "dynamic_note": "待静态"
       },
       "phone": {
-        "static": "na",
-        "static_note": "1207 未见",
-        "dynamic": "na",
-        "dynamic_note": "不支持 B2I"
+        "static": "fail",
+        "static_note": "单系统 eph=0",
+        "dynamic": "fail",
+        "dynamic_note": "单系统未适配"
       },
-      "summary": "GNSS-SDR 基带等效 PASS；UB482 1207.14 MHz 零 underflow 单发 120 s OBS=0；Mi 10 不支持",
-      "next_action": "M4: GNSS-SDR 动态；M6: 双发 B1I+B2I 验证 UB482"
+      "summary": "UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0",
+      "next_action": "M3-5: UB482 OBSVMA/PSR 链路 + 主频辅助短时交接"
     }
   ],
   "milestones": [
@@ -563,6 +563,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-29",
+      "item": "进度总表信号分组与频点内联",
+      "mode": "render_progress.py",
+      "result": "✅ 16 信号按 GPS → Galileo → BeiDou → GLONASS → QZSS 重排（B2I 回到 B1I/B2I/B3I 组，G2 紧随 G1）；信号列内联显示频点，移除独立频点列"
+    },
     {
       "date": "2026-11-29",
       "item": "M5-1 · Web 多 SDR 能力联动与磁盘回落告警",

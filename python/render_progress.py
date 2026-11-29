@@ -179,8 +179,7 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
         signal_rows.append(
             f"""          <tr class="sig-row" data-sys="{_esc(sig['constellation'])}" data-phone="{_esc(phone_st)}" data-phone-dyn="{_esc(phone_dyn)}" data-ub482="{_esc(ub_st)}" data-ub482-dyn="{_esc(ub_dyn)}" data-sdr="{_esc(sdr_st)}">
             <td class="num">{sig['index']}</td>
-            <td class="left"><div class="signal">{_esc(sig['name'])}</div><div class="sys">{_esc(sig['constellation'])} · min {_esc(sig['min_fs_msps'])} Msps / MCR {_esc(sig['mcr_mhz'])}</div></td>
-            <td class="freq">{_esc(sig['freq_mhz'])}</td>
+            <td class="left"><div class="signal">{_esc(sig['name'])} <span class="freq-inline">{_esc(sig['freq_mhz'])} MHz</span></div><div class="sys">{_esc(sig['constellation'])} · min {_esc(sig['min_fs_msps'])} Msps / MCR {_esc(sig['mcr_mhz'])}</div></td>
             <td><span class="tag {c_cls}">{c_lbl}</span></td>
             <td><span class="tag {sc_cls}">{sc_lbl}</span></td>
             <td>{_duo_cell_html(sig['gnss_sdr'])}</td>
@@ -349,6 +348,7 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
   tbody tr:last-child td {{ border-bottom: 0; }}
   .num {{ color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }}
   .signal {{ font-weight: 650; white-space: nowrap; }}
+  .freq-inline {{ color: var(--muted); font-size: 11px; font-weight: 500; margin-left: 4px; }}
   .sys {{ color: var(--muted); font-size: 11.5px; white-space: nowrap; }}
   .freq {{ font-variant-numeric: tabular-nums; white-space: nowrap; }}
   .note {{ text-align: left; min-width: 240px; color: #334155; font-size: 12.5px; }}
@@ -429,8 +429,7 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
         <thead>
           <tr>
             <th>#</th>
-            <th class="left">系统 / 信号</th>
-            <th>频点 MHz</th>
+            <th class="left">系统 / 信号（含频点）</th>
             <th>代码</th>
             <th>自检</th>
             <th><span class="dev">GNSS-SDR</span><br>静 / 动</th>
@@ -590,7 +589,7 @@ def render_markdown(data: dict, metrics: SummaryMetrics) -> str:
         "",
         "图例：`✅` 通过 · `🟡` 部分通过/待测 · `⛔` 阻塞/未通过 · `—` 硬件不支持",
         "",
-        "| # | 信号 | 频点 MHz | 代码 | 自检 | GNSS-SDR (静/动) | UB482 (静/动) | Mi 10 (静/动) | 当前结论 / 下一步 |",
+        "| # | 信号（频点） | 代码 | 自检 | GNSS-SDR (静/动) | UB482 (静/动) | Mi 10 (静/动) | 当前结论 / 下一步 |",
         "|---:|---|---:|:---:|:---:|---|---|---|---|",
         ]
     )
@@ -601,7 +600,7 @@ def render_markdown(data: dict, metrics: SummaryMetrics) -> str:
         ub = f"{MD_SYMBOL_MAP[sig['ub482']['static']]} {sig['ub482'].get('static_note', '')} / {MD_SYMBOL_MAP[sig['ub482']['dynamic']]} {sig['ub482'].get('dynamic_note', '')}"
         ph = f"{MD_SYMBOL_MAP[sig['phone']['static']]} {sig['phone'].get('static_note', '')} / {MD_SYMBOL_MAP[sig['phone']['dynamic']]} {sig['phone'].get('dynamic_note', '')}"
         lines.append(
-            f"| {sig['index']} | **{sig['name']}** | {sig['freq_mhz']} | {c_sym} | {sc_sym} | {gs} | {ub} | {ph} | {sig['summary']}；下一步：{sig['next_action']} |"
+            f"| {sig['index']} | **{sig['name']}**<br>{sig['freq_mhz']} MHz | {c_sym} | {sc_sym} | {gs} | {ub} | {ph} | {sig['summary']}；下一步：{sig['next_action']} |"
         )
 
     lines.extend(
