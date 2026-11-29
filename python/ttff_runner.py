@@ -338,6 +338,7 @@ class Runner:
         self.ttff_limit_s = ttff_limit_s
         self.stable_s = stable_s
         self.results: list[RunRecord] = []
+        self.retry_failed = False
 
     # -- persistence -----------------------------------------------------
     @property
@@ -375,10 +376,17 @@ class Runner:
                 writer.writerow(item.as_dict())
 
     def completed(self, signal: str, run: int) -> bool:
-        return any(
-            r.signal == signal and r.run == run and r.status != "error"
-            for r in self.results
-        )
+        for record in self.results:
+            if record.signal != signal or record.run != run:
+                continue
+            if record.status == "error":
+                continue
+            if self.retry_failed and (
+                record.ttff_s is None or record.ttff_s > self.ttff_limit_s
+            ):
+                continue
+            return True
+        return False
 
     # -- execution -------------------------------------------------------
     def run_once(self, key: str, index: int) -> RunRecord:
@@ -409,6 +417,17 @@ class Runner:
                 except Exception as exc:
                     record.reason = f"{record.reason + '; ' if record.reason else ''}stop failed: {exc}"
             self.results.append(record)
+            # A retried run replaces its previous record instead of adding a
+            # duplicate index to the summary.
+            self.results = [
+                item
+                for item in self.results
+                if not (
+                    item is not record
+                    and item.signal == record.signal
+                    and item.run == record.run
+                )
+            ]
             self.save_results()
         return record
 
@@ -494,6 +513,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ttff-limit", type=float, default=TTFF_LIMIT_S)
     parser.add_argument("--out-root", type=Path, default=Path("out/ttff_runner"))
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="with --resume, also rerun no_fix runs and TTFF above the limit",
+    )
     parser.add_argument("--dry-run", action="store_true")
     return parser
 
@@ -518,6 +542,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.resume:
         runner.load_results()
+    runner.retry_failed = args.retry_failed
     for key in args.signals:
         outcome = runner.run_signal(key, args.runs, resume=args.resume)
         print(f"{key}: {outcome}", flush=True)

@@ -199,6 +199,21 @@ def test_capture_pulls_only_the_newest_session(
     assert pulls[0][-2].endswith("session_new.ndjson")
 
 
+def test_retry_failed_marks_slow_and_no_fix_runs_incomplete(tmp_path: Path) -> None:
+    runner = make_runner(tmp_path)
+    runner.results.append(RunRecord("gal_e1", 1, "t1", ttff_runner.utc_now(), status="no_fix"))
+    runner.results.append(
+        RunRecord("gal_e1", 2, "t2", ttff_runner.utc_now(), status="fixed", ttff_s=180.0)
+    )
+    runner.results.append(
+        RunRecord("gal_e1", 3, "t3", ttff_runner.utc_now(), status="fixed", ttff_s=50.0)
+    )
+    runner.retry_failed = True
+    assert runner.completed("gal_e1", 1) is False
+    assert runner.completed("gal_e1", 2) is False
+    assert runner.completed("gal_e1", 3) is True
+
+
 def test_save_results_writes_json_and_csv(tmp_path: Path) -> None:
     runner = make_runner(tmp_path)
     runner.results.append(
