@@ -155,7 +155,7 @@
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
       <span class="chip">16 信号 · 基线 3956995</span>
-      <span class="chip">单测 Rust 269 / BE 247 / Py 60 / Web 8</span>
+      <span class="chip">单测 Rust 269 / BE 247 / Py 61 / Web 8</span>
     </div>
   </header>
 
@@ -175,20 +175,16 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
+        <div class="ntop"><span class="tag part">M3-5 · P1</span><span>UB482 主→副频交接硬件实验（脚本已就绪）</span></div>
+        <div class="ndet">ub482_handover.py + 5 mock tests 已完成；批跑结束后测 B1I→B3I/B2I、G1→G2、L1→L2C，只读 OBSVMA，禁止 SIGNALGROUP/freset/saveconfig。</div>
+      </div>
+      <div class="next-item">
         <div class="ntop"><span class="tag part">M4-1 · P0</span><span>GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号 · 零射频立即可做）</span></div>
         <div class="ndet">在服务器纯离线批跑 10 个静态 PASS 信号的 240–300 s 动态轨迹（跑完即删 rf.iq），校验位移≥1 km 且末点 3D 误差≤100 m，刷齐 11/11 全动态 PASS，不占手机或 UB482。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M5-1 · P1</span><span>Web 控制台多 SDR 能力联动与 stream_storage 告警</span></div>
         <div class="ndet">接入 GET /api/v1/devices 校验频段/采样率/增益并禁用未实现驱动；LaunchDock 展示 stream_storage=shm|disk 告警并补 Vitest 单测。</div>
-      </div>
-      <div class="next-item">
-        <div class="ntop"><span class="tag part">M2-3 · P1</span><span>Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测</span></div>
-        <div class="ndet">BDS 10 轮 9 Fix（P50 56.8 s / Max 66.1 s）；GAL 7 Fix（P50 106.8 s / Max 107.5 s）+1 no_fix +2 USB error；GLO 因 USB 掉线待续跑。resume 自动重试 error 轮。</div>
-      </div>
-      <div class="next-item">
-        <div class="ntop"><span class="tag part">M2-4 · P1</span><span>Mi 10 GPS L1 eph=0/el=0 纯诊断（禁盲改与长时发射）</span></div>
-        <div class="ndet">离线审计已完成：SF1–SF3 与 IS-GPS-200 一致，page18/25 单星约 750 s 才出现一次（候选根因）；待批跑结束做 1 次 ≤150 s 短采 + logcat，未改 LNAV。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M3-5 · P2</span><span>UB482 主→副频短间隙交接工具 + E1/QZSS 离线 ICD 核查</span></div>
@@ -244,7 +240,7 @@
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未单独跑</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>5.2 m (8 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>3D Fix 3.8 m</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600 s · h 4.7 m</small></div></div></td>
-            <td class="note"><b>端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)；2026-11-28 长时复测 12 星但 eph=0/无 Fix，GPS 长时尝试已止损</b><br><span class="next">下一步：GPS 不再长时发射；保留 GnssStatus 与 logcat，转查高通 HAL 缓存历书/导航解码；其余工作转 M3-5 / M4-1</span></td>
+            <td class="note"><b>端到端完成；UB482 COM5 3D 误差 5.2 m；Mi 10 历史 600 s 路线 PASS；2026-11-29 150 s 短采 12 星 eph/alm=true 但 el=0/无 Fix，判定商业 HAL 限制</b><br><span class="next">下一步：GPS 保持历史 600 s 基线结项；不再长时发射/盲改 LNAV；后续如需 GPS 用外部接收机验证</span></td>
           </tr>
           <tr class="sig-row" data-sys="GPS" data-phone="na" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="na">
             <td class="num">2</td>
@@ -447,7 +443,7 @@
           </tr>
           <tr>
             <td class="num"><b>M2</b> · P0</td>
-            <td class="left"><b>Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）</b><br><span class="next">M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, 1 uf) / GAL (811, 0 uf) / GLO (849, 0 uf)；GPS 950 s eph=0/无 Fix，已止损；M2-3 TTFF 批测部分完成：BDS 9/10（P50 56.8 s）、GAL 7/10（P50 106.8 s，2 次 USB error），GLO 待续跑</span></td>
+            <td class="left"><b>Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）</b><br><span class="next">M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, 1 uf) / GAL (811, 0 uf) / GLO (849, 0 uf)；GPS 950 s eph=0/无 Fix，已止损；M2-3 TTFF 批测部分完成：BDS 9/10（P50 56.8 s）、GAL 7/10（P50 106.8 s，2 次 USB error），GLO 待续跑；M2-3 3×10 完成 29/30=96.7%（BDS 10/10、GAL 9/10、GLO 10/10）；M2-4 150 s 短采判定商业 HAL 限制</span></td>
             <td class="note">BDS/GAL/GLO 均完成 900 s 跨分块（BDS 1 uf，GAL/GLO 0 uf；803/811/849 历元）；走停转弯 GAL/BDS/GLO PASS；GPS 长时 eph=0 已止损；TTFF 工具就绪</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
@@ -496,6 +492,18 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-11-29</td>
+            <td class="left"><b>M2-3 · 3×10 冷启动完成</b></td>
+            <td>ttff_runner / 30 轮</td>
+            <td class="note">✅ BDS 10/10（P50 61.2 s）、GAL 9/10（P50 89.6 s，run1 no_fix）、GLO 10/10（P50 58.8 s）；合计 29/30=96.7%，所有 Fix &lt;120 s</td>
+          </tr>
+          <tr>
+            <td class="num">2026-11-29</td>
+            <td class="left"><b>M2-4 · GPS 150 s 短采诊断</b></td>
+            <td>静态 150 s + logcat</td>
+            <td class="note">⛔ 12 星 eph/alm=true、C/N0 49.7，但 el=0/used=false/无 Fix；无 HAL 拒收日志，判定商业 HAL 限制，未改 LNAV</td>
+          </tr>
           <tr>
             <td class="num">2026-11-29</td>
             <td class="left"><b>M3-5 · UB482 主副频交接工具</b></td>

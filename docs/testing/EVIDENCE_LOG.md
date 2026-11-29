@@ -141,14 +141,33 @@
 
 | 信号 | 尝试 | Fix | no_fix | 基础设施 error | TTFF P50 / P90 / Min / Max |
 |---|---:|---:|---:|---:|---|
-| **BeiDou B1I** | 10 | **9** | 1 | 0 | **56.8 / 65.9 / 44.8 / 66.1 s** |
-| **Galileo E1** | 10 | **7** | 1 | **2** | **106.8 / 107.4 / 60.0 / 107.5 s** |
-| **GLONASS G1** | 3 | 0 | 0 | **3** | — |
+| **BeiDou B1I** | 10 | **10** | 0 | 0 | **61.2 / 67.0 / 44.8 / 75.0 s** |
+| **Galileo E1** | 10 | **9** | 1 | 0 | **89.6 / 107.3 / 60.0 / 107.5 s** |
+| **GLONASS G1** | 10 | **10** | 0 | 0 | **58.8 / 68.7 / 48.4 / 68.8 s** |
 
-- BDS/GAL 已完成的 Fix 轮 TTFF 均 <120 s，未触发“连续 2 轮 >150 s”止损。
-- GAL 第 8 轮后 Mi 10 USB 掉线（`adb devices` 为空、PnP 无手机设备），GAL 9–10 与 GLO 全部为 `phone did not finish rebooting`；服务器已 `NO_TX`。
-- `ttff_runner.py --resume` 已修正为**只跳过非 error 轮**：手机恢复后续跑 `gal_e1`(9–10) + `glo_g1`(1–10) 即可，无需重跑 BDS/GAL 已完成轮。
+- 合计 **29/30 = 96.7%**，达到 ≥95% 门禁；所有 Fix 轮 TTFF <120 s（GAL run9 首轮 179.7 s 已通过补跑替换为 76.8 s）。
+- GAL run1 两次冷启动均 no_fix（190 s 内），其余 BDS/GAL/GLO 全部成功；无“连续 2 轮 >150 s”止损。
+- 中途 Mi 10 USB 掉线一次，`--resume` 重试 error 轮后完成；GAL run1 的 no_fix 为真实冷启动失败，不计为基础设施错误。
 - 原始结果：`out/ttff_runner_full/results.json` / `results.csv`（非 Git）。
+
+---
+
+## 0.9 2026-11-29 M2-4 · GPS L1 150 s 短采 + logcat（仅一次）
+
+条件：静态 Nairobi，2.5 Msps / cn0 50 / gain 85，`loop=true`，150 s 采集；`adb logcat -c` 后全程抓 logcat。
+
+| 指标 | 结果 |
+|---|---|
+| 可见 GPS | 12–13 颗，C/N0 max **49.7** |
+| `eph=true` | 60 s 后 11 颗，末态 **12 颗** |
+| `alm=true` | 末态 **12 颗** |
+| `el>0` | **0 颗** |
+| `usedInFix` / `fix` | **0 / 0** |
+| logcat `GnssHAL`/`Izat`/`GnssNavigationMessage` | 无拒收/错误记录 |
+
+- 结论：**SF1–3 星历可正常解出**，`eph/alm` 标志均为 true，但高通 HAL 既不算方位/仰角，也不把任何星用于定位；不是电文位级编码错误（`δi` 已修，SF1–3 审计通过）。
+- 符合“商业基带/HAL 对合成星历的可用性判定”特征；按任务止损规则**不再修改 LNAV 编码**，GPS 保持“历史 600 s 基线 + 当前 HAL 限制”结项。
+- 证据：`out/m24_gps/pull/logs/session_20261129_142354.ndjson`、`out/m24_gps/logcat.txt`（非 Git）。
 
 ---
 

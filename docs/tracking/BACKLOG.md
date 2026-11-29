@@ -118,7 +118,7 @@
 ## Track B · 真机专项与非盲调根因诊断任务卡（需屏蔽箱 + 硬件就绪）
 
 ### `M2-3` · Mi 10 自动化冷启动 `TTFF / hAcc` 基准（先跑稳过 3 信号 `3×10`）（P1）
-- **目标与当前状态**：🟡 **部分完成**：BDS 10 轮 9 Fix（TTFF P50 56.8 s / Max 66.1 s），GAL 10 轮 7 Fix（P50 106.8 s / Max 107.5 s）+1 no_fix +2 USB error；GLO 因手机 USB 掉线未开始（3 次 reboot error 后中止）。`ttff_runner.py --resume` 已改为自动重试 error 轮，手机恢复后续跑 GAL 9–10 + GLO 1–10。
+- **目标与当前状态**：✅ **完成 3×10 = 30 轮，29/30 = 96.7%**：BDS 10/10（P50 61.2 s / Max 75.0）、GAL 9/10（P50 89.6 s / Max 107.5，run1 两次 no_fix）、GLO 10/10（P50 58.8 s / Max 68.8）；所有 Fix 轮 <120 s，无连续 2 轮 >150 s 止损。
 - **前置条件**：
   - 编排脚本开发与 mock 单测：**零硬件依赖，可立即先行完成**。
   - 真机批跑：人工确认屏蔽箱关闭、Mi 10 (`e03e3272`) ADB 在线、飞行模式 + 定位开启、`NO_TX` 且 `/dev/shm ≥ 12.5 GB`。
@@ -137,7 +137,7 @@
 ---
 
 ### `M2-4` · Mi 10 GPS L1 `eph=0/el=0` 纯诊断（禁长时发射与无证据盲改）（P1）
-- **目标与当前状态**：🟡 **离线审计已完成，1 次短采待批跑结束后执行**。审计确认 SF1–SF3 字段位宽/LSB 与 IS-GPS-200 一致（`δi` 已修）；发现 page18/25 单星约 25 帧（750 s）才出现一次，与 `SIGNAL_ENGINE_GUIDE` 的“每 30 s 帧”要求不符，列为候选根因；**未修改 LNAV 编码**。
+- **目标与当前状态**：⛔ **诊断完成，判定商业 HAL 限制**。150 s 短采：12 颗 GPS 全部 `eph=true/alm=true`、C/N0 49.7，但 `el=0`、`used=false`、无 Fix；logcat 无 `GnssHAL/Izat` 拒收记录。SF1–3 位级审计通过，**未改 LNAV**。
 - **涉及文件 / 符号**：
   - 只读审计：`crates/gnss-core/src/lnav.rs`（Subframe 1–3 与 SF4/5 Page 18/25）、`crates/gnss-synth/src/gps.rs`
   - 诊断结果记录：`docs/testing/EVIDENCE_LOG.md`

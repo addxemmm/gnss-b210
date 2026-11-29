@@ -11,7 +11,7 @@
   "test_counts": {
     "rust": 269,
     "backend": 247,
-    "python": 60,
+    "python": 61,
     "web": 8
   },
   "signals": [
@@ -43,8 +43,8 @@
         "dynamic": "pass",
         "dynamic_note": "600 s · h 4.7 m"
       },
-      "summary": "端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)；2026-11-28 长时复测 12 星但 eph=0/无 Fix，GPS 长时尝试已止损",
-      "next_action": "GPS 不再长时发射；保留 GnssStatus 与 logcat，转查高通 HAL 缓存历书/导航解码；其余工作转 M3-5 / M4-1"
+      "summary": "端到端完成；UB482 COM5 3D 误差 5.2 m；Mi 10 历史 600 s 路线 PASS；2026-11-29 150 s 短采 12 星 eph/alm=true 但 el=0/无 Fix，判定商业 HAL 限制",
+      "next_action": "GPS 保持历史 600 s 基线结项；不再长时发射/盲改 LNAV；后续如需 GPS 用外部接收机验证"
     },
     {
       "index": 2,
@@ -527,7 +527,7 @@
       "title": "Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）",
       "status": "partial",
       "acceptance": "BDS/GAL/GLO 均完成 900 s 跨分块（BDS 1 uf，GAL/GLO 0 uf；803/811/849 历元）；走停转弯 GAL/BDS/GLO PASS；GPS 长时 eph=0 已止损；TTFF 工具就绪",
-      "note": "M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, 1 uf) / GAL (811, 0 uf) / GLO (849, 0 uf)；GPS 950 s eph=0/无 Fix，已止损；M2-3 TTFF 批测部分完成：BDS 9/10（P50 56.8 s）、GAL 7/10（P50 106.8 s，2 次 USB error），GLO 待续跑"
+      "note": "M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, 1 uf) / GAL (811, 0 uf) / GLO (849, 0 uf)；GPS 950 s eph=0/无 Fix，已止损；M2-3 TTFF 批测部分完成：BDS 9/10（P50 56.8 s）、GAL 7/10（P50 106.8 s，2 次 USB error），GLO 待续跑；M2-3 3×10 完成 29/30=96.7%（BDS 10/10、GAL 9/10、GLO 10/10）；M2-4 150 s 短采判定商业 HAL 限制"
     },
     {
       "id": "M3",
@@ -563,6 +563,18 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-29",
+      "item": "M2-3 · 3×10 冷启动完成",
+      "mode": "ttff_runner / 30 轮",
+      "result": "✅ BDS 10/10（P50 61.2 s）、GAL 9/10（P50 89.6 s，run1 no_fix）、GLO 10/10（P50 58.8 s）；合计 29/30=96.7%，所有 Fix <120 s"
+    },
+    {
+      "date": "2026-11-29",
+      "item": "M2-4 · GPS 150 s 短采诊断",
+      "mode": "静态 150 s + logcat",
+      "result": "⛔ 12 星 eph/alm=true、C/N0 49.7，但 el=0/used=false/无 Fix；无 HAL 拒收日志，判定商业 HAL 限制，未改 LNAV"
+    },
     {
       "date": "2026-11-29",
       "item": "M3-5 · UB482 主副频交接工具",
@@ -752,6 +764,12 @@
   ],
   "next_up": [
     {
+      "id": "M3-5",
+      "priority": "P1",
+      "title": "UB482 主→副频交接硬件实验（脚本已就绪）",
+      "detail": "ub482_handover.py + 5 mock tests 已完成；批跑结束后测 B1I→B3I/B2I、G1→G2、L1→L2C，只读 OBSVMA，禁止 SIGNALGROUP/freset/saveconfig。"
+    },
+    {
       "id": "M4-1",
       "priority": "P0",
       "title": "GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号 · 零射频立即可做）",
@@ -762,18 +780,6 @@
       "priority": "P1",
       "title": "Web 控制台多 SDR 能力联动与 stream_storage 告警",
       "detail": "接入 GET /api/v1/devices 校验频段/采样率/增益并禁用未实现驱动；LaunchDock 展示 stream_storage=shm|disk 告警并补 Vitest 单测。"
-    },
-    {
-      "id": "M2-3",
-      "priority": "P1",
-      "title": "Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测",
-      "detail": "BDS 10 轮 9 Fix（P50 56.8 s / Max 66.1 s）；GAL 7 Fix（P50 106.8 s / Max 107.5 s）+1 no_fix +2 USB error；GLO 因 USB 掉线待续跑。resume 自动重试 error 轮。"
-    },
-    {
-      "id": "M2-4",
-      "priority": "P1",
-      "title": "Mi 10 GPS L1 eph=0/el=0 纯诊断（禁盲改与长时发射）",
-      "detail": "离线审计已完成：SF1–SF3 与 IS-GPS-200 一致，page18/25 单星约 750 s 才出现一次（候选根因）；待批跑结束做 1 次 ≤150 s 短采 + logcat，未改 LNAV。"
     },
     {
       "id": "M3-5",

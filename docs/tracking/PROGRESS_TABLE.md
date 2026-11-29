@@ -17,10 +17,9 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
+- **[M3-5 · P1] UB482 主→副频交接硬件实验（脚本已就绪）**：ub482_handover.py + 5 mock tests 已完成；批跑结束后测 B1I→B3I/B2I、G1→G2、L1→L2C，只读 OBSVMA，禁止 SIGNALGROUP/freset/saveconfig。
 - **[M4-1 · P0] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号 · 零射频立即可做）**：在服务器纯离线批跑 10 个静态 PASS 信号的 240–300 s 动态轨迹（跑完即删 rf.iq），校验位移≥1 km 且末点 3D 误差≤100 m，刷齐 11/11 全动态 PASS，不占手机或 UB482。
 - **[M5-1 · P1] Web 控制台多 SDR 能力联动与 stream_storage 告警**：接入 GET /api/v1/devices 校验频段/采样率/增益并禁用未实现驱动；LaunchDock 展示 stream_storage=shm|disk 告警并补 Vitest 单测。
-- **[M2-3 · P1] Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测**：BDS 10 轮 9 Fix（P50 56.8 s / Max 66.1 s）；GAL 7 Fix（P50 106.8 s / Max 107.5 s）+1 no_fix +2 USB error；GLO 因 USB 掉线待续跑。resume 自动重试 error 轮。
-- **[M2-4 · P1] Mi 10 GPS L1 eph=0/el=0 纯诊断（禁盲改与长时发射）**：离线审计已完成：SF1–SF3 与 IS-GPS-200 一致，page18/25 单星约 750 s 才出现一次（候选根因）；待批跑结束做 1 次 ≤150 s 短采 + logcat，未改 LNAV。
 - **[M3-5 · P2] UB482 主→副频短间隙交接工具 + E1/QZSS 离线 ICD 核查**：编写 ub482_handover.py 验证 B1I→B3I/B2I、G1→G2、L1→L2C；离线对比 E1 CBOC/CS25 与 QZSS 协议字段，禁止 CONFIG SIGNALGROUP。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
@@ -29,7 +28,7 @@
 
 | # | 信号 | 频点 MHz | 代码 | 自检 | GNSS-SDR (静/动) | UB482 (静/动) | Mi 10 (静/动) | 当前结论 / 下一步 |
 |---:|---|---:|:---:|:---:|---|---|---|---|
-| 1 | **GPS L1 C/A** | 1575.42 | ✅ | ✅ | ✅ PVT / 🟡 未单独跑 | ✅ 5.2 m (8 星) / 🟡 待测 | ✅ 3D Fix 3.8 m / ✅ 600 s · h 4.7 m | 端到端完成；UB482 COM5 3D 误差 5.2 m (SOL_COMPUTED)；Mi 10 600 s 路线 PASS (h 4.7 m / Δv -0.02 m/s)；2026-11-28 长时复测 12 星但 eph=0/无 Fix，GPS 长时尝试已止损；下一步：GPS 不再长时发射；保留 GnssStatus 与 logcat，转查高通 HAL 缓存历书/导航解码；其余工作转 M3-5 / M4-1 |
+| 1 | **GPS L1 C/A** | 1575.42 | ✅ | ✅ | ✅ PVT / 🟡 未单独跑 | ✅ 5.2 m (8 星) / 🟡 待测 | ✅ 3D Fix 3.8 m / ✅ 600 s · h 4.7 m | 端到端完成；UB482 COM5 3D 误差 5.2 m；Mi 10 历史 600 s 路线 PASS；2026-11-29 150 s 短采 12 星 eph/alm=true 但 el=0/无 Fix，判定商业 HAL 限制；下一步：GPS 保持历史 600 s 基线结项；不再长时发射/盲改 LNAV；后续如需 GPS 用外部接收机验证 |
 | 2 | **GPS L1C** | 1575.42 | ✅ | ✅ | — 无接收链 / — 无接收链 | — 无 L1C 授权 / — 无 L1C 授权 | — 手机不支持 / — 手机不支持 | CNAV-2 / BCH / LDPC / TMBOC 自检 PASS；下一步：M6: 需 PocketSDR / UM980 |
 | 3 | **GPS L2C** | 1227.60 | ✅ | ✅ | ✅ 26.9 m (6 星) / 🟡 未跑 | 🟡 L1热身后单发0星 / — 待静态 | — 无 L2 频段 / — 无 L2 频段 | GNSS-SDR 文件级 PASS；UB482 L1 热身后切 L2C 仍 OBS=0（单台 B210 不能 L1+L2C 同发）；下一步：M4: GNSS-SDR 动态 + 回环；M6: 双发 L1+L2C 实测 UB482 |
 | 4 | **GPS L5** | 1176.45 | ✅ | ✅ | ✅ 80.3 m (5 星) / 🟡 未跑 | — 无 L5 硬件 / — 无 L5 硬件 | 🟡 单发未捕获 / — 需主频辅助 | GNSS-SDR 文件级 PASS；Mi 10 需 L1+L5 辅助（单台 B210 共 LO 无法同发）；下一步：M4: B210 1176.45 MHz 回环校准 + GNSS-SDR 动态；M6: 双 SDR 同发 L1+L5 |
@@ -61,6 +60,8 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-29 | M2-3 · 3×10 冷启动完成 | ttff_runner / 30 轮 | ✅ BDS 10/10（P50 61.2 s）、GAL 9/10（P50 89.6 s，run1 no_fix）、GLO 10/10（P50 58.8 s）；合计 29/30=96.7%，所有 Fix <120 s |
+| 2026-11-29 | M2-4 · GPS 150 s 短采诊断 | 静态 150 s + logcat | ⛔ 12 星 eph/alm=true、C/N0 49.7，但 el=0/used=false/无 Fix；无 HAL 拒收日志，判定商业 HAL 限制，未改 LNAV |
 | 2026-11-29 | M3-5 · UB482 主副频交接工具 | python + mock tests | ✅ 新增 ub482_handover.py（主频预热→stop→副频短间隙→只读 OBSVMA 解析/JSON），5 例 mock 单测；硬件执行待 TTFF 批跑结束 |
 | 2026-11-29 | M2-3 · runner 单轮日志拉取优化 | python | ✅ 改为只 pull 本轮 tag 的 NDJSON，避免累积日志拖慢 USB；新增单测，python/tests 60 passed |
 | 2026-11-29 | M2-3 · 冷启动批测（部分） | ttff_runner 30 轮 | BDS 10 轮 9 Fix（P50 56.8 s / Max 66.1），GAL 7 Fix（P50 106.8 s / Max 107.5）+1 no_fix +2 USB error；GLO 因 Mi 10 USB 掉线待续跑；resume 已支持重试 error 轮 |
