@@ -392,9 +392,9 @@
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>25.9 m (7 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发 OBS=0 (0 uf)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待静态</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发 0；G1→G2 交接 7 星观测</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待静态</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>1246 未见</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>不支持 L2</small></div></div></td>
-            <td class="note"><b>GNSS-SDR PASS；UB482 1246 MHz 10 Msps 零 underflow 单发 120 s OBS=0（需 G1+G2?）；Mi 10 不支持</b><br><span class="next">下一步：M4: GNSS-SDR 动态；M6: 双发 G1+G2 验证 UB482</span></td>
+            <td class="note"><b>GNSS-SDR PASS；UB482 单发 G2 OBS=0，但 G1 预热后 13.7 s 间隙交接可出现 7 颗 G2 观测（16 历元）</b><br><span class="next">下一步：M6-2 双 LO 同时 G1+G2；交接工具已证 G2 可伴随</span></td>
           </tr>
           <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
             <td class="num">16</td>
@@ -449,7 +449,7 @@
           </tr>
           <tr>
             <td class="num"><b>M3</b> · P1</td>
-            <td class="left"><b>UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）</b><br><span class="next">GLO G1 预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；E1/QZSS/B3I 多次预热仍 0 观测，已止损；下一步需主副频交接工具或接收机对比</span></td>
+            <td class="left"><b>UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）</b><br><span class="next">GLO G1 预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；E1/QZSS/B3I 多次预热仍 0 观测，已止损；下一步需主副频交接工具或接收机对比；G1→G2 交接 gap 13.7 s，副频 7 星观测；B1I→B3I/L1→L2C 主频未起</span></td>
             <td class="note">M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；GLO G1 预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；SIGNALGROUP 已证伪禁用；E1/QZSS/B3I 多次预热 0 观测，暂停调参</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
@@ -492,6 +492,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-11-29</td>
+            <td class="left"><b>M3-5 · UB482 G1→G2 短间隙交接</b></td>
+            <td>COM5 / 只读 OBSVMA</td>
+            <td class="note">✅ 主频 G1 4 历元 → gap 13.659 s → 副频 G2 7 星 / 16 历元（psr +19.4~23.4 Mm）；B1I→B3I 与 L1→L2C 主频未起，无效轮；全程无配置修改</td>
+          </tr>
           <tr>
             <td class="num">2026-11-29</td>
             <td class="left"><b>M2-3 · 3×10 冷启动完成</b></td>

@@ -155,7 +155,7 @@
 ---
 
 ### `M3-5` · UB482 主→副频短间隙交接工具 + E1/QZSS 离线 ICD 核查（P2）
-- **目标与当前状态**：🟡 Part A 脚本与 5 例 mock 单测已完成（`python/ub482_handover.py`），硬件交接待 TTFF 批跑结束后执行；Part B 离线 ICD 核查待做。GLO G1 预热 55 s 已 PASS（**3/16**）；E1/QZSS/B3I 多次预热 0 观测已止损；`CONFIG SIGNALGROUP` 永久禁用。
+- **目标与当前状态**：🟡 **Part A 硬件已跑**：G1→G2 在 **13.7 s** gap 下副频出现 **7 颗 G2 观测（16 历元）**；B1I→B3I（60/90 s）与 L1→L2C 主频未起，为无效轮。Part B 离线 ICD 核查待做。GLO G1 预热 55 s 已 PASS（**3/16**）；`CONFIG SIGNALGROUP` 永久禁用。
 - **涉及文件 / 符号**：
   - 新增 `python/ub482_handover.py` 与 `python/tests/test_ub482_handover.py`
   - 离线审计：`crates/gnss-core/src/{galileo.rs,lnav.rs,ca.rs}`、`crates/gnss-synth/src/{galileo.rs,gps.rs}`
