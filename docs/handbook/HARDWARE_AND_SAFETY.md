@@ -46,7 +46,7 @@
 | 一键工具 | `python/phone_validate.py` + `python/receiver_probe.py phone` |
 | 支持的独立信号 (4/16) | **GPS L1 C/A**、**Galileo E1**、**BeiDou B1I**、**GLONASS G1**（静/动全部 PASS） |
 | 不支持 / 受限 | G2 (1246)、B2I (1207)、L2C、E5b、B3I、L1C、B1C、B2b 手机无接收能力；QZSS 单系统 `eph=0`（GPS+QZSS 诊断出 3 used 不计入）；L5/E5a/B2a 单发未捕获（需双 SDR 主频辅助） |
-| **强制操作规程** | 1) 开启飞行模式 + 清 aiding；2) **切换星座前必须 `adb -s e03e3272 reboot`** 防止引擎卡在旧状态；3) B1I 使用 `gain=89.75, cn0=50, bds_max_sat=10`（过高会饱和） |
+| **强制操作规程** | 1) 开启飞行模式 + 清 aiding；2) **切换星座前必须 `adb -s e03e3272 reboot`** 防止引擎卡在旧状态；3) B1I 使用 `gain=45, cn0=50, bds_max_sat=10`（默认已下调；旧证据用 89.75） |
 | **长批 USB 稳定性** | 2026-11-29 自动 30 轮冷启动中，约 8 次 `adb reboot` 后 Windows 端 `adb devices`/PnP 会消失（手机仍运行）。需人工重插数据线/重启手机；`ttff_runner.py` 连续 3 次 infra error 会中止，不可误判为 TTFF 失败 |
 
 ---

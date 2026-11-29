@@ -32,31 +32,31 @@ L1 = (1575.42, 2_500_000.0, 85.0, 50.0)
 PROFILES: dict[str, dict[str, Any]] = {
     "b1i": {
         "signal": "BeiDou B1I", "lat": 39.9042, "lon": 116.4074, "alt": 50.0,
-        "fs": 4_092_000.0, "cn0": 50.0, "gain": 89.75, "bds_max_sat": 10,
+        "fs": 4_092_000.0, "cn0": 50.0, "gain": 45.0, "bds_max_sat": 10,
     },
     "b3i": {
         "signal": "BeiDou B3I", "lat": 39.9042, "lon": 116.4074, "alt": 50.0,
-        "fs": 20_460_000.0, "cn0": 50.0, "gain": 89.75, "bds_max_sat": 10,
+        "fs": 20_460_000.0, "cn0": 50.0, "gain": 45.0, "bds_max_sat": 10,
     },
     "b2i": {
         "signal": "BeiDou B2I", "lat": 39.9042, "lon": 116.4074, "alt": 50.0,
-        "fs": 4_092_000.0, "cn0": 50.0, "gain": 89.75, "bds_max_sat": 10,
+        "fs": 4_092_000.0, "cn0": 50.0, "gain": 45.0, "bds_max_sat": 10,
     },
     "g1": {
         "signal": "GLONASS G1 C/A", "lat": 55.7558, "lon": 37.6173, "alt": 150.0,
-        "fs": 10_000_000.0, "cn0": 50.0, "gain": 85.0,
+        "fs": 10_000_000.0, "cn0": 50.0, "gain": 45.0,
     },
     "g2": {
         "signal": "GLONASS G2 C/A", "lat": 55.7558, "lon": 37.6173, "alt": 150.0,
-        "fs": 10_000_000.0, "cn0": 50.0, "gain": 85.0,
+        "fs": 10_000_000.0, "cn0": 50.0, "gain": 45.0,
     },
     "l1": {
         "signal": "GPS L1 C/A", "lat": -1.2864, "lon": 36.8172, "alt": 1795.0,
-        "fs": 2_500_000.0, "cn0": 50.0, "gain": 85.0,
+        "fs": 2_500_000.0, "cn0": 50.0, "gain": 45.0,
     },
     "l2c": {
         "signal": "GPS L2C", "lat": -1.2864, "lon": 36.8172, "alt": 1795.0,
-        "fs": 2_046_000.0, "cn0": 50.0, "gain": 85.0,
+        "fs": 2_046_000.0, "cn0": 50.0, "gain": 45.0,
     },
 }
 
@@ -162,6 +162,8 @@ def run_handover(
     secondary_warm_s: float = 30.0,
     secondary_capture_s: float = 60.0,
     primary_capture_s: float = 20.0,
+    probe: Callable[[float], dict[str, Any]] | None = None,
+    probe_s: float = 0.0,
 ) -> dict[str, Any]:
     result: dict[str, Any] = {
         "generated_utc": utc_now(),
@@ -194,6 +196,11 @@ def run_handover(
         secondary_obs = parse_obsvma(capture(secondary_capture_s))
         result["secondary_epochs"] = sum(1 for e in secondary_obs if e.count > 0)
         result["secondary_last"] = asdict(secondary_obs[-1]) if secondary_obs else None
+        if probe is not None and probe_s > 0:
+            try:
+                result["unicore"] = probe(probe_s)
+            except Exception as exc:
+                result["probe_error"] = str(exc)
         result["status"] = (
             "secondary_observed" if result["secondary_epochs"] else "no_secondary_obs"
         )

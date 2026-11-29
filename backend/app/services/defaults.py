@@ -27,7 +27,7 @@ DEFAULT_DOC: dict = {
     "gal_max_sat": 8,
     "bds_max_sat": 12,
     "route_hold_s": 120.0,
-    "gain": 85.0,
+    "gain": 45.0,
     "atten_db": 0.0,
     # "now" -> current UTC; "ephemeris" -> middle of the nav file
     "start_mode": "now",
@@ -42,7 +42,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "GPS L1 C/A": {
         "fs": 2_500_000.0,
         "cn0": 45.0,
-        "gain": 85.0,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -57,7 +57,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "Galileo E1": {
         "fs": 2_500_000.0,
         "cn0": 45.0,
-        "gain": 85.0,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -72,7 +72,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "Galileo E5a": {
         "fs": 20_460_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -87,7 +87,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "Galileo E5b": {
         "fs": 20_460_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -102,7 +102,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "GPS L5": {
         "fs": 20_460_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -117,7 +117,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "GPS L2C": {
         "fs": 2_046_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -132,7 +132,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "GPS L1C": {
         "fs": 2_500_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -146,7 +146,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     },
     "BeiDou B1I": {        "fs": 4_092_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -161,7 +161,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "BeiDou B2I": {
         "fs": 4_092_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -176,7 +176,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "BeiDou B3I": {
         "fs": 20_460_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -191,7 +191,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "BeiDou B1C": {
         "fs": 20_460_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -206,7 +206,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "BeiDou B2a": {
         "fs": 20_460_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -221,7 +221,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "BeiDou B2b": {
         "fs": 20_460_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -236,7 +236,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "GLONASS G1 C/A": {
         "fs": 10_000_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -251,7 +251,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "GLONASS G2 C/A": {
         "fs": 10_000_000.0,
         "cn0": 50.0,
-        "gain": 89.75,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,
@@ -266,7 +266,7 @@ SIGNAL_PROFILES: dict[str, dict] = {
     "QZSS L1 C/A": {
         "fs": 2_500_000.0,
         "cn0": 45.0,
-        "gain": 85.0,
+        "gain": 45.0,
         "atten_db": 0.0,
         "duration_s": 90.0,
         "loop": True,

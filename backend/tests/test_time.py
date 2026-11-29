@@ -10,10 +10,10 @@ def test_signal_profiles_have_per_system_defaults() -> None:
     profiles = defaults.SIGNAL_PROFILES
     assert set(profiles) >= {"GPS L1 C/A", "GPS L5", "Galileo E1", "BeiDou B1I"}
     assert profiles["BeiDou B1I"]["fs"] == 4_092_000.0
-    assert profiles["BeiDou B1I"]["gain"] == 89.75
+    assert profiles["BeiDou B1I"]["gain"] == 45.0
     assert profiles["BeiDou B1I"]["bds_max_sat"] == 10
     assert profiles["BeiDou B1I"]["route_hold_s"] == 180.0
-    assert profiles["GPS L1 C/A"]["gain"] == 85.0
+    assert profiles["GPS L1 C/A"]["gain"] == 45.0
     assert profiles["GPS L5"]["fs"] == 20_460_000.0
     assert profiles["GPS L5"]["mcr_hz"] == 40_920_000
     assert profiles["Galileo E5a"]["fs"] == 20_460_000.0

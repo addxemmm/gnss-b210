@@ -10,7 +10,7 @@
   "fs_hz": 2500000,
   "mcr_hz": 40000000,
   "cn0_dbhz": 45.0,
-  "gain_db": 85.0,
+  "gain_db": 45.0,
   "atten_db": 0.0,
   "max_sat": 12,
   "duration_s": 180,

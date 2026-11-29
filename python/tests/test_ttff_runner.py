@@ -74,7 +74,7 @@ def test_payload_is_static_loop_and_carries_signal_defaults() -> None:
     assert payload["loop"] is True and payload["tx"] is True
     assert payload["fs"] == 4_092_000.0
     assert payload["cn0"] == 50.0
-    assert payload["gain"] == 89.75
+    assert payload["gain"] == 45.0
     assert payload["bds_max_sat"] == 10
 
 

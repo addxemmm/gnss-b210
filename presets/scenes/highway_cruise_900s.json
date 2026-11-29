@@ -13,7 +13,7 @@
   "fs_hz": 2500000,
   "mcr_hz": 40000000,
   "cn0_dbhz": 45.0,
-  "gain_db": 85.0,
+  "gain_db": 45.0,
   "loop": true,
   "chunk_seconds": 300,
   "target_total_s": 900,

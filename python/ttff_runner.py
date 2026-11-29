@@ -61,7 +61,7 @@ SIGNALS: dict[str, SignalProfile] = {
         alt=50.0,
         fs=4_092_000.0,
         cn0=50.0,
-        gain=89.75,
+        gain=45.0,
         extra={"bds_max_sat": 10},
     ),
     "gal_e1": SignalProfile(
@@ -72,7 +72,7 @@ SIGNALS: dict[str, SignalProfile] = {
         alt=1795.0,
         fs=5_000_000.0,
         cn0=48.0,
-        gain=85.0,
+        gain=45.0,
         extra={"gal_max_sat": 8},
     ),
     "glo_g1": SignalProfile(
@@ -83,7 +83,7 @@ SIGNALS: dict[str, SignalProfile] = {
         alt=150.0,
         fs=10_000_000.0,
         cn0=50.0,
-        gain=85.0,
+        gain=45.0,
     ),
 }
 

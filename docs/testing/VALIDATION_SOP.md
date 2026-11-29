@@ -48,7 +48,7 @@ python python/phone_validate.py --serial e03e3272 --seconds 920 --screen-off \
   --truth-tolerance-m 50 --truth-speed-tolerance-mps 2 --json-out logs\m2_1_b1i.json
 ```
 
-- 推荐使用参数：`GPS L1` (2.5 Msps / MCR 40 / gain 85)、`GAL E1` (5.0 Msps / MCR 40 / gain 85 / cn0 48)、`BDS B1I` (**4.092 Msps / MCR 40.92 / gain 89.75 / C/N0 50 / bds_max_sat 10**)、`GLO G1` (10 Msps / MCR 40 / gain 85 / C/N0 50)。
+- 推荐使用参数（2026-11-29 起默认 gain=45）：`GPS L1` (2.5 Msps / MCR 40 / gain 45)、`GAL E1` (5.0 Msps / MCR 40 / gain 45 / cn0 48)、`BDS B1I` (**4.092 Msps / MCR 40.92 / gain 45 / C/N0 50 / bds_max_sat 10**)、`GLO G1` (10 Msps / MCR 40 / gain 45 / C/N0 50)。
 - **多段路线时长对齐**：`P0-0` 已固化 `_align_route_duration()`（0.1 s 向上对齐 + 0.2 s `extend_hold`），无需再手工凑整；若排查旧版本仍可显式传 `"duration_s": 400`。
 - **拉取手机最新会话对表真值命令**：
   ```powershell
