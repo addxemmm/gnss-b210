@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-29",
-  "git_baseline": "e30951c",
+  "git_baseline": "3956995",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -11,7 +11,7 @@
   "test_counts": {
     "rust": 269,
     "backend": 247,
-    "python": 46,
+    "python": 53,
     "web": 8
   },
   "signals": [
@@ -565,6 +565,18 @@
   "changelog": [
     {
       "date": "2026-11-29",
+      "item": "M2-3 · 自动冷启动 runner + mock 单测",
+      "mode": "python/ttff_runner.py",
+      "result": "✅ 自动 reboot→静态 loop 发射→GNSScope 采集→try/finally 停发→TTFF 评分；7 例 mock 单测，试点 BDS TTFF 45.9 s；3×10 批跑已启动"
+    },
+    {
+      "date": "2026-11-29",
+      "item": "M2-4 · GPS LNAV 离线审计",
+      "mode": "只读",
+      "result": "✅ SF1–SF3 字段与 IS-GPS-200 一致（δi 已修）；发现 page18/25 单星约 750 s 才出现一次，列为候选根因，待 150 s 短采 + logcat 验证"
+    },
+    {
+      "date": "2026-11-29",
       "item": "M2-3 · Mi 10 TTFF/hAcc 今日日志回放",
       "mode": "ttff_bench.py",
       "result": "✅ BDS 33 s / hAcc P50 8.92 m；GAL 82 s / 5.46 m；GLO 59–61 s / 3.79 m（锚点 session_start，TTFF 为上限）；4×10 批量待执行"
@@ -737,13 +749,13 @@
       "id": "M2-3",
       "priority": "P1",
       "title": "Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测",
-      "detail": "先离线完成 python/ttff_runner.py 编排脚本与单测；手机 USB 恢复且屏蔽箱就绪后，对稳过 3 信号各跑 10 次冷启动统计 TTFF/hAcc。"
+      "detail": "ttff_runner.py 与 7 例 mock 单测已完成，试点 BDS 45.9 s；3×10 批跑已后台启动（BDS/GAL/GLO，每轮 reboot + 静态 loop + 190 s 采集 + try/finally 停发）。"
     },
     {
       "id": "M2-4",
       "priority": "P1",
       "title": "Mi 10 GPS L1 eph=0/el=0 纯诊断（禁盲改与长时发射）",
-      "detail": "离线对照 IS-GPS-200 审计 lnav.rs SF1–3 与 Page 18/25，再仅做 1 次 ≤150 s 短采 + logcat 抓包定位高通 HAL 拒收原因。"
+      "detail": "离线审计已完成：SF1–SF3 与 IS-GPS-200 一致，page18/25 单星约 750 s 才出现一次（候选根因）；待批跑结束做 1 次 ≤150 s 短采 + logcat，未改 LNAV。"
     },
     {
       "id": "M3-5",

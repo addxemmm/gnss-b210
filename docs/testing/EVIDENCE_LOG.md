@@ -117,6 +117,24 @@
 
 ---
 
+## 0.7 2026-11-29 M2-4 · GPS LNAV 离线逐 bit 审计（未发射、未改码）
+
+对照 IS-GPS-200 对 `crates/gnss-core/src/lnav.rs` 做静态审计：
+
+| 区域 | 字段 | 结论 |
+|---|---|---|
+| SF1 W3 | WN(10) / L2 codes(2) / URA(4) / health(6) / IODC MSB(2) | ✅ 位宽与 LSB 一致 |
+| SF1 W4–W10 | L2P、TGD(2⁻³¹)、toc(16 s)、af2(2⁻⁵⁵)、af1(2⁻⁴³)、af0(2⁻³¹) | ✅ 一致 |
+| SF2 | IODE、Crs、Δn、M0、Cuc、e(2⁻³³)、Cus、√A(2⁻¹⁹)、toe、fit、AODO | ✅ 一致（W10 22-bit 右对齐正确） |
+| SF3 | Cic、Ω0、Cis、i0、Crc、ω、Ω̇、IODE、IDOT | ✅ 一致 |
+| SF4/5 历书 | `δi = i0 − 0.30` semicircles | ✅ 已由 `P0-1` 修复，并有解包单测 |
+
+- **候选根因（待短采验证）**：`bit_at()` 的 page 序列为 `(frame_index + PRN) mod 25 + 1`，每颗星每帧只发 1 个 SF4/5 历书页，因此单星 **page18/25 约每 25 帧（750 s）才出现一次**；而 `SIGNAL_ENGINE_GUIDE.md` 要求“每 30 s 帧都含可解 page18/25，否则手机冷启动极慢或 `eph=0`”。
+- 现状：SF1–3 每帧都在播，理论上 30–60 s 可解星历；但 2026-11-28/29 的 Mi 10 GPS 长采出现 `eph=0`，与 page18/25 稀疏、接收机等待 UTC/iono 校验的行为吻合。
+- **下一步（M2-4 规定）**：批跑结束后仅做 **1 次 ≤150 s GPS L1 短采 + `adb logcat`**，确认高通 HAL 是否因 page18/25/UTC 缺失而拒收；在拿到 logcat/单元测试证据前**不修改 LNAV 编码**。
+
+---
+
 ## 1. 2026-11-28 · 屏蔽箱双接收机联动实测（Mi 10 + UB482 `COM5`）
 
 在同一屏蔽箱安全射频环境下，先以 `receiver_probe.py ub482` 新增 `COM5` 串口支持（含 `reset` 清缓存、`#OBSVMA`/`#BESTPOSA`/`#*EPHEMA` 解析），随后串行发射 5 个主频信号并同步双端采集：

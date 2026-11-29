@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-29` · 基线提交：`e30951c` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-29` · 基线提交：`3956995` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -19,8 +19,8 @@
 
 - **[M4-1 · P0] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号 · 零射频立即可做）**：在服务器纯离线批跑 10 个静态 PASS 信号的 240–300 s 动态轨迹（跑完即删 rf.iq），校验位移≥1 km 且末点 3D 误差≤100 m，刷齐 11/11 全动态 PASS，不占手机或 UB482。
 - **[M5-1 · P1] Web 控制台多 SDR 能力联动与 stream_storage 告警**：接入 GET /api/v1/devices 校验频段/采样率/增益并禁用未实现驱动；LaunchDock 展示 stream_storage=shm|disk 告警并补 Vitest 单测。
-- **[M2-3 · P1] Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测**：先离线完成 python/ttff_runner.py 编排脚本与单测；手机 USB 恢复且屏蔽箱就绪后，对稳过 3 信号各跑 10 次冷启动统计 TTFF/hAcc。
-- **[M2-4 · P1] Mi 10 GPS L1 eph=0/el=0 纯诊断（禁盲改与长时发射）**：离线对照 IS-GPS-200 审计 lnav.rs SF1–3 与 Page 18/25，再仅做 1 次 ≤150 s 短采 + logcat 抓包定位高通 HAL 拒收原因。
+- **[M2-3 · P1] Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测**：ttff_runner.py 与 7 例 mock 单测已完成，试点 BDS 45.9 s；3×10 批跑已后台启动（BDS/GAL/GLO，每轮 reboot + 静态 loop + 190 s 采集 + try/finally 停发）。
+- **[M2-4 · P1] Mi 10 GPS L1 eph=0/el=0 纯诊断（禁盲改与长时发射）**：离线审计已完成：SF1–SF3 与 IS-GPS-200 一致，page18/25 单星约 750 s 才出现一次（候选根因）；待批跑结束做 1 次 ≤150 s 短采 + logcat，未改 LNAV。
 - **[M3-5 · P2] UB482 主→副频短间隙交接工具 + E1/QZSS 离线 ICD 核查**：编写 ub482_handover.py 验证 B1I→B3I/B2I、G1→G2、L1→L2C；离线对比 E1 CBOC/CS25 与 QZSS 协议字段，禁止 CONFIG SIGNALGROUP。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
@@ -61,6 +61,8 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-29 | M2-3 · 自动冷启动 runner + mock 单测 | python/ttff_runner.py | ✅ 自动 reboot→静态 loop 发射→GNSScope 采集→try/finally 停发→TTFF 评分；7 例 mock 单测，试点 BDS TTFF 45.9 s；3×10 批跑已启动 |
+| 2026-11-29 | M2-4 · GPS LNAV 离线审计 | 只读 | ✅ SF1–SF3 字段与 IS-GPS-200 一致（δi 已修）；发现 page18/25 单星约 750 s 才出现一次，列为候选根因，待 150 s 短采 + logcat 验证 |
 | 2026-11-29 | M2-3 · Mi 10 TTFF/hAcc 今日日志回放 | ttff_bench.py | ✅ BDS 33 s / hAcc P50 8.92 m；GAL 82 s / 5.46 m；GLO 59–61 s / 3.79 m（锚点 session_start，TTFF 为上限）；4×10 批量待执行 |
 | 2026-11-29 | M3 · UB482 E1/QZSS/B3I 止损 | COM5 / 55–120 s 预热 | ⛔ E1 5.0M/20.46M、QZSS 2.5M/5.0M、B3I 20.46M 均 0 观测；需主副频交接工具或接收机对比，暂停盲调 |
 | 2026-11-29 | M3-5 · UB482 GLONASS G1 预热后 3D Fix | COM5 / 10 Msps / 55 s 预热 | ✅ BESTPOSA=SOL_COMPUTED/SINGLE 8/8，55.75581491,37.61728554,113.84 m，GST RMS 3.54 m；确认此前 INSUFFICIENT_OBS/负伪距为锁定前瞬态，预热 55 s 后 OBSVMA psr 正常正值 |
