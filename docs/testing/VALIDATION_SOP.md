@@ -70,6 +70,19 @@ python python/ttff_bench.py --log path\to\pulled\logs --tag gps_l1_01 `
 - TTFF 以首个 `fix>=3`（缺字段时才看 `solution=="3d"` / `location_fix` / `gga_fix`）为准；hAcc 取首 Fix 后 `--stable-s` 窗口内 `location.hacc_m` 的 P50/P90/Max，缺失字段返回 `null` 并给出原因。
 - 退出码 0 表示所有选中会话均 Fix 且不超过 `--max-ttff-s`，1 表示失败；4 信号 × 10 次冷启动汇总写入 `out/ttff_bench/`（不入库）。
 
+### 2.4 GNSS-SDR 动态批跑 (`scripts/validate_dynamic_batch.sh`)
+
+```bash
+ssh gnss-b210 'cd /home/emba/workspace/gnss/app && \
+  ./scripts/validate_dynamic_batch.sh \
+  --signals BDS_B1I,GPS_L5,GAL_E5A,BDS_B3I,GPS_L2C \
+  --work /tmp/val_dyn --out out/gnss_sdr_dyn'
+```
+
+- 每个信号生成 120 s 静态 + 平滑加速/90° 转弯/减速动态 IQ；脚本从 `First fix` 到 `Last fix` 计算**跟踪位移**，要求 ≥1000 m 且末点 3D ≤100 m，逐信号删除 `rf.iq`。
+- 高动态仍滞后时可设 `SPEED_MPS=8 ./scripts/validate_dynamic_batch.sh --signals <sig>` 做低速对比（同一信号最多 2 次，保留原始日志）。
+- 结果写 `out/gnss_sdr_dyn/results.ndjson`；不含任何 TX 操作，可随时离线复跑。
+
 ---
 
 ## 3. Unicore UB482 硬件验证（本地串口 `COM5` / TCP `5001`）

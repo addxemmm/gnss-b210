@@ -71,7 +71,7 @@
 ---
 
 ### `M5-2` · C++ `SdrSink` 第二个非 UHD 驱动：`HackrfSink` 条件编译实现与单测（P2）
-- **目标与当前状态**：🟡 待开发。目前 `cpp/gnss-tx/src/sdr_sink.cpp` 中仅 `uhd` 可用，其余 5 款规划驱动均返回未实现异常；先落地最简洁的 `HackrfSink` 验证多驱动架构可插拔闭环。
+- **目标与当前状态**：✅ **完成（条件编译 + 纯函数单测）**：`HackrfSink` 仅在 `GNSS_TX_ENABLE_HACKRF=ON` 且找到 libhackrf 时编译；默认 UHD 构建与行为零回归；无 libhackrf 时 `--driver hackrf` 返回明确编译提示；后端保持 `status="planned"` 并在 notes 说明。
 - **涉及文件 / 符号**：
   - 新增 `cpp/gnss-tx/src/hackrf_sink.hpp`、`cpp/gnss-tx/src/hackrf_sink.cpp`
   - `cpp/gnss-tx/src/sdr_sink.cpp`、`cpp/gnss-tx/src/options.cpp`、`cpp/gnss-tx/CMakeLists.txt`
@@ -129,7 +129,7 @@
 ### `M3-5` · UB482 主→副频交接 & E1/QZSS 离线 ICD 审计 + `45 dB` 默认增益复核（P1/P2）
 - **目标与当前状态**：
   - ✅ **Part A (`G1→G2`) 已成立**：`python/ub482_handover.py` 实测 `G1` 预热 75 s（4 历元）后 `13.659 s` 间隙切 `G2`，副频带起 **7 颗 G2 观测（16 历元，正常正 `psr`）**。`ub482_handover.py` 已补上 `require_primary=True` 熔断避免主频 0 观测空转副频。
-  - 🟡 **Part B（纯离线代码审计，当前推荐做）**：`Galileo E1` 与 `QZSS L1` 在 UB482 上均能解星历（`#GALEPHEMA` / `#GPSEPHEMA 34/35`）但 `OBSVMA=0`，需纯离线对照 ICD 查明原因。
+  - ✅ **Part B（纯离线代码审计）已完成**：CBOC 分量符号、CS25 25 chips/100 ms、I/NAV 同步/奇偶页/SISA/DVS/HS、QZSS PRN 193–202 码与健康字均未发现比特级 ICD 违规（详见 `EVIDENCE_LOG.md` 0.12）；UB482 的 E1/QZSS `OBSVMA=0` 不能由这些字段解释，未改编码。
   - 🟡 **Part C（屏蔽箱短测，含 `45 dB` 增益链路复核）**：`17e8054` 已将全平台默认增益从 `85–89.75 dB` 下调至 **`45 dB`**，硬件测试前必先抽检实际 C/N0 是否足够锁定。
 - **涉及文件 / 符号**：
   - `python/ub482_handover.py`、`python/tests/test_ub482_handover.py`

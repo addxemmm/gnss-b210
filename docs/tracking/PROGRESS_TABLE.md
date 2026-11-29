@@ -17,9 +17,7 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M4-1b · P0] 用平滑动态轨迹重跑 GNSS-SDR 4 项 partial（冲刺 11/11 PASS · 零射频立即可做）**：dynamic_trajectory.py 已修复 15G 速度阶跃并增加 66 例单测保护；在服务器重跑 BDS B1I / GPS L5 / GAL E5A / BDS B3I（兼复核 GPS L2C 位移），补齐 11/11 全静+动 PASS。
-- **[M5-2 · P1] 实现第二个非 UHD SDR 驱动（HackrfSink 条件编译与单测 · 纯代码立即可做）**：按 SDR_ABSTRACTION.md 在 cpp/gnss-tx 实现 HackrfSink（GNSS_TX_ENABLE_HACKRF）、convert_sc16_to_sc8 饱和量化与 CTest，确保 uhd 零回归。
-- **[M3-5 Part B · P1] UB482 E1 / QZSS 解星历却 OBS=0 离线 ICD 协议审计（纯只读分析）**：对照 Galileo OS SIS ICD 与 IS-QZSS-PNT 审计 galileo.rs（CBOC E1B/E1C 符号、CS25 二次码极性、SISA/DVS/HS）与 QZSS 健康字/PRN 映射，给出明确协议对比结论。
+- **[M4-1b · P0] 用平滑动态轨迹重跑 GNSS-SDR 4 项 partial（冲刺 11/11 PASS · 零射频立即可做）**：平滑轨迹动态批跑进行中：BDS B1I / GPS L5 / GAL E5A / BDS B3I / GPS L2C；门禁末点 3D ≤100 m 且起末位移 ≥1000 m。
 - **[M3-5b · P2] 屏蔽箱短测：新默认 45 dB 增益链路复核 + UB482 B1I→B3I/B2I & L1→L2C 交接**：确认 default gain=45 dB 下 Mi 10/UB482 仍能稳定 42+ dB-Hz 锁定（不足则恢复各信号推荐 85 dB）；UB482 主频稳定后执行短间隙副频交接。
 - **[M4-2 · P2] B210 TX→RX 全频段传导回环校准脚本与实测（物理衰减链确认前置）**：可先离线完成 python/loopback_cal.py + mock 单测；待用户亲手确认 TX0→≥30–40 dB 衰减→RX0 后实测 8 频段平坦度与频偏。
 
@@ -61,6 +59,8 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-29 | M5-2 · HackrfSink 条件编译 | C++ / CMake / CTest | ✅ sc16→sc8 纯函数 + 5 边界断言；HackrfSink 仅在 GNSS_TX_ENABLE_HACKRF=ON 且有 libhackrf 时编译；默认 UHD 构建与 --driver uhd 零回归；无库时 --driver hackrf 明确提示 |
+| 2026-11-29 | M3-5 Part B · Galileo/QZSS 离线 ICD 审计 | 只读 | ✅ CBOC E1B/E1C 符号、CS25/100 ms、I/NAV 同步/奇偶页/SISA/DVS/HS、QZSS PRN/健康字均无明确违规；未改编码 |
 | 2026-11-29 | M4-1 / M3-5 / M5-1 审校与缺陷修复 | python + web + bash | ✅ 修复 dynamic_trajectory.py 15G 阶跃速度与急转弯（改平滑余弦加减速+弯道+收尾停稳）；修复 validate_dynamic_batch.sh 用起点→末点位移校验消除 First-fix 离群误算；ub482_handover.py 新增 primary_no_obs 熔断；Web LaunchDock 补全越界禁用与 SHM tmpfs 徽标；python 66 passed / web 11 passed + build OK |
 | 2026-11-29 | 进度总表信号分组与频点内联 | render_progress.py | ✅ 16 信号按 GPS → Galileo → BeiDou → GLONASS → QZSS 重排（B2I 回到 B1I/B2I/B3I 组，G2 紧随 G1）；信号列内联显示频点，移除独立频点列 |
 | 2026-11-29 | M5-1 · Web 多 SDR 能力联动与磁盘回落告警 | web + Vitest | ✅ getDevices() + deviceCapabilities 校验 freq/fs/gain/channel，越界告警并阻止启动；面板显示当前/规划驱动；LaunchDock 显示 stream_storage=disk 风险；npm test 11 passed、build OK |

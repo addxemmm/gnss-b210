@@ -90,6 +90,19 @@ public:
 
 控制面通过 `GET /api/v1/devices` 向前端暴露当前活跃驱动与已注册驱动的能力边界（同时保留既有响应字段向后兼容），并在拉起 `gnss-tx` 时显式传入 `--driver`、`--channel`、`--args serial=...` 与 `--mcr`。前端 `lib/deviceCapabilities.ts` 对该响应做 `freq/sample_rate/gain/tx_channel` 校验，越界时在 `RfTunePanel` 告警并阻止 `startQuickSim`；规划的 HackRF/bladeRF/Pluto/LimeSDR/X310 在面板中标注“未实现”。`QuickSession.stream_storage` 为 `disk` 时 `LaunchDock` 显示 underflow 风险告警。
 
+### 3.1 HackRF One 条件编译（M5-2）
+
+- `src/hackrf_convert.hpp`：纯函数 `sc16_to_sc8()` / `convert_sc16_to_sc8()`，右移 8 bit 并钳位 `[-128,127]`；`tests/test_hackrf_convert.cpp` 覆盖 0、±满量程与 I/Q 交织边界。
+- `src/hackrf_sink.{hpp,cpp}`：能力声明 `1 MHz–6 GHz / 2–20 Msps / 0–47 dB / 1 TX channel`，`configure()` 设置 rate、bandwidth、freq、TX VGA，`run()` 分块 `hackrf_transfer`。
+- 构建：
+  ```bash
+  cmake -S cpp/gnss-tx -B cpp/build -DGNSS_TX_ENABLE_HACKRF=ON
+  cmake --build cpp/build -j8
+  ctest --test-dir cpp/build --output-on-failure
+  ```
+  只有找到 `libhackrf` 时才编译 sink；缺库时 CMake 给 warning，默认 UHD 构建保持正常，`--driver hackrf` 返回明确“not compiled”提示。
+- `backend/app/services/sdr.py` 在无实体 HackRF 前保持 `status="planned"`，`notes` 说明条件编译驱动已提供。
+
 ---
 
 ## 4. 多 SDR 硬件能力对比表

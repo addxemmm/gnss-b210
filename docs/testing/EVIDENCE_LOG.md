@@ -212,6 +212,27 @@
 
 ---
 
+## 0.12 2026-11-29 M3-5 Part B · Galileo / QZSS 离线 ICD 审计（未发射、未改码）
+
+对照 Galileo OS SIS ICD v2.1 与 IS-QZSS-PNT，只读检查实现：
+
+| 检查项 | 实现位置 | 结论 |
+|---|---|---|
+| E1B/E1C CBOC(6,1,1/11) 分量符号 | `gnss-synth/src/plan.rs` `Subcarrier::CbocB/C` | ✅ E1B = α·sc(1.023) + β·sc(6.138)，E1C = α·sc(1.023) − β·sc(6.138) |
+| CS25 二次码长度/极性/100 ms 对齐 | `galileo_codes.rs::e1c_secondary`；`plan.rs` `GalileoPilotSecondary { chip_ms: 4.0 }` | ✅ 25 chips，逻辑 1→−1/0→+1，25×4 ms = 100 ms 周期 |
+| I/NAV 页同步字 | `galileo.rs::INAV_SYNC = 0101100000` | ✅ 与 ICD 10-bit 同步模式一致 |
+| I/NAV 奇偶页/30 s 页序 | `page_symbols()`、`E1_WORD_ALLOCATION`、奇偶页 SSP | ✅ 2 s 页、30 s 循环、even/odd part 450/500 symbols 结构正确 |
+| SISA | `GalileoEph::sisa_index()` 8-bit | ✅ 按米值映射到 8-bit SISA |
+| DVS / HS | `galileo.rs` Table 44 布局：E5b_HS@67、E1B_HS@69、E5b_DVS@71、E1B_DVS@72 | ✅ RINEX health 位掩码映射正确 |
+| QZSS PRN 193–202 C/A 码 | `ca.rs::QZSS_INITIAL_G2` / `ca_code_qzss()` | ✅ 按 IS-QZSS-PNT Table 3.2.2-2 初始 G2，非 GPS 1–10 码 |
+| QZSS 健康字/告警位 | `lnav.rs` QZSS 历书页 health=0；HOW alert/A-S=0 | ✅ 台架默认健康；`--qzss-ignore-health` 仅影响星历健康 |
+| QZSS PRN/Doppler 映射 | truth/QZSS 193–202；UB482 `#GPSEPHEMA` 记 34/35 | ✅ 映射与观测一致；UB482 无 PVT 属接收机侧行为 |
+
+- **结论**：未发现 Galileo E1 CBOC/CS25/I-NAV 或 QZSS L1 C/A 的明确比特级 ICD 违规；UB482 E1/QZSS 的 `OBSVMA=0` 不能由这些字段解释。按任务要求**不修改已通过 GNSS-SDR/Mi 10 的编码**，后续只做接收机/射频侧对比。
+- 无新增测试（纯审计）；原始代码位置见上表。
+
+---
+
 ## 1. 2026-11-28 · 屏蔽箱双接收机联动实测（Mi 10 + UB482 `COM5`）
 
 在同一屏蔽箱安全射频环境下，先以 `receiver_probe.py ub482` 新增 `COM5` 串口支持（含 `reset` 清缓存、`#OBSVMA`/`#BESTPOSA`/`#*EPHEMA` 解析），随后串行发射 5 个主频信号并同步双端采集：

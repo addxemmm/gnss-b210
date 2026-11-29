@@ -15,6 +15,7 @@ OUT="${OUT_DIR:-$REPO_ROOT/out/gnss_sdr_dyn}"
 RINEX="${RINEX:-$(ls -t /home/emba/workspace/gnss/library/ephemeris/*/nav.rnx 2>/dev/null | head -1)}"
 DISP_MIN=1000
 TOLERANCE_M=100
+SPEED_MPS="${SPEED_MPS:-15}"
 
 SIGNALS_FILTER=""
 while [ $# -gt 0 ]; do
@@ -63,7 +64,7 @@ while IFS='|' read -r sig fs freq lat lon alt dur flags; do
   echo "=== $sig (${dur}s, fs=$fs) ==="
   start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   end_pos=$(python3 "$REPO_ROOT/python/dynamic_trajectory.py" \
-    --lat "$lat" --lon "$lon" --alt "$alt" --duration "$dur" --out "$dir/trajectory.csv") || {
+    --lat "$lat" --lon "$lon" --alt "$alt" --duration "$dur" --speed "$SPEED_MPS" --out "$dir/trajectory.csv") || {
       echo "$sig: trajectory failed" >&2; overall=1; continue; }
   end_lat=$(echo "$end_pos" | cut -d, -f1)
   end_lon=$(echo "$end_pos" | cut -d, -f2)

@@ -535,7 +535,7 @@
       "title": "UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）",
       "status": "partial",
       "acceptance": "M3-1/2/3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；GLO G1 预热 55 s PASS（3.54 m）；G1→G2 交接带起 7 星 G2；SIGNALGROUP 永久禁用",
-      "note": "3/16 主频 PASS（GPS L1 5.2 m / BDS B1I 4.2 m / GLO G1 3.54 m），G1→G2 交接证实 13.7 s gap 可带起 7 颗 G2 观测；待 B1I→B3I/B2I、L1→L2C 交接及 E1/QZSS 离线 ICD 审计"
+      "note": "3/16 主频 PASS（GPS L1 5.2 m / BDS B1I 4.2 m / GLO G1 3.54 m），G1→G2 交接证实 13.7 s gap 可带起 7 颗 G2 观测；待 B1I→B3I/B2I、L1→L2C 交接及 E1/QZSS 离线 ICD 审计；Part B 离线 ICD 审计完成：CBOC/CS25/I-NAV/QZSS 未见比特级违规，未改码"
     },
     {
       "id": "M4",
@@ -551,7 +551,7 @@
       "title": "Web 控制台多 SDR 能力联动与第二个非 UHD 驱动实现",
       "status": "partial",
       "acceptance": "前端接入 /api/v1/devices 能力边界拦截；C++ SdrSink 新增一个实际驱动及单测",
-      "note": "M5-1 已完成并加固（能力越界禁点启动 + gainMin/txChannels 联动 + SHM/disk 状态徽标，Vitest 11 passed + build OK）；待 M5-2 HackrfSink 条件编译实现"
+      "note": "M5-1 完成（能力门禁/磁盘告警）；M5-2 HackrfSink 条件编译 + CTest 完成，默认 UHD 零回归，无硬件时后端保持 planned"
     },
     {
       "id": "M6",
@@ -563,6 +563,18 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-29",
+      "item": "M5-2 · HackrfSink 条件编译",
+      "mode": "C++ / CMake / CTest",
+      "result": "✅ sc16→sc8 纯函数 + 5 边界断言；HackrfSink 仅在 GNSS_TX_ENABLE_HACKRF=ON 且有 libhackrf 时编译；默认 UHD 构建与 --driver uhd 零回归；无库时 --driver hackrf 明确提示"
+    },
+    {
+      "date": "2026-11-29",
+      "item": "M3-5 Part B · Galileo/QZSS 离线 ICD 审计",
+      "mode": "只读",
+      "result": "✅ CBOC E1B/E1C 符号、CS25/100 ms、I/NAV 同步/奇偶页/SISA/DVS/HS、QZSS PRN/健康字均无明确违规；未改编码"
+    },
     {
       "date": "2026-11-29",
       "item": "M4-1 / M3-5 / M5-1 审校与缺陷修复",
@@ -803,19 +815,7 @@
       "id": "M4-1b",
       "priority": "P0",
       "title": "用平滑动态轨迹重跑 GNSS-SDR 4 项 partial（冲刺 11/11 PASS · 零射频立即可做）",
-      "detail": "dynamic_trajectory.py 已修复 15G 速度阶跃并增加 66 例单测保护；在服务器重跑 BDS B1I / GPS L5 / GAL E5A / BDS B3I（兼复核 GPS L2C 位移），补齐 11/11 全静+动 PASS。"
-    },
-    {
-      "id": "M5-2",
-      "priority": "P1",
-      "title": "实现第二个非 UHD SDR 驱动（HackrfSink 条件编译与单测 · 纯代码立即可做）",
-      "detail": "按 SDR_ABSTRACTION.md 在 cpp/gnss-tx 实现 HackrfSink（GNSS_TX_ENABLE_HACKRF）、convert_sc16_to_sc8 饱和量化与 CTest，确保 uhd 零回归。"
-    },
-    {
-      "id": "M3-5 Part B",
-      "priority": "P1",
-      "title": "UB482 E1 / QZSS 解星历却 OBS=0 离线 ICD 协议审计（纯只读分析）",
-      "detail": "对照 Galileo OS SIS ICD 与 IS-QZSS-PNT 审计 galileo.rs（CBOC E1B/E1C 符号、CS25 二次码极性、SISA/DVS/HS）与 QZSS 健康字/PRN 映射，给出明确协议对比结论。"
+      "detail": "平滑轨迹动态批跑进行中：BDS B1I / GPS L5 / GAL E5A / BDS B3I / GPS L2C；门禁末点 3D ≤100 m 且起末位移 ≥1000 m。"
     },
     {
       "id": "M3-5b",
