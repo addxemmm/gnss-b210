@@ -147,6 +147,11 @@ void validate_options(const Options& opts) {
         const std::string supported =
             "active: " + format_driver_list(active_driver_names()) +
             "; planned: " + format_driver_list(planned_driver_names());
+        if (opts.driver == "hackrf") {
+            throw UsageError(
+                "HackRF driver is not compiled in; rebuild gnss-tx with "
+                "-DGNSS_TX_ENABLE_HACKRF=ON and libhackrf installed");
+        }
         if (is_planned_driver(opts.driver)) {
             throw UsageError("driver '" + opts.driver +
                              "' is planned but not yet implemented (" + supported + ")");
