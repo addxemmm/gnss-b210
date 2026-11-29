@@ -128,7 +128,7 @@
 ### `M3-4` / `M3-5` · UB482 Galileo E1 / GLONASS G1 / QZSS 解出星历却 `OBSVMA=0` 根因排查
 > **2026-11-28 复核修正**：`#OBSVMA` 的 `;N` 是**跟踪观测数**（V2 R3.2 §7.3.2），不是 PVT 使用数；`ub482/ub482.log` 中 GSV 可见系统从未在 OBSVMA 中缺失。`;0` 等价于“本历元没有任何跟踪星”。因此先按 `M3-6` 步骤 1 区分 **实时星历** 与 **NVM 缓存回读**（`reset` 会重载 Flash 星历），再判断是采集锁定还是伪距有效位问题；**禁止**用 `SIGNALGROUP` 解释此现象。
 >
-> **2026-11-28 Step 1 实测（GLO G1，零配置）**：基线 `GLOEPHEMA=0`；发射后 `GLOEPHEMA=8`、`$GLGSV` 8 星、`#OBSVMA` 观测数 8、C/N0 46.8，但 `BESTPOSA=INSUFFICIENT_OBS / soln_svs=0`。原始 OBSVMA 的 `psr=-40,614,994.595 m`（负值）、`status=0x08191c24`（按 Table 1-62 伪距/载波位均有效）。→ 星历为实时解码，跟踪正常，**根因在 GLONASS 伪距/时标链路**，下一步做 `psr` vs `truth.range_m` 逐历元比对与主副频交接。
+> **2026-11-29 复测结论**：GLO G1 在预热 **55 s** 后 `BESTPOSA=SOL_COMPUTED/SINGLE`（8/8 星，`55.75581491,37.61728554,113.84 m`，`GST RMS 3.54 m`）→ **PASS**。此前的 `OBSVMA=0`/负伪距是**锁定建立前瞬态**，不是 `SIGNALGROUP`、NVM 缓存或伪距定义问题；UB482 非 GPS 系统需先预热约 55 s 再判定。剩余 E1 / QZSS / B3I 按此流程重测。
 - **目标与当前状态**：🟡 已证实可解星历，观测/PVT 链路待查：
   - **GLO G1**：`loop=false`（489 uf）曾锁定 6/6 星出莫斯科 ~8 m 平面坐标（标 `VARIANCE`）；`/dev/shm`（2 uf）刷新 6 条 `#GLOEPHEMA`（`toe=538218`），`OBSVMA=0`。
   - **GAL E1**：`5/20.46 Msps` 刷新 `#GALEPHEMA` PRN 26/33（`toe=538800`, `FINE` 时标），`OBSVMA=0`。

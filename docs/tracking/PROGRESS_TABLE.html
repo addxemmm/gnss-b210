@@ -154,7 +154,7 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 ace9138</span>
+      <span class="chip">16 信号 · 基线 dc95166</span>
       <span class="chip">单测 Rust 269 / BE 247 / Py 46 / Web 8</span>
     </div>
   </header>
@@ -163,7 +163,7 @@
     <div class="stat"><div class="label">代码实现</div><div class="value">16 / 16</div><div class="hint">全部单系统信号</div><div class="bar"><span style="width:100%"></span></div></div>
     <div class="stat"><div class="label">自研自检</div><div class="value">16 / 16</div><div class="hint">码 / 电文 / 相关峰</div><div class="bar"><span style="width:100%"></span></div></div>
     <div class="stat accent"><div class="label">GNSS-SDR 静态</div><div class="value">11 / 16</div><div class="hint">文件级 PASS（另 5 个无接收链）</div><div class="bar"><span style="width:69%"></span></div></div>
-    <div class="stat"><div class="label">UB482 静态</div><div class="value">2 / 16</div><div class="hint">已过：GPS L1 C/A · BeiDou B1I（授权 10 项）</div><div class="bar"><span style="width:20%"></span></div></div>
+    <div class="stat"><div class="label">UB482 静态</div><div class="value">3 / 16</div><div class="hint">已过：GPS L1 C/A · BeiDou B1I · GLONASS G1 C/A（授权 10 项）</div><div class="bar"><span style="width:30%"></span></div></div>
     <div class="stat"><div class="label">Mi 10 静态</div><div class="value">4 / 16</div><div class="hint">已过：GPS L1 / Galileo E1 / BeiDou B1I / GLONASS G1（支持 8 项）</div><div class="bar"><span style="width:100%"></span></div></div>
     <div class="stat"><div class="label">Mi 10 动态</div><div class="value">4 / 16</div><div class="hint">600 s 路线 PASS 4/4；M2 推进 900 s &amp; 走停转弯</div><div class="bar"><span style="width:100%"></span></div></div>
   </section>
@@ -183,8 +183,8 @@
         <div class="ndet">GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 950 s eph=0/无 Fix 已止损，转短时/HAL 诊断，不再长时发射。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M3-5 · P1</span><span>UB482 GLO psr ≈ −2×truth 根因与主副频交接</span></div>
-        <div class="ndet">核对 OBSVMA 伪距定义/时标，做 B1I→B3I、G1→G2 交接；禁止 CONFIG SIGNALGROUP / freset / saveconfig。</div>
+        <div class="ntop"><span class="tag part">M3-4 · P1</span><span>UB482 E1 / QZSS / B3I 按 55 s 预热流程重测</span></div>
+        <div class="ndet">GLO G1 已验证：预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；此前 INSUFFICIENT_OBS 为锁定前瞬态。其余系统沿用预热流程，禁止 SIGNALGROUP/freset/saveconfig。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M4-1 · P2</span><span>GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）</span></div>
@@ -363,16 +363,16 @@
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>手机不支持</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>手机不支持</small></div></div></td>
             <td class="note"><b>GNSS-SDR 文件级 PASS；UB482 单发 120 s OBS=0；CONFIG SIGNALGROUP 已证伪且禁止执行，待 B1I→B3I 主副频短时交接</b><br><span class="next">下一步：M3-5: B1I→B3I 交接实验；M4: GNSS-SDR 动态</span></td>
           </tr>
-          <tr class="sig-row" data-sys="GLONASS" data-phone="pass" data-phone-dyn="pass" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
+          <tr class="sig-row" data-sys="GLONASS" data-phone="pass" data-phone-dyn="pass" data-ub482="pass" data-ub482-dyn="partial" data-sdr="pass">
             <td class="num">13</td>
             <td class="left"><div class="signal">GLONASS G1 C/A</div><div class="sys">GLONASS · min 10.0 Msps / MCR 40</div></td>
             <td class="freq">1602.0</td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10.1 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>6 星 VARIANCE / shm 6 星历；Step1 OBSVMA=8 但 psr≈−2R</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 SOL_COMPUTED · GST 3.54 m（预热 55 s）</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 · 3D Fix</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600 s · h 8.4 m · 900 s h 7.2 m</small></div></div></td>
-            <td class="note"><b>Mi 10 静/动 + M2-2 走停转弯 PASS（361 历元，h 2.5 m）+ M2-1 900 s 849 历元 / h 7.2 m / 0 uf；UB482 Step1 观测 8 但 psr=−2×truth，PVT 拒绝</b><br><span class="next">下一步：M3-5: UB482 GLONASS psr 2× 根因与主副频交接；M2-3: TTFF</span></td>
+            <td class="note"><b>Mi 10 静/动 + M2-2 走停转弯 PASS（361 历元，h 2.5 m）+ M2-1 900 s 849 历元 / h 7.2 m / 0 uf；UB482 GLO 预热 55 s 后 8/8 SOL_COMPUTED，GST 3.54 m</b><br><span class="next">下一步：M3-4/5: E1/QZSS/B3I 按 55 s 预热流程重测；M2-3: TTFF</span></td>
           </tr>
           <tr class="sig-row" data-sys="QZSS" data-phone="fail" data-phone-dyn="fail" data-ub482="fail" data-ub482-dyn="na" data-sdr="na">
             <td class="num">14</td>
@@ -450,7 +450,7 @@
           <tr>
             <td class="num"><b>M3</b> · P1</td>
             <td class="left"><b>UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）</b><br><span class="next">Step 1 实测：GLO 基线 GLOEPHEMA=0，发射后 8（live）、GLGSV/OBSVMA=8，但 psr 为负且 PVT INSUFFICIENT_OBS；已排除 SIGNALGROUP/缓存/未锁星，下一步 PSR-vs-truth 与主副频交接</span></td>
-            <td class="note">M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；Step1 确认 GLO 为 live 星历 + 8 星观测但 psr≈−2×truth；SIGNALGROUP 前提已证伪并禁用，待 psr/时标与主副频交接</td>
+            <td class="note">M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；GLO G1 预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；SIGNALGROUP 已证伪禁用，剩余 E1/QZSS/B3I 按预热流程重测</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
           <tr>
@@ -492,6 +492,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-11-29</td>
+            <td class="left"><b>M3-5 · UB482 GLONASS G1 预热后 3D Fix</b></td>
+            <td>COM5 / 10 Msps / 55 s 预热</td>
+            <td class="note">✅ BESTPOSA=SOL_COMPUTED/SINGLE 8/8，55.75581491,37.61728554,113.84 m，GST RMS 3.54 m；确认此前 INSUFFICIENT_OBS/负伪距为锁定前瞬态，预热 55 s 后 OBSVMA psr 正常正值</td>
+          </tr>
           <tr>
             <td class="num">2026-11-28</td>
             <td class="left"><b>M2-1 · GPS L1 950 s 复测（止损）</b></td>
