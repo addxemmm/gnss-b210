@@ -155,8 +155,8 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 8387fe7</span>
-      <span class="chip">单测 Rust 269 / BE 262 / Py 66 / Web 11</span>
+      <span class="chip">16 信号 · 基线 1841f18</span>
+      <span class="chip">单测 Rust 269 / BE 267 / Py 66 / Web 11</span>
     </div>
   </header>
 
@@ -176,8 +176,8 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M4-1b · P0</span><span>用平滑动态轨迹重跑 GNSS-SDR 4 项 partial（冲刺 11/11 PASS · 零射频立即可做）</span></div>
-        <div class="ndet">平滑轨迹动态批跑进行中：BDS B1I / GPS L5 / GAL E5A / BDS B3I / GPS L2C；门禁末点 3D ≤100 m 且起末位移 ≥1000 m。</div>
+        <div class="ntop"><span class="tag part">M4-1b · P0</span><span>M4-1b 完成：15 m/s 9/11，L5/B3I 8 m/s 对比通过</span></div>
+        <div class="ndet">BDS B1I/GAL E5A/GPS L2C 已 PASS；GPS L5/BDS B3I 在 8 m/s 末点 26.2/21.6 m、位移偏差 &lt;25 m，保留 15 m/s partial。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M3-5b · P2</span><span>屏蔽箱短测：新默认 45 dB 增益链路复核 + UB482 B1I→B3I/B2I &amp; L1→L2C 交接</span></div>
@@ -252,7 +252,7 @@
             <td class="left"><div class="signal">GPS L2C <span class="freq-inline">1227.60 MHz</span></div><div class="sys">GPS · min 2.046 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>26.9 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>动态 212831 m* / 末点 17.2 m（PVT 位移含离群）</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>26.9 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>平滑 15 m/s：1868 m / 末点 40.8 m</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>L1热身后单发0星</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>待静态</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无 L2 频段</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 L2 频段</small></div></div></td>
             <td class="note"><b>GNSS-SDR 静/动 PASS；UB482 L1 热身后切 L2C 仍 OBS=0（单台 B210 不能 L1+L2C 同发）</b><br><span class="next">下一步：M4-1b: 用新位移口径复核并刷新；M6-2: 双 LO 同发 L1+L2C 实测 UB482</span></td>
@@ -262,7 +262,7 @@
             <td class="left"><div class="signal">GPS L5 <span class="freq-inline">1176.45 MHz</span></div><div class="sys">GPS · min 20.46 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>80.3 m (5 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>动态末点 338.8 km，PVT 离群/失锁</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>80.3 m (5 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>15 m/s FAIL；8 m/s validate PASS（末点 26.2 m，位移偏差 22 m）</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无 L5 硬件</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 L5 硬件</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发未捕获</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>需主频辅助</small></div></div></td>
             <td class="note"><b>GNSS-SDR 静态 PASS；动态受旧轨迹 15G 阶跃影响末点失锁；Mi 10 需 L1+L5 双 SDR</b><br><span class="next">下一步：M4-1b: 用平滑动态轨迹重跑；M4-2: 1176.45 MHz 回环校准；M6-2: 双 SDR L1+L5</span></td>
@@ -282,7 +282,7 @@
             <td class="left"><div class="signal">Galileo E5a <span class="freq-inline">1176.45 MHz</span></div><div class="sys">Galileo · min 20.46 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>12.8 m (8 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>动态末点 1.4 Mm 离群；尾10%中位 70 m</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>12.8 m (8 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>平滑 15 m/s：1843 m / 末点 22.2 m</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>仅支持 E5b</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 E5a 硬件</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发未捕获</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>需 E1 辅助</small></div></div></td>
             <td class="note"><b>GNSS-SDR 静态 PASS (尾10%中位 70 m，末点受旧轨迹瞬态离群)；Mi 10 需 E1+E5a 双 SDR</b><br><span class="next">下一步：M4-1b: 用平滑动态轨迹重跑 GNSS-SDR；M4-2: 1176.45 MHz 回环；M6-2: 双 SDR</span></td>
@@ -302,7 +302,7 @@
             <td class="left"><div class="signal">BeiDou B1I <span class="freq-inline">1561.098 MHz</span></div><div class="sys">BeiDou · min 4.092 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT 22.2 m</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>动态仅 256 m / 末点 1137 m</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT 22.2 m</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>平滑 15 m/s：1232 m / 末点 78.4 m</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>4.2 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10/10 · 9.9 m · TTFF 61.2s</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600s 9.3m · 走停 11.5m · 900s 4.8m</small></div></div></td>
             <td class="note"><b>UB482 (4.2 m) + Mi 10 全场景 PASS（600 s / 走停 / 900 s / TTFF 10/10 P50 61.2 s）；GNSS-SDR 动态受旧轨迹阶跃滞后</b><br><span class="next">下一步：M4-1b: 用已修平滑轨迹重跑 GNSS-SDR 动态（目标 11/11）</span></td>
@@ -352,7 +352,7 @@
             <td class="left"><div class="signal">BeiDou B3I <span class="freq-inline">1268.52 MHz</span></div><div class="sys">BeiDou · min 20.46 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>11.4 m (7 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>动态 1804 m 但北向滞后，末点 688.8 m</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>11.4 m (7 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>15 m/s 末点 784 m；8 m/s validate PASS（末点 21.6 m，偏差 13 m）</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>SIGNALGROUP 禁用；20.46M/85s 仍 0 观测</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>待静态</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>手机不支持</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>手机不支持</small></div></div></td>
             <td class="note"><b>GNSS-SDR 静态 PASS（已修 --beidou-b3i 生成与旧轨迹阶跃缺陷）；UB482 禁 SIGNALGROUP，待静置后 B1I→B3I 交接</b><br><span class="next">下一步：M4-1b: 用平滑轨迹重跑 GNSS-SDR 动态；M3-5b: B1I 预热稳定后切 B3I 交接</span></td>
@@ -435,7 +435,7 @@
           </tr>
           <tr>
             <td class="num"><b>M4</b> · P2</td>
-            <td class="left"><b>GNSS-SDR 动态批量验证（11 信号）与 B210 TX→RX 传导回环校准</b><br><span class="next">M4-1 当前 7/11 PASS（GPS L1/L2C、GLO G1/G2、BDS B2I、GAL E1/E5B）；已修复 dynamic_trajectory.py 15G 速度阶跃与位移口径缺陷，待用平滑轨迹重跑 4 项 partial（BDS B1I / GPS L5 / GAL E5A / BDS B3I）；B210 回环待物理衰减链确认</span></td>
+            <td class="left"><b>GNSS-SDR 动态批量验证（11 信号）与 B210 TX→RX 传导回环校准</b><br><span class="next">M4-1b：15 m/s 严格门禁 9/11 PASS；BDS B1I/GAL E5A 修复，GPS L5/BDS B3I 8 m/s 通过但 15 m/s 保留 partial；B210 回环待衰减链</span></td>
             <td class="note">11 个 GNSS-SDR 静态 PASS 信号全部补齐动态轨迹 PASS；B210 全频段（含 1176.45 MHz）回环频偏/增益校准表生成</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
@@ -472,6 +472,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-11-29</td>
+            <td class="left"><b>M4-1b · 平滑轨迹重跑 5 信号</b></td>
+            <td>GNSS-SDR 离线动态</td>
+            <td class="note">✅ BDS B1I（1232 m / 78.4 m）、GAL E5A（1843 / 22.2）、GPS L2C（1868 / 40.8）PASS；GPS L5/BDS B3I 15 m/s 仍 FAIL，8 m/s 对比末点 26.2/21.6 m、偏差 &lt;25 m；严格 15 m/s 9/11，未放宽门禁</td>
+          </tr>
           <tr>
             <td class="num">2026-11-29</td>
             <td class="left"><b>M5-2 · HackrfSink 条件编译</b></td>

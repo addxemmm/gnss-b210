@@ -49,7 +49,7 @@
 ## Track A · 零射频 / 纯离线与平台工程任务卡（立即可执行）
 
 ### `M4-1` / `M4-1b` · 用平滑动态轨迹补齐其余 4 项 GNSS-SDR 动态验收（P0 · 首项任务）
-- **目标与当前状态**：🟡 **7/11 PASS**（`GPS L1CA/L2C`、`GLO G1/G2`、`BDS B2I`、`GAL E1/E5B` 已动态 PASS）；剩余 4 项 `partial`（`BDS_B1I`、`GPS_L5`、`GAL_E5A`、`BDS_B3I`）。
+- **目标与当前状态**：🟡 **9/11 PASS（15 m/s 严格门禁）**：新增 `BDS B1I`（1231.9 m / 78.4 m）与 `GAL E5A`（1843.4 m / 22.2 m）动态 PASS，`GPS L2C` 新位移口径 PASS（1868.4 m / 40.8 m）。`GPS L5`、`BDS B3I` 15 m/s 仍 FAIL；8 m/s 对比 `validate_iq.sh` PASS（末点 26.2 m / 21.6 m，位移偏差 <25 m），保留 partial 并记录速度条件。
   - **2026-11-29 下午审校已修复两条脚本根因**：
     1. 修复 `python/dynamic_trajectory.py` 原先将总时间 `t` 误作段内时间导致 `t=120.1 s` 出现 15 G 速度阶跃和急转弯的问题，改为平滑余弦加减速 + 90° 缓转弯 + 终点平滑停稳（最大加速度 ≤ 3.0 m/s²）；
     2. 修复 `scripts/validate_dynamic_batch.sh` 用 `First fix → Last fix` 算位移受冷启离群点误导的问题，改为 `起点 → Last fix` 真实追踪位移 + 校验误差/期望位移一致。

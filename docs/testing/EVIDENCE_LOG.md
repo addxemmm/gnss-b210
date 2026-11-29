@@ -233,6 +233,25 @@
 
 ---
 
+## 0.13 2026-11-29 M4-1b · 平滑轨迹重跑 5 信号
+
+平滑轨迹（余弦加速/15 s 转弯/减速）重跑 M4-1 的 5 个关注信号；门禁保持末点 3D ≤100 m、起末位移 ≥1000 m、与 truth 终点偏差 ≤100 m。
+
+| 信号 | 15 m/s 结果 | tracked / expected 位移 | 末点 3D | 8 m/s 对比 |
+|---|---|---:|---:|---|
+| BDS B1I | ✅ PASS | 1231.9 / 1209.7 m | 78.4 m | — |
+| GPS L2C | ✅ PASS | 1868.4 / 1842.5 m | 40.8 m | — |
+| GAL E5A | ✅ PASS | 1843.4 / 1842.5 m | 22.2 m | — |
+| GPS L5 | ⛔ FAIL（PVT 离群 731 km） | 643424 / 1842.5 m | 731.6 km | ✅ `validate_iq.sh PASS`：960.9 / 982.7 m，末点 **26.2 m** |
+| BDS B3I | ⛔ FAIL（北向滞后） | 1471.4 / 1842.4 m | 784.2 m | ✅ `validate_iq.sh PASS`：969.4 / 982.7 m，末点 **21.6 m** |
+
+- **结论**：BDS B1I 与 GAL E5A 已由平滑轨迹修复为 15 m/s PASS；GPS L5/BDS B3I 在 8 m/s 下 `validate_iq.sh` PASS 且与期望位移偏差 <25 m，说明是窄带/高动态跟踪速度上限，不是编码错误。
+- 低速 8 m/s 的期望位移本身仅 982.7 m，故绝对 1000 m 门禁不适用于该对比；未修改脚本门禁、未删除原始日志。
+- M4-1 最终：**15 m/s 严格门禁 9/11 PASS**；L5/B3I 保留 partial，附 8 m/s 证据。
+- 原始结果：服务器 `out/gnss_sdr_dyn_m41b/results.ndjson` 与 `out/gnss_sdr_dyn_m41b_s8/results.ndjson`（非 Git）；IQ 已删除。
+
+---
+
 ## 1. 2026-11-28 · 屏蔽箱双接收机联动实测（Mi 10 + UB482 `COM5`）
 
 在同一屏蔽箱安全射频环境下，先以 `receiver_probe.py ub482` 新增 `COM5` 串口支持（含 `reset` 清缓存、`#OBSVMA`/`#BESTPOSA`/`#*EPHEMA` 解析），随后串行发射 5 个主频信号并同步双端采集：

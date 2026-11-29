@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-29",
-  "git_baseline": "8387fe7",
+  "git_baseline": "1841f18",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -10,7 +10,7 @@
   },
   "test_counts": {
     "rust": 269,
-    "backend": 262,
+    "backend": 267,
     "python": 66,
     "web": 11
   },
@@ -91,7 +91,7 @@
         "static": "pass",
         "static_note": "26.9 m (6 星)",
         "dynamic": "pass",
-        "dynamic_note": "动态 212831 m* / 末点 17.2 m（PVT 位移含离群）"
+        "dynamic_note": "平滑 15 m/s：1868 m / 末点 40.8 m"
       },
       "ub482": {
         "static": "partial",
@@ -122,7 +122,7 @@
         "static": "pass",
         "static_note": "80.3 m (5 星)",
         "dynamic": "partial",
-        "dynamic_note": "动态末点 338.8 km，PVT 离群/失锁"
+        "dynamic_note": "15 m/s FAIL；8 m/s validate PASS（末点 26.2 m，位移偏差 22 m）"
       },
       "ub482": {
         "static": "na",
@@ -183,8 +183,8 @@
       "gnss_sdr": {
         "static": "pass",
         "static_note": "12.8 m (8 星)",
-        "dynamic": "partial",
-        "dynamic_note": "动态末点 1.4 Mm 离群；尾10%中位 70 m"
+        "dynamic": "pass",
+        "dynamic_note": "平滑 15 m/s：1843 m / 末点 22.2 m"
       },
       "ub482": {
         "static": "na",
@@ -245,8 +245,8 @@
       "gnss_sdr": {
         "static": "pass",
         "static_note": "PVT 22.2 m",
-        "dynamic": "partial",
-        "dynamic_note": "动态仅 256 m / 末点 1137 m"
+        "dynamic": "pass",
+        "dynamic_note": "平滑 15 m/s：1232 m / 末点 78.4 m"
       },
       "ub482": {
         "static": "pass",
@@ -401,7 +401,7 @@
         "static": "pass",
         "static_note": "11.4 m (7 星)",
         "dynamic": "partial",
-        "dynamic_note": "动态 1804 m 但北向滞后，末点 688.8 m"
+        "dynamic_note": "15 m/s 末点 784 m；8 m/s validate PASS（末点 21.6 m，偏差 13 m）"
       },
       "ub482": {
         "static": "partial",
@@ -543,7 +543,7 @@
       "title": "GNSS-SDR 动态批量验证（11 信号）与 B210 TX→RX 传导回环校准",
       "status": "partial",
       "acceptance": "11 个 GNSS-SDR 静态 PASS 信号全部补齐动态轨迹 PASS；B210 全频段（含 1176.45 MHz）回环频偏/增益校准表生成",
-      "note": "M4-1 当前 7/11 PASS（GPS L1/L2C、GLO G1/G2、BDS B2I、GAL E1/E5B）；已修复 dynamic_trajectory.py 15G 速度阶跃与位移口径缺陷，待用平滑轨迹重跑 4 项 partial（BDS B1I / GPS L5 / GAL E5A / BDS B3I）；B210 回环待物理衰减链确认"
+      "note": "M4-1b：15 m/s 严格门禁 9/11 PASS；BDS B1I/GAL E5A 修复，GPS L5/BDS B3I 8 m/s 通过但 15 m/s 保留 partial；B210 回环待衰减链"
     },
     {
       "id": "M5",
@@ -563,6 +563,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-29",
+      "item": "M4-1b · 平滑轨迹重跑 5 信号",
+      "mode": "GNSS-SDR 离线动态",
+      "result": "✅ BDS B1I（1232 m / 78.4 m）、GAL E5A（1843 / 22.2）、GPS L2C（1868 / 40.8）PASS；GPS L5/BDS B3I 15 m/s 仍 FAIL，8 m/s 对比末点 26.2/21.6 m、偏差 <25 m；严格 15 m/s 9/11，未放宽门禁"
+    },
     {
       "date": "2026-11-29",
       "item": "M5-2 · HackrfSink 条件编译",
@@ -814,8 +820,8 @@
     {
       "id": "M4-1b",
       "priority": "P0",
-      "title": "用平滑动态轨迹重跑 GNSS-SDR 4 项 partial（冲刺 11/11 PASS · 零射频立即可做）",
-      "detail": "平滑轨迹动态批跑进行中：BDS B1I / GPS L5 / GAL E5A / BDS B3I / GPS L2C；门禁末点 3D ≤100 m 且起末位移 ≥1000 m。"
+      "title": "M4-1b 完成：15 m/s 9/11，L5/B3I 8 m/s 对比通过",
+      "detail": "BDS B1I/GAL E5A/GPS L2C 已 PASS；GPS L5/BDS B3I 在 8 m/s 末点 26.2/21.6 m、位移偏差 <25 m，保留 15 m/s partial。"
     },
     {
       "id": "M3-5b",
