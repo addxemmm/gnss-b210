@@ -47,7 +47,7 @@
 ## Track A · 零射频 / 纯离线与平台工程任务卡（立即可执行）
 
 ### `M4-1` · 补齐其余 10 个 GNSS-SDR 静态 PASS 信号的动态轨迹验收（P0 · 首项任务）
-- **目标与当前状态**：🟡 待执行（离线脚本，**不需要手机 / UB482 / USRP TX**，在 `ssh gnss-b210` 上可直接闭环完成）。当前 `gnss_sdr.dynamic` 仅 `Galileo E1` 为 `pass`，其余 10 项静态 PASS 信号均为 `partial`。
+- **目标与当前状态**：🟡 **7/11 PASS**：GPS L1/L2C、GLO G1/G2、BDS B2I、GAL E1/E5B 动态通过；BDS B1I（256 m/1137 m）、GPS L5（末点离群）、GAL E5A（末点离群，尾10% 70 m）、BDS B3I（北向滞后 688.8 m）保留 partial。脚本已修复 here-string 被 stdin 消耗与 `--beidou-b3i` 缺 `--beidou` 两处问题。
 - **前置条件**：确认服务器 `gnss-sim` 为最新构建、`/tmp` 有 ≥15 GB 临时空间（单个 20.46 Msps 300 s 文件约 24.5 GB！**必须跑完一个删一个 IQ 文件**，严禁 10 个并存占满 `/tmp`）。
 - **涉及文件 / 符号**：
   - `scripts/validate_iq.sh`（支持 `--truth` 与末次/最晚 TOW 3D 误差检查）

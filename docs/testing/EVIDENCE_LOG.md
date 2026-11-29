@@ -189,6 +189,29 @@
 
 ---
 
+## 0.11 2026-11-29 M4-1 · GNSS-SDR 动态批量验证（10 信号）
+
+脚本：`scripts/validate_dynamic_batch.sh`（120 s 静态 + 15 m/s 加速/90° 转弯，逐信号生成→验证→删除 IQ）；门禁：末点 3D ≤100 m 且跟踪位移 ≥1000 m。
+
+| 信号 | 动态结果 | 跟踪位移 | 末点 3D | 备注 |
+|---|---|---:|---:|---|
+| GPS L1 C/A | ✅ PASS | 1338 m | 9.8 m | |
+| GPS L2C | ✅ PASS | 212831 m* | 17.2 m | *PVT 含离群，末点正常 |
+| GPS L5 | ⛔ FAIL | 136542 m* | 338.8 km | 末点严重离群/失锁 |
+| GLONASS G1 | ✅ PASS | 1333 m | 13.6 m | |
+| GLONASS G2 | ✅ PASS | 1337 m | 4.9 m | |
+| BeiDou B1I | ⛔ FAIL | 256 m | 1137 m | PVT 未随轨迹北移 |
+| BeiDou B2I | ✅ PASS | 1266 m | 51.4 m | 基带等效链 |
+| BeiDou B3I | ⛔ FAIL | 1804 m | 688.8 m | 北向滞后；已修 `--beidou-b3i` 生成参数 |
+| Galileo E5a | ⛔ FAIL | 1.21 Mm* | 1.41 Mm | 末点离群；尾 10% 中位 70 m |
+| Galileo E5b | ✅ PASS | 1941 m | 14.2 m | |
+
+- 加上此前已 PASS 的 Galileo E1，动态合计 **7/11**；4 项保留 `partial`，未放宽 100 m 门禁。
+- BDS B3I 首次为 `generation rc=1`（缺 `--beidou`），修复后重跑仍动态 FAIL；BDS B1I/L5/E5A 为 PVT 离群或跟踪滞后，属接收链/动态参数问题，需后续单独调 PLL/DLL 或轨迹速度。
+- 原始日志：服务器 `out/gnss_sdr_dyn/results.ndjson` 与各信号 `validate.log`（非 Git）；单次 IQ 已删除。
+
+---
+
 ## 1. 2026-11-28 · 屏蔽箱双接收机联动实测（Mi 10 + UB482 `COM5`）
 
 在同一屏蔽箱安全射频环境下，先以 `receiver_probe.py ub482` 新增 `COM5` 串口支持（含 `reset` 清缓存、`#OBSVMA`/`#BESTPOSA`/`#*EPHEMA` 解析），随后串行发射 5 个主频信号并同步双端采集：

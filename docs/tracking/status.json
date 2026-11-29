@@ -11,7 +11,7 @@
   "test_counts": {
     "rust": 269,
     "backend": 262,
-    "python": 61,
+    "python": 64,
     "web": 8
   },
   "signals": [
@@ -28,8 +28,8 @@
       "gnss_sdr": {
         "static": "pass",
         "static_note": "PVT",
-        "dynamic": "partial",
-        "dynamic_note": "未单独跑"
+        "dynamic": "pass",
+        "dynamic_note": "动态 1338 m / 末点 9.8 m"
       },
       "ub482": {
         "static": "pass",
@@ -90,8 +90,8 @@
       "gnss_sdr": {
         "static": "pass",
         "static_note": "26.9 m (6 星)",
-        "dynamic": "partial",
-        "dynamic_note": "未跑"
+        "dynamic": "pass",
+        "dynamic_note": "动态 212831 m* / 末点 17.2 m（PVT 位移含离群）"
       },
       "ub482": {
         "static": "partial",
@@ -122,7 +122,7 @@
         "static": "pass",
         "static_note": "80.3 m (5 星)",
         "dynamic": "partial",
-        "dynamic_note": "未跑"
+        "dynamic_note": "动态末点 338.8 km，PVT 离群/失锁"
       },
       "ub482": {
         "static": "na",
@@ -184,7 +184,7 @@
         "static": "pass",
         "static_note": "12.8 m (8 星)",
         "dynamic": "partial",
-        "dynamic_note": "未跑"
+        "dynamic_note": "动态末点 1.4 Mm 离群；尾10%中位 70 m"
       },
       "ub482": {
         "static": "na",
@@ -214,8 +214,8 @@
       "gnss_sdr": {
         "static": "pass",
         "static_note": "36.5 m (6 星)",
-        "dynamic": "partial",
-        "dynamic_note": "未跑"
+        "dynamic": "pass",
+        "dynamic_note": "动态 1941 m / 末点 14.2 m"
       },
       "ub482": {
         "static": "partial",
@@ -246,7 +246,7 @@
         "static": "pass",
         "static_note": "PVT 22.2 m",
         "dynamic": "partial",
-        "dynamic_note": "未跑"
+        "dynamic_note": "动态仅 256 m / 末点 1137 m"
       },
       "ub482": {
         "static": "pass",
@@ -370,7 +370,7 @@
         "static": "pass",
         "static_note": "11.4 m (7 星)",
         "dynamic": "partial",
-        "dynamic_note": "未跑"
+        "dynamic_note": "动态 1804 m 但北向滞后，末点 688.8 m"
       },
       "ub482": {
         "static": "partial",
@@ -400,8 +400,8 @@
       "gnss_sdr": {
         "static": "pass",
         "static_note": "10.1 m (6 星)",
-        "dynamic": "partial",
-        "dynamic_note": "未跑"
+        "dynamic": "pass",
+        "dynamic_note": "动态 1333 m / 末点 13.6 m"
       },
       "ub482": {
         "static": "pass",
@@ -462,8 +462,8 @@
       "gnss_sdr": {
         "static": "pass",
         "static_note": "25.9 m (7 星)",
-        "dynamic": "partial",
-        "dynamic_note": "未跑"
+        "dynamic": "pass",
+        "dynamic_note": "动态 1337 m / 末点 4.9 m"
       },
       "ub482": {
         "static": "partial",
@@ -493,8 +493,8 @@
       "gnss_sdr": {
         "static": "pass",
         "static_note": "66.7 m* (基带等效)",
-        "dynamic": "partial",
-        "dynamic_note": "未跑"
+        "dynamic": "pass",
+        "dynamic_note": "动态 1266 m / 末点 51.4 m"
       },
       "ub482": {
         "static": "partial",
@@ -543,7 +543,7 @@
       "title": "GNSS-SDR 动态批量验证（其余 10 信号）与 B210 TX→RX 传导回环校准",
       "status": "partial",
       "acceptance": "11 个 GNSS-SDR 静态 PASS 信号全部补齐动态轨迹 PASS；B210 全频段（含 1176.45 MHz）回环频偏/增益校准表生成",
-      "note": "无需手机/UB482 或可独立在服务器闭环执行"
+      "note": "M4-1 动态批跑完成：7/11 PASS（GPS L1/L2C、GLO G1/G2、BDS B2I、GAL E1/E5B）；BDS B1I、GPS L5、GAL E5A、BDS B3I 保留 partial 证据；B210 回环仍待衰减链"
     },
     {
       "id": "M5",
@@ -563,6 +563,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-29",
+      "item": "M4-1 · GNSS-SDR 动态批量验证",
+      "mode": "10 信号离线动态 IQ",
+      "result": "✅ 7/11 动态 PASS（GPS L1/L2C、GLO G1/G2、BDS B2I、GAL E1/E5B）；BDS B1I、GPS L5、GAL E5A、BDS B3I 保留 partial；门禁未放宽"
+    },
     {
       "date": "2026-11-29",
       "item": "默认 TX 增益下调至 45 dB",
@@ -784,20 +790,14 @@
     {
       "id": "M4-1",
       "priority": "P0",
-      "title": "GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号 · 零射频立即可做）",
-      "detail": "在服务器纯离线批跑 10 个静态 PASS 信号的 240–300 s 动态轨迹（跑完即删 rf.iq），校验位移≥1 km 且末点 3D 误差≤100 m，刷齐 11/11 全动态 PASS，不占手机或 UB482。"
+      "title": "GNSS-SDR 动态补测（7/11 PASS，剩余 4 项 partial）",
+      "detail": "GPS L1/L2C、GLO G1/G2、BDS B2I、GAL E1/E5B 已通过；BDS B1I、GPS L5、GAL E5A、BDS B3I 保留 100 m 门禁失败证据，后续单独调 PLL/DLL 或轨迹速度。"
     },
     {
       "id": "M5-1",
       "priority": "P1",
       "title": "Web 控制台多 SDR 能力联动与 stream_storage 告警",
       "detail": "接入 GET /api/v1/devices 校验频段/采样率/增益并禁用未实现驱动；LaunchDock 展示 stream_storage=shm|disk 告警并补 Vitest 单测。"
-    },
-    {
-      "id": "M3-5",
-      "priority": "P2",
-      "title": "UB482 主→副频短间隙交接工具 + E1/QZSS 离线 ICD 核查",
-      "detail": "编写 ub482_handover.py 验证 B1I→B3I/B2I、G1→G2、L1→L2C；离线对比 E1 CBOC/CS25 与 QZSS 协议字段，禁止 CONFIG SIGNALGROUP。"
     }
   ]
 }
