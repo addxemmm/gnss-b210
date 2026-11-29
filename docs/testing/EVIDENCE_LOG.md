@@ -94,6 +94,10 @@
 - **2026-11-29 复测（关键修正）**：同一 GLO 信号发射 120 s，先预热 **55 s** 再采集 60 s，`receiver_probe ub482` 得到 **`SOL_COMPUTED/SINGLE`、`svs=8 / soln=8`、`55.75581491,37.61728554,113.84 m`、`GST RMS 3.54 m` → PASS**；同期 `OBSVMA=8`、`GLOEPHEMA=8`。
   - 另一次预热 80 s 后的原始 OBSVMA 显示 `psr=19.9–23.8 Mm`（与 truth 19.8–23.7 Mm 一致，正值），`adr` 为负，符合历史正常记录。
   - 因此 10:19 的“`psr≈−2×truth`”是**锁定建立前的瞬态/错误锁定**，不是稳定的伪距定义问题；UB482 GLO 需要约 55 s 预热后再判定，早期 `INSUFFICIENT_OBS` 不应作为硬件失败结论。
+- **2026-11-29 E1 两次短测（止损）**：
+  - 5.0 Msps / 预热 55 s：`GALEPHEMA=0`，`$G*GSV`/OBSVMA 均 0，`BESTPOSA=INSUFFICIENT_OBS`。
+  - 20.46 Msps / 预热 85 s：仅 `GALEPHEMA=1`（实时解出 1 条），`OBSVMA=0`、0 可见星、无 PVT。
+  - 结论：UB482 对自研 E1（CBOC/E1B+E1C）尚未建立稳定跟踪；按 2 次止损停止调参，转 QZSS/B3I 或接收机对比，不再盲改 E1 编码。
 
 ---
 

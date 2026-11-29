@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-28",
-  "git_baseline": "dc95166",
+  "git_baseline": "93b1ce9",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -416,7 +416,7 @@
         "dynamic_note": "600 s · h 8.4 m · 900 s h 7.2 m"
       },
       "summary": "Mi 10 静/动 + M2-2 走停转弯 PASS（361 历元，h 2.5 m）+ M2-1 900 s 849 历元 / h 7.2 m / 0 uf；UB482 GLO 预热 55 s 后 8/8 SOL_COMPUTED，GST 3.54 m",
-      "next_action": "M3-4/5: E1/QZSS/B3I 按 55 s 预热流程重测；M2-3: TTFF"
+      "next_action": "M3-4/5: QZSS/B3I 按 55 s 预热流程；E1 暂停调参；M2-3: TTFF"
     },
     {
       "index": 14,
@@ -534,8 +534,8 @@
       "priority": "P1",
       "title": "UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）",
       "status": "partial",
-      "acceptance": "M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；GLO G1 预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；SIGNALGROUP 已证伪禁用，剩余 E1/QZSS/B3I 按预热流程重测",
-      "note": "Step 1 实测：GLO 基线 GLOEPHEMA=0，发射后 8（live）、GLGSV/OBSVMA=8，但 psr 为负且 PVT INSUFFICIENT_OBS；已排除 SIGNALGROUP/缓存/未锁星，下一步 PSR-vs-truth 与主副频交接"
+      "acceptance": "M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；GLO G1 预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；SIGNALGROUP 已证伪禁用；E1 两次试测 0 星已止损，剩余 QZSS/B3I",
+      "note": "GLO G1 预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m），早期负 psr 为锁定前瞬态；E1 5.0M/55s 与 20.46M/85s 均 0 观测，已止损；下一步 QZSS/B3I 与主副频交接"
     },
     {
       "id": "M4",
@@ -724,8 +724,8 @@
     {
       "id": "M3-4",
       "priority": "P1",
-      "title": "UB482 E1 / QZSS / B3I 按 55 s 预热流程重测",
-      "detail": "GLO G1 已验证：预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；此前 INSUFFICIENT_OBS 为锁定前瞬态。其余系统沿用预热流程，禁止 SIGNALGROUP/freset/saveconfig。"
+      "title": "UB482 QZSS / B3I 按 55 s 预热流程重测（E1 暂停）",
+      "detail": "GLO G1 已验证：预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；E1 5.0M/55s 与 20.46M/85s 均 0 观测，暂停调参。QZSS/B3I 沿用预热流程，禁止 SIGNALGROUP/freset/saveconfig。"
     },
     {
       "id": "M4-1",

@@ -154,7 +154,7 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 dc95166</span>
+      <span class="chip">16 信号 · 基线 93b1ce9</span>
       <span class="chip">单测 Rust 269 / BE 247 / Py 46 / Web 8</span>
     </div>
   </header>
@@ -183,8 +183,8 @@
         <div class="ndet">GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 950 s eph=0/无 Fix 已止损，转短时/HAL 诊断，不再长时发射。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M3-4 · P1</span><span>UB482 E1 / QZSS / B3I 按 55 s 预热流程重测</span></div>
-        <div class="ndet">GLO G1 已验证：预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；此前 INSUFFICIENT_OBS 为锁定前瞬态。其余系统沿用预热流程，禁止 SIGNALGROUP/freset/saveconfig。</div>
+        <div class="ntop"><span class="tag part">M3-4 · P1</span><span>UB482 QZSS / B3I 按 55 s 预热流程重测（E1 暂停）</span></div>
+        <div class="ndet">GLO G1 已验证：预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；E1 5.0M/55s 与 20.46M/85s 均 0 观测，暂停调参。QZSS/B3I 沿用预热流程，禁止 SIGNALGROUP/freset/saveconfig。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M4-1 · P2</span><span>GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）</span></div>
@@ -372,7 +372,7 @@
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10.1 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>未跑</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 SOL_COMPUTED · GST 3.54 m（预热 55 s）</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待测</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 · 3D Fix</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600 s · h 8.4 m · 900 s h 7.2 m</small></div></div></td>
-            <td class="note"><b>Mi 10 静/动 + M2-2 走停转弯 PASS（361 历元，h 2.5 m）+ M2-1 900 s 849 历元 / h 7.2 m / 0 uf；UB482 GLO 预热 55 s 后 8/8 SOL_COMPUTED，GST 3.54 m</b><br><span class="next">下一步：M3-4/5: E1/QZSS/B3I 按 55 s 预热流程重测；M2-3: TTFF</span></td>
+            <td class="note"><b>Mi 10 静/动 + M2-2 走停转弯 PASS（361 历元，h 2.5 m）+ M2-1 900 s 849 历元 / h 7.2 m / 0 uf；UB482 GLO 预热 55 s 后 8/8 SOL_COMPUTED，GST 3.54 m</b><br><span class="next">下一步：M3-4/5: QZSS/B3I 按 55 s 预热流程；E1 暂停调参；M2-3: TTFF</span></td>
           </tr>
           <tr class="sig-row" data-sys="QZSS" data-phone="fail" data-phone-dyn="fail" data-ub482="fail" data-ub482-dyn="na" data-sdr="na">
             <td class="num">14</td>
@@ -449,8 +449,8 @@
           </tr>
           <tr>
             <td class="num"><b>M3</b> · P1</td>
-            <td class="left"><b>UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）</b><br><span class="next">Step 1 实测：GLO 基线 GLOEPHEMA=0，发射后 8（live）、GLGSV/OBSVMA=8，但 psr 为负且 PVT INSUFFICIENT_OBS；已排除 SIGNALGROUP/缓存/未锁星，下一步 PSR-vs-truth 与主副频交接</span></td>
-            <td class="note">M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；GLO G1 预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；SIGNALGROUP 已证伪禁用，剩余 E1/QZSS/B3I 按预热流程重测</td>
+            <td class="left"><b>UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）</b><br><span class="next">GLO G1 预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m），早期负 psr 为锁定前瞬态；E1 5.0M/55s 与 20.46M/85s 均 0 观测，已止损；下一步 QZSS/B3I 与主副频交接</span></td>
+            <td class="note">M3-1/M3-2/M3-3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；GLO G1 预热 55 s 后 8/8 SOL_COMPUTED（GST 3.54 m）；SIGNALGROUP 已证伪禁用；E1 两次试测 0 星已止损，剩余 QZSS/B3I</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
           <tr>
