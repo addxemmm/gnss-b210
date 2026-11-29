@@ -73,7 +73,7 @@ while IFS='|' read -r sig fs freq lat lon alt dur flags; do
   "$SIM" --rinex "$RINEX" --start "$start" --retime --retime-to "$start" \
     --duration "$dur" --fs "$fs" --freq "$freq" --out "$dir" \
     --trajectory "$dir/trajectory.csv" --cn0 50 --elev-mask 5 --max-sat 12 \
-    $flags >"$dir/generate.log" 2>&1
+    $flags >"$dir/generate.log" 2>&1 </dev/null
   gen_rc=$?
   if [ $gen_rc -ne 0 ] || [ ! -f "$dir/rf.iq" ]; then
     echo "$sig: generation failed rc=$gen_rc" >&2
@@ -83,7 +83,7 @@ while IFS='|' read -r sig fs freq lat lon alt dur flags; do
 
   "$REPO_ROOT/scripts/validate_iq.sh" "$dir/rf.iq" --signal "$sig" --fs "$fs" \
     --truth "$dir/truth.csv" --lat "$end_lat" --lon "$end_lon" --alt "$end_alt" \
-    --tolerance-m "$TOLERANCE_M" --timeout 1800 >"$dir/validate.log" 2>&1
+    --tolerance-m "$TOLERANCE_M" --timeout 1800 >"$dir/validate.log" 2>&1 </dev/null
   val_rc=$?
 
   python3 - "$sig" "$dir/validate.log" "$val_rc" "$DISP_MIN" "$TOLERANCE_M" <<'PY' >> "$RESULTS"
