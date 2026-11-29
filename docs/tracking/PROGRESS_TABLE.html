@@ -141,7 +141,7 @@
   <header class="hero">
     <div>
       <h1>GNSS-B210 开发 / 适配 / 验证总表</h1>
-      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 2026-11-28</p>
+      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 2026-11-29</p>
       <div class="hero-links">
         <a href="BACKLOG.md">任务卡 BACKLOG</a>
         <a href="../testing/EVIDENCE_LOG.md">实测证据 EVIDENCE_LOG</a>
@@ -154,7 +154,7 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 827ed0d</span>
+      <span class="chip">16 信号 · 基线 e30951c</span>
       <span class="chip">单测 Rust 269 / BE 247 / Py 46 / Web 8</span>
     </div>
   </header>
@@ -175,20 +175,24 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M2-1 · P0</span><span>Mi 10 跨分块 900 s（BDS / GAL / GLO 通过，GPS 止损）</span></div>
-        <div class="ndet">BDS 803 历元 (h 4.8 m, 1 uf)、GAL 811 (2.2 m, 0 uf)、GLO 849 (7.2 m, 0 uf) 已完成；GPS 950 s 复测 eph=0/无 Fix，GPS 长时尝试已止损，M2-1 以 3/4 收口。</div>
+        <div class="ntop"><span class="tag part">M4-1 · P0</span><span>GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号 · 零射频立即可做）</span></div>
+        <div class="ndet">在服务器纯离线批跑 10 个静态 PASS 信号的 240–300 s 动态轨迹（跑完即删 rf.iq），校验位移≥1 km 且末点 3D 误差≤100 m，刷齐 11/11 全动态 PASS，不占手机或 UB482。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M2-2 · P0</span><span>Mi 10 走停转弯仅剩 GPS L1 C/A</span></div>
-        <div class="ndet">GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 950 s eph=0/无 Fix 已止损，转短时/HAL 诊断，不再长时发射。</div>
+        <div class="ntop"><span class="tag part">M5-1 · P1</span><span>Web 控制台多 SDR 能力联动与 stream_storage 告警</span></div>
+        <div class="ndet">接入 GET /api/v1/devices 校验频段/采样率/增益并禁用未实现驱动；LaunchDock 展示 stream_storage=shm|disk 告警并补 Vitest 单测。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M3-4 · P2</span><span>UB482 E1/QZSS/B3I 需主副频交接工具（已止损）</span></div>
-        <div class="ndet">GLO 已验证预热 55 s 可 8/8 Fix；E1 5.0M/55s、20.46M/85s，QZSS 2.5M/55s、5M/120s，B3I 20.46M/85s 均 0 观测，暂停调参。下一步实现 B1I→B3I / E1→E5b 短间隙交接或接收机对比，禁止 SIGNALGROUP。</div>
+        <div class="ntop"><span class="tag part">M2-3 · P1</span><span>Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测</span></div>
+        <div class="ndet">先离线完成 python/ttff_runner.py 编排脚本与单测；手机 USB 恢复且屏蔽箱就绪后，对稳过 3 信号各跑 10 次冷启动统计 TTFF/hAcc。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M4-1 · P2</span><span>GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）</span></div>
-        <div class="ndet">纯离线批跑，不占手机/UB482。</div>
+        <div class="ntop"><span class="tag part">M2-4 · P1</span><span>Mi 10 GPS L1 eph=0/el=0 纯诊断（禁盲改与长时发射）</span></div>
+        <div class="ndet">离线对照 IS-GPS-200 审计 lnav.rs SF1–3 与 Page 18/25，再仅做 1 次 ≤150 s 短采 + logcat 抓包定位高通 HAL 拒收原因。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M3-5 · P2</span><span>UB482 主→副频短间隙交接工具 + E1/QZSS 离线 ICD 核查</span></div>
+        <div class="ndet">编写 ub482_handover.py 验证 B1I→B3I/B2I、G1→G2、L1→L2C；离线对比 E1 CBOC/CS25 与 QZSS 协议字段，禁止 CONFIG SIGNALGROUP。</div>
       </div>
     </div>
   </section>

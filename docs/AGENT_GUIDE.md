@@ -69,6 +69,6 @@
 
 1. **BlackSDR B210 mini FPGA 绝对保护**：`/usr/share/uhd/images/usrp_b210_fpga.bin` 的 MD5 **必须始终为 `f8a3511c7a2a5d13ed07a494b49c874e`**。**严禁**执行 `uhd_images_downloader`、`apt upgrade uhd-host` 或覆写该镜像。
 2. **禁止无确认真实发射与无衰减环回**：默认 `--dry-run`；真发仅允许在用户明确授权、屏蔽箱或 ≥40 dB 传导衰减链 + DC Block 条件下进行（`serial=2548123`、`type=b200`）；严禁将约 `+20 dBm` 的 B210 TX 无衰减直连 RX。
-3. **UB482 配置保护**：**严禁执行 `freset` 或随意执行 `saveconfig`**；实验性配置（如双参 `CONFIG SIGNALGROUP`）用完立刻还原。
+3. **UB482 配置保护**：**严禁执行 `freset`、随意执行 `saveconfig` 或执行 `CONFIG SIGNALGROUP`**（`CONFIG SIGNALGROUP` 为 Nebulas-IV 指令，在 UB482 上不可回滚）。
 4. **时标与坐标统一**：核心层内部统一使用 **WGS84 / ECEF** 与连续 **GPS 时标**（BDT 落后 GPS 14 s，换算 `toc`/`toe` 先转 BDT）；GCJ-02 与本地时区仅允许在前端显示层转换。
 5. **单步专注与 2 次失败止损**：一次聚焦一张任务卡，不擅自重构无关模块；同一问题连续修正 2 次仍失败或发现设计假设不成立时，**立即停止、保存现场日志并向用户报告**。

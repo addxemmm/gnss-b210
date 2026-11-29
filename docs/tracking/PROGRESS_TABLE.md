@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-28` · 基线提交：`827ed0d` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-29` · 基线提交：`e30951c` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,10 +17,11 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M2-1 · P0] Mi 10 跨分块 900 s（BDS / GAL / GLO 通过，GPS 止损）**：BDS 803 历元 (h 4.8 m, 1 uf)、GAL 811 (2.2 m, 0 uf)、GLO 849 (7.2 m, 0 uf) 已完成；GPS 950 s 复测 eph=0/无 Fix，GPS 长时尝试已止损，M2-1 以 3/4 收口。
-- **[M2-2 · P0] Mi 10 走停转弯仅剩 GPS L1 C/A**：GAL E1 (3.8 m)、BDS B1I (11.5 m)、GLO G1 (2.5 m / 361 历元) 已 PASS；GPS 950 s eph=0/无 Fix 已止损，转短时/HAL 诊断，不再长时发射。
-- **[M3-4 · P2] UB482 E1/QZSS/B3I 需主副频交接工具（已止损）**：GLO 已验证预热 55 s 可 8/8 Fix；E1 5.0M/55s、20.46M/85s，QZSS 2.5M/55s、5M/120s，B3I 20.46M/85s 均 0 观测，暂停调参。下一步实现 B1I→B3I / E1→E5b 短间隙交接或接收机对比，禁止 SIGNALGROUP。
-- **[M4-1 · P2] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号）**：纯离线批跑，不占手机/UB482。
+- **[M4-1 · P0] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号 · 零射频立即可做）**：在服务器纯离线批跑 10 个静态 PASS 信号的 240–300 s 动态轨迹（跑完即删 rf.iq），校验位移≥1 km 且末点 3D 误差≤100 m，刷齐 11/11 全动态 PASS，不占手机或 UB482。
+- **[M5-1 · P1] Web 控制台多 SDR 能力联动与 stream_storage 告警**：接入 GET /api/v1/devices 校验频段/采样率/增益并禁用未实现驱动；LaunchDock 展示 stream_storage=shm|disk 告警并补 Vitest 单测。
+- **[M2-3 · P1] Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测**：先离线完成 python/ttff_runner.py 编排脚本与单测；手机 USB 恢复且屏蔽箱就绪后，对稳过 3 信号各跑 10 次冷启动统计 TTFF/hAcc。
+- **[M2-4 · P1] Mi 10 GPS L1 eph=0/el=0 纯诊断（禁盲改与长时发射）**：离线对照 IS-GPS-200 审计 lnav.rs SF1–3 与 Page 18/25，再仅做 1 次 ≤150 s 短采 + logcat 抓包定位高通 HAL 拒收原因。
+- **[M3-5 · P2] UB482 主→副频短间隙交接工具 + E1/QZSS 离线 ICD 核查**：编写 ub482_handover.py 验证 B1I→B3I/B2I、G1→G2、L1→L2C；离线对比 E1 CBOC/CS25 与 QZSS 协议字段，禁止 CONFIG SIGNALGROUP。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
 

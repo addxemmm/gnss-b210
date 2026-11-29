@@ -1,6 +1,6 @@
 # 硬件事实、设备连接与安全规范 (`HARDWARE_AND_SAFETY.md`)
 
-> 更新：2026-11-28（纳入 UB482 `COM5` 与 Mi 10 `e03e3272` 现场实测记录）
+> 更新：2026-11-29（纳入 UB482 `COM5` GLO 预热 3D Fix、`SIGNALGROUP` 禁用结论、30 min 发射上限与 Mi 10 现场规则）
 
 ---
 
@@ -20,7 +20,7 @@
 2. **禁止空口辐射（严禁接无屏蔽全向发射天线对公共空域发射）**：必须走 **B210 TX → ≥40 dB 衰减器 → 屏蔽箱 / 传导接收机（加 DC Block）/ 50 Ω 假负载**；`tx_mode=antenna` 被控制面拒绝。
 3. **序列号白名单**：仅允许操作 `serial=2548123`；**必须使用 `type=b200` 或 `serial=2548123`**（`type=b210` 会报找不到设备）。
 4. **物理防烧毁**：B210 TX 最大输出约 `+20 dBm`，若做 TX→RX 回环校准，**严禁不加 ≥30–40 dB 衰减直连 RX 口**！
-5. **用完即停**：systemd 服务开启了 `GNSS_ALLOW_TX=1` 且任务台默认 `loop=true`，任何测试完成后必须确认 `POST /api/v1/quick/stop` 且服务器上 `pgrep gnss-tx` 无残留进程。
+5. **用完即停**：systemd 服务开启了 `GNSS_ALLOW_TX=1` 且任务台默认 `loop=true`（后端安全上限已缩紧为 `LIVE_TX_CAP_S=1800 s` 即 30 min），任何测试完成后必须确认 `POST /api/v1/quick/stop` 且服务器上 `pgrep gnss-tx` 无残留进程。
 
 ---
 
@@ -61,13 +61,13 @@
 - **屏蔽状态 (`$CONFIG,MASK`)**：实测返回 `MASK -0.000000` —— **未屏蔽任何星座或频点**（修正早期 `AGENTS.md` 中的误判）。
 - **工作模式 (`#MODE`)**：`mode rover, HEADINGMODE FIXLENGTH`；板卡默认开机按双天线定向设计，**单天线定位/传导输入必须接主射频口 `ANT1`（勿接 `ANT2`）**。
 - **网络与端口配置 (`LOGLIST`)**：`ETH1 = 192.168.100.237`，`ICOM1 = TCP 5001`，`ICOM2 = TCP 5002`；`COM1/ICOM1/ICOM2` 均已打开 `GNGGA/GPGGA/GNGSA/GNGSV/OBSVMA` (1 Hz)。
-- **实测进展（2026-11-28 Wave 1 & Wave 2）**：
-  - **独立 3D Fix PASS (2/16)**：GPS L1 C/A（`5.2 m` 3D，`8/8` 星）与 BeiDou B1I（`4.2 m` 3D，`6/6` 星，`#BDSEPHEMA=6`）。
-  - **解出星历待打通观测**：GLONASS G1（`loop=false` 曾锁 6/6 星出莫斯科 8 m 平面坐标并标 `VARIANCE`；`/dev/shm` 下仅 0–2 underflow 刷新 6 条 `#GLOEPHEMA` 但 `OBSVMA=0`）、Galileo E1（`5/20.46 Msps` 刷新 `#GALEPHEMA` PRN 26/33 与 `FINE` 时标但 `OBSVMA=0`）、QZSS L1（#GPSEPHEMA 中解码 PRN 34/35 即 QZSS 194/195，无 `OBSVMA`）。
-  - **副频单发边界 (`M3-6`)**：B2I / G2 / E5b / L1 热身→L2C 单发 120 s 均输出 `OBSVMA=0`；`CONFIG SIGNALGROUP` 实测单参 `CONFIG SIGNALGROUP 2` 返回 `PARSING FAILD MISSING FIELD`（需双参数格式，请先查阅 `../ub482/UB482_User_Manual_CH_R41.pdf` 后再测 B3I）。
+- **实测进展（2026-11-28 ~ 2026-11-29）**：
+  - **独立 3D Fix PASS (3/16)**：GPS L1 C/A（`5.2 m` 3D，`8/8` 星）、BeiDou B1I（`4.2 m` 3D，`6/6` 星，`#BDSEPHEMA=6`）、**GLONASS G1（预热 55 s 后 `8/8 SOL_COMPUTED/SINGLE`，`GST RMS 3.54 m`）**。非 GPS 系统锁定需先预热约 55 s；锁定前的 `INSUFFICIENT_OBS` / 负伪距属于瞬态，不能直接判为失败。
+  - **暂未形成观测（已按止损暂停调参）**：Galileo E1（`5/20.46 Msps` 可解 `#GALEPHEMA` 但 55–85 s 预热 `OBSVMA=0`）、QZSS L1（#GPSEPHEMA 中解码 PRN 34/35 即 QZSS 194/195，120 s 预热仍 `OBSVMA=0`）、BeiDou B3I（20.46 Msps 85 s 仍 `OBSVMA=0`）。
+  - **副频单发边界 (`M3-6`)**：B2I / G2 / E5b / L1 热身→L2C 单发 120 s 均输出 `OBSVMA=0`；下一步仅允许用主→副频短间隙交接工具或跨接收机对比，不再对 UB482 盲调。
 - **NVM 缓存与 `reset` 机制**：板卡断电重上电或执行 `reset` 时会重载保存在 NVM Flash 中的星历（实测 `GPS=17, QZS=2` 会随之恢复），`reset` 是**热/硬件重启而非彻底清零星历**。
 
 ### 4.2 安全串口操作注意
-- **不要运行 `ub482_serial_setup.py` 中的 `freset` 或随意 `saveconfig`**：`freset` 会抹除网络/串口配置；实验性频组切换（如 `CONFIG SIGNALGROUP`）亦**禁止执行 `saveconfig`**，测完立即恢复原值。
+- **严禁执行 `CONFIG SIGNALGROUP`、`freset` 或随意 `saveconfig`**：桌面复核 Unicore 官方命令手册确认，`CONFIG SIGNALGROUP` 属于 **Nebulas-IV（UM980/UM982）** 频组指令（且全频组均包含 B3I），在 UB482（Nebulas-II R3.00）上无只读查询且修改会**自动保存并可能重启**，无法回滚，故已**永久禁用**；`freset` 亦会抹除网络/串口配置。全程仅使用 `versiona/config/mask/mode/loglist/antennaa/bestposa` 等只读指令。
 - `#ANTENNAA` 返回 `OFF,OFF,OFF,0`：无天线或接入无 DC 偏置的传导衰减链时显示 `OFF` 属常态，排查物理通路时请配合发送 GPS L1 C/A 基线观察 `OBSVMA` / `$GPGSV` 载噪比。
 - **QZSS 映射与流式运行注意**：实测确认 UB482 将解码的 QZSS 194/195 星历写入 `#GPSEPHEMA` 的 PRN `34`/`35` 号段（`receiver_probe.py` 已自动归类为 `QZS`）；高采样率验证前请先确认服务器 `/dev/shm` 空闲 `≥12.5 GB` 再用 `loop=true`。
