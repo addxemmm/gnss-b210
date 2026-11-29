@@ -60,7 +60,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
-| 2026-11-29 | 默认 TX 增益下调至 45 dB | backend/presets/docs | ✅ DEFAULT_DOC 与全部 SIGNAL_PROFILES 的 gain 由 85/89.75 统一为 45（40–50 区间）；scenes/文档同步；后端 201 passed（本地），历史证据保留旧增益说明 |
+| 2026-11-29 | 默认 TX 增益下调至 45 dB | backend/presets/docs | ✅ DEFAULT_DOC 与全部 SIGNAL_PROFILES 的 gain 由 85/89.75 统一为 45（40–50 区间）；scenes/文档同步；服务器持久化 defaults.json 也已改为 45；后端服务器 262 passed |
 | 2026-11-29 | M3-5 · UB482 G1→G2 短间隙交接 | COM5 / 只读 OBSVMA | ✅ 主频 G1 4 历元 → gap 13.659 s → 副频 G2 7 星 / 16 历元（psr +19.4~23.4 Mm）；B1I→B3I 与 L1→L2C 主频未起，无效轮；全程无配置修改 |
 | 2026-11-29 | M2-3 · 3×10 冷启动完成 | ttff_runner / 30 轮 | ✅ BDS 10/10（P50 61.2 s）、GAL 9/10（P50 89.6 s，run1 no_fix）、GLO 10/10（P50 58.8 s）；合计 29/30=96.7%，所有 Fix <120 s |
 | 2026-11-29 | M2-4 · GPS 150 s 短采诊断 | 静态 150 s + logcat | ⛔ 12 星 eph/alm=true、C/N0 49.7，但 el=0/used=false/无 Fix；无 HAL 拒收日志，判定商业 HAL 限制，未改 LNAV |

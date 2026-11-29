@@ -10,7 +10,7 @@
   },
   "test_counts": {
     "rust": 269,
-    "backend": 247,
+    "backend": 262,
     "python": 61,
     "web": 8
   },
@@ -567,7 +567,7 @@
       "date": "2026-11-29",
       "item": "默认 TX 增益下调至 45 dB",
       "mode": "backend/presets/docs",
-      "result": "✅ DEFAULT_DOC 与全部 SIGNAL_PROFILES 的 gain 由 85/89.75 统一为 45（40–50 区间）；scenes/文档同步；后端 201 passed（本地），历史证据保留旧增益说明"
+      "result": "✅ DEFAULT_DOC 与全部 SIGNAL_PROFILES 的 gain 由 85/89.75 统一为 45（40–50 区间）；scenes/文档同步；服务器持久化 defaults.json 也已改为 45；后端服务器 262 passed"
     },
     {
       "date": "2026-11-29",
