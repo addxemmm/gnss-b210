@@ -175,6 +175,30 @@ def test_resume_skips_completed_runs(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert calls == [2, 3]
 
 
+def test_capture_pulls_only_the_newest_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple] = []
+
+    monkeypatch.setattr(ttff_runner.pv, "start_session", lambda *a, **k: None)
+    monkeypatch.setattr(ttff_runner.pv, "wait_capture", lambda *a, **k: None)
+    monkeypatch.setattr(ttff_runner.pv, "stop_session", lambda *a, **k: None)
+    monkeypatch.setattr(ttff_runner.pv, "dump_logcat", lambda *a, **k: None)
+
+    class Proc:
+        stdout = "session_new.ndjson\nsession_old.ndjson\n"
+
+    def fake_adb(*args, **kwargs):
+        calls.append(args)
+        return Proc()
+
+    monkeypatch.setattr(ttff_runner.pv, "run_adb", fake_adb)
+    ttff_runner.capture_phone("serial", "tag", tmp_path, 1.0)
+    pulls = [args for args in calls if "pull" in args]
+    assert len(pulls) == 1
+    assert pulls[0][-2].endswith("session_new.ndjson")
+
+
 def test_save_results_writes_json_and_csv(tmp_path: Path) -> None:
     runner = make_runner(tmp_path)
     runner.results.append(

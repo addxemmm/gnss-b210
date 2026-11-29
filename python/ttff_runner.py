@@ -22,9 +22,7 @@ import argparse
 import base64
 import csv
 import json
-import shutil
 import subprocess
-import sys
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -32,9 +30,7 @@ from pathlib import Path
 from typing import Any, Callable, Protocol
 
 import ttff_bench
-
-PY_DIR = Path(__file__).resolve().parent
-PHONE_VALIDATE = PY_DIR / "phone_validate.py"
+import phone_validate as pv
 
 TTFF_LIMIT_S = 150.0
 STABLE_S = 30.0
@@ -270,39 +266,38 @@ class AdbPhone:
 
 
 def capture_phone(serial: str, tag: str, out_dir: Path, seconds: float) -> None:
+    """Capture one GNSScope session and pull only its NDJSON file.
+
+    ``phone_validate.main`` pulls the whole logs directory, which grows to
+    hundreds of MB after a long batch and stalls the USB link.  Here we use
+    its session helpers but pull only the newest (this run's) NDJSON.
+    """
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(
-        [
-            sys.executable,
-            str(PHONE_VALIDATE),
-            "--serial",
+    pv.start_session(serial, tag, keep_screen_on=True)
+    try:
+        pv.wait_capture(serial, seconds, screen_off=False)
+    finally:
+        pv.stop_session(serial)
+    pv.dump_logcat(serial, out_dir / f"logcat_{tag}.txt")
+    logs_dir = out_dir / "pull" / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    listing = pv.run_adb(
+        serial, "shell", "ls", "-t", pv.PHONE_LOGS, check=False, timeout=30
+    ).stdout
+    for name in listing.splitlines():
+        name = name.strip()
+        if not name.endswith(".ndjson"):
+            continue
+        pv.run_adb(
             serial,
-            "--seconds",
-            str(seconds),
-            "--tag",
-            tag,
-            "--out-dir",
-            str(out_dir),
-            "--keep-screen-on",
-            "--expect-lat",
-            "0",
-            "--expect-lon",
-            "0",
-            "--tolerance-m",
-            "20000000",
-            "--min-used",
-            "0",
-        ],
-        cwd=str(PY_DIR),
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        capture_output=True,
-        timeout=seconds + 240,
-    )
-    if proc.returncode not in (0, 1):
-        raise RuntimeError(f"phone_validate failed rc={proc.returncode}: {proc.stderr[-400:]}")
+            "pull",
+            f"{pv.PHONE_LOGS}/{name}",
+            str(logs_dir / name),
+            check=False,
+            timeout=120,
+        )
+        break
 
 
 @dataclass

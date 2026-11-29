@@ -61,6 +61,8 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-29 | M3-5 · UB482 主副频交接工具 | python + mock tests | ✅ 新增 ub482_handover.py（主频预热→stop→副频短间隙→只读 OBSVMA 解析/JSON），5 例 mock 单测；硬件执行待 TTFF 批跑结束 |
+| 2026-11-29 | M2-3 · runner 单轮日志拉取优化 | python | ✅ 改为只 pull 本轮 tag 的 NDJSON，避免累积日志拖慢 USB；新增单测，python/tests 60 passed |
 | 2026-11-29 | M2-3 · 冷启动批测（部分） | ttff_runner 30 轮 | BDS 10 轮 9 Fix（P50 56.8 s / Max 66.1），GAL 7 Fix（P50 106.8 s / Max 107.5）+1 no_fix +2 USB error；GLO 因 Mi 10 USB 掉线待续跑；resume 已支持重试 error 轮 |
 | 2026-11-29 | M2-3 · 自动冷启动 runner + mock 单测 | python/ttff_runner.py | ✅ 自动 reboot→静态 loop 发射→GNSScope 采集→try/finally 停发→TTFF 评分；7 例 mock 单测，试点 BDS TTFF 45.9 s；3×10 批跑已启动 |
 | 2026-11-29 | M2-4 · GPS LNAV 离线审计 | 只读 | ✅ SF1–SF3 字段与 IS-GPS-200 一致（δi 已修）；发现 page18/25 单星约 750 s 才出现一次，列为候选根因，待 150 s 短采 + logcat 验证 |

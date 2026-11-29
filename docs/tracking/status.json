@@ -11,7 +11,7 @@
   "test_counts": {
     "rust": 269,
     "backend": 247,
-    "python": 54,
+    "python": 60,
     "web": 8
   },
   "signals": [
@@ -563,6 +563,18 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-29",
+      "item": "M3-5 · UB482 主副频交接工具",
+      "mode": "python + mock tests",
+      "result": "✅ 新增 ub482_handover.py（主频预热→stop→副频短间隙→只读 OBSVMA 解析/JSON），5 例 mock 单测；硬件执行待 TTFF 批跑结束"
+    },
+    {
+      "date": "2026-11-29",
+      "item": "M2-3 · runner 单轮日志拉取优化",
+      "mode": "python",
+      "result": "✅ 改为只 pull 本轮 tag 的 NDJSON，避免累积日志拖慢 USB；新增单测，python/tests 60 passed"
+    },
     {
       "date": "2026-11-29",
       "item": "M2-3 · 冷启动批测（部分）",
