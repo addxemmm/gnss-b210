@@ -144,6 +144,18 @@ def test_two_consecutive_slow_runs_stop_the_signal(
     assert calls == [1, 2, 3]
 
 
+def test_error_runs_are_retried_on_resume(tmp_path: Path) -> None:
+    runner = make_runner(tmp_path)
+    runner.results.append(
+        RunRecord("gal_e1", 1, "t1", ttff_runner.utc_now(), status="error")
+    )
+    runner.results.append(
+        RunRecord("gal_e1", 2, "t2", ttff_runner.utc_now(), status="fixed", ttff_s=50.0)
+    )
+    assert runner.completed("gal_e1", 1) is False
+    assert runner.completed("gal_e1", 2) is True
+
+
 def test_resume_skips_completed_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runner = make_runner(tmp_path)
     runner.results.append(RunRecord("bds_b1i", 1, "t1", ttff_runner.utc_now()))

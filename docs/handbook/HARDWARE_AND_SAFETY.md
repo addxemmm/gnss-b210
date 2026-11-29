@@ -47,6 +47,7 @@
 | 支持的独立信号 (4/16) | **GPS L1 C/A**、**Galileo E1**、**BeiDou B1I**、**GLONASS G1**（静/动全部 PASS） |
 | 不支持 / 受限 | G2 (1246)、B2I (1207)、L2C、E5b、B3I、L1C、B1C、B2b 手机无接收能力；QZSS 单系统 `eph=0`（GPS+QZSS 诊断出 3 used 不计入）；L5/E5a/B2a 单发未捕获（需双 SDR 主频辅助） |
 | **强制操作规程** | 1) 开启飞行模式 + 清 aiding；2) **切换星座前必须 `adb -s e03e3272 reboot`** 防止引擎卡在旧状态；3) B1I 使用 `gain=89.75, cn0=50, bds_max_sat=10`（过高会饱和） |
+| **长批 USB 稳定性** | 2026-11-29 自动 30 轮冷启动中，约 8 次 `adb reboot` 后 Windows 端 `adb devices`/PnP 会消失（手机仍运行）。需人工重插数据线/重启手机；`ttff_runner.py` 连续 3 次 infra error 会中止，不可误判为 TTFF 失败 |
 
 ---
 
@@ -56,7 +57,7 @@
 通过 Windows `COM5 @ 115200`（Prolific USB-to-Serial `VID:PID=067B:2303`，配套脚本位于 `../ub482/`）直连查询得到以下硬事实：
 
 - **固件与授权 (`#VERSIONA`)**：`UB482` · `R3.00Build20655`（2019/Aug/27）· 授权码 `B123G12R12E15bS1Z12-HRBMDFS0011N1-S20-P20-A3L`
-  - **支持的系统与频点**：BDS **B1I / B2I / B3I**（注：手册注明 B1/B2 与 B1/B3 需切换 SignalGroup）、GPS **L1 / L2**、GLONASS **G1 / G2**、Galileo **E1 / E5b**、SBAS **S1**、QZSS **L1 / L2**。
+  - **支持的系统与频点**：BDS **B1I / B2I / B3I**、GPS **L1 / L2**、GLONASS **G1 / G2**、Galileo **E1 / E5b**、SBAS **S1**、QZSS **L1 / L2**。`CONFIG SIGNALGROUP` 属 Nebulas-IV 且自动保存/不可回滚，**严禁执行**；B3I/B2I 的副频问题按主副频交接实验处理。
   - **硬件不支持（不要浪费时间测）**：GPS L5/L1C、Galileo E5a、BDS B1C/B2a/B2b（**注意 `B2I ≠ B2b`**）。
 - **屏蔽状态 (`$CONFIG,MASK`)**：实测返回 `MASK -0.000000` —— **未屏蔽任何星座或频点**（修正早期 `AGENTS.md` 中的误判）。
 - **工作模式 (`#MODE`)**：`mode rover, HEADINGMODE FIXLENGTH`；板卡默认开机按双天线定向设计，**单天线定位/传导输入必须接主射频口 `ANT1`（勿接 `ANT2`）**。

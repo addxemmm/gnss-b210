@@ -135,6 +135,23 @@
 
 ---
 
+## 0.8 2026-11-29 M2-3 自动冷启动批测（部分完成）
+
+`python/ttff_runner.py`：每轮 `adb reboot` → 静态 `loop=true` 发射 → GNSScope 190 s 采集 → `try/finally quick/stop` → 按 TX 起始 UTC 计 TTFF；连续 2 轮 >150 s 止损。
+
+| 信号 | 尝试 | Fix | no_fix | 基础设施 error | TTFF P50 / P90 / Min / Max |
+|---|---:|---:|---:|---:|---|
+| **BeiDou B1I** | 10 | **9** | 1 | 0 | **56.8 / 65.9 / 44.8 / 66.1 s** |
+| **Galileo E1** | 10 | **7** | 1 | **2** | **106.8 / 107.4 / 60.0 / 107.5 s** |
+| **GLONASS G1** | 3 | 0 | 0 | **3** | — |
+
+- BDS/GAL 已完成的 Fix 轮 TTFF 均 <120 s，未触发“连续 2 轮 >150 s”止损。
+- GAL 第 8 轮后 Mi 10 USB 掉线（`adb devices` 为空、PnP 无手机设备），GAL 9–10 与 GLO 全部为 `phone did not finish rebooting`；服务器已 `NO_TX`。
+- `ttff_runner.py --resume` 已修正为**只跳过非 error 轮**：手机恢复后续跑 `gal_e1`(9–10) + `glo_g1`(1–10) 即可，无需重跑 BDS/GAL 已完成轮。
+- 原始结果：`out/ttff_runner_full/results.json` / `results.csv`（非 Git）。
+
+---
+
 ## 1. 2026-11-28 · 屏蔽箱双接收机联动实测（Mi 10 + UB482 `COM5`）
 
 在同一屏蔽箱安全射频环境下，先以 `receiver_probe.py ub482` 新增 `COM5` 串口支持（含 `reset` 清缓存、`#OBSVMA`/`#BESTPOSA`/`#*EPHEMA` 解析），随后串行发射 5 个主频信号并同步双端采集：

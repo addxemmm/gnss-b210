@@ -11,7 +11,7 @@
   "test_counts": {
     "rust": 269,
     "backend": 247,
-    "python": 53,
+    "python": 54,
     "web": 8
   },
   "signals": [
@@ -527,7 +527,7 @@
       "title": "Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）",
       "status": "partial",
       "acceptance": "BDS/GAL/GLO 均完成 900 s 跨分块（BDS 1 uf，GAL/GLO 0 uf；803/811/849 历元）；走停转弯 GAL/BDS/GLO PASS；GPS 长时 eph=0 已止损；TTFF 工具就绪",
-      "note": "M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, 1 uf) / GAL (811, 0 uf) / GLO (849, 0 uf)；GPS 950 s eph=0/无 Fix，已止损"
+      "note": "M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, 1 uf) / GAL (811, 0 uf) / GLO (849, 0 uf)；GPS 950 s eph=0/无 Fix，已止损；M2-3 TTFF 批测部分完成：BDS 9/10（P50 56.8 s）、GAL 7/10（P50 106.8 s，2 次 USB error），GLO 待续跑"
     },
     {
       "id": "M3",
@@ -563,6 +563,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-29",
+      "item": "M2-3 · 冷启动批测（部分）",
+      "mode": "ttff_runner 30 轮",
+      "result": "BDS 10 轮 9 Fix（P50 56.8 s / Max 66.1），GAL 7 Fix（P50 106.8 s / Max 107.5）+1 no_fix +2 USB error；GLO 因 Mi 10 USB 掉线待续跑；resume 已支持重试 error 轮"
+    },
     {
       "date": "2026-11-29",
       "item": "M2-3 · 自动冷启动 runner + mock 单测",
@@ -749,7 +755,7 @@
       "id": "M2-3",
       "priority": "P1",
       "title": "Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测",
-      "detail": "ttff_runner.py 与 7 例 mock 单测已完成，试点 BDS 45.9 s；3×10 批跑已后台启动（BDS/GAL/GLO，每轮 reboot + 静态 loop + 190 s 采集 + try/finally 停发）。"
+      "detail": "BDS 10 轮 9 Fix（P50 56.8 s / Max 66.1 s）；GAL 7 Fix（P50 106.8 s / Max 107.5 s）+1 no_fix +2 USB error；GLO 因 USB 掉线待续跑。resume 自动重试 error 轮。"
     },
     {
       "id": "M2-4",

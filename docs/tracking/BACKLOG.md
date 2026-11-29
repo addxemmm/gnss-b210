@@ -118,7 +118,7 @@
 ## Track B · 真机专项与非盲调根因诊断任务卡（需屏蔽箱 + 硬件就绪）
 
 ### `M2-3` · Mi 10 自动化冷启动 `TTFF / hAcc` 基准（先跑稳过 3 信号 `3×10`）（P1）
-- **目标与当前状态**：🟡 `ttff_bench.py`（25 例）与 `ttff_runner.py`（7 例 mock 单测）均已就绪，试点 BDS 45.9 s 通过；`3×10` 全量批跑已后台启动（BDS/GAL/GLO，每轮 reboot + 静态 loop + 190 s 采集 + `try/finally` 停发）。
+- **目标与当前状态**：🟡 **部分完成**：BDS 10 轮 9 Fix（TTFF P50 56.8 s / Max 66.1 s），GAL 10 轮 7 Fix（P50 106.8 s / Max 107.5 s）+1 no_fix +2 USB error；GLO 因手机 USB 掉线未开始（3 次 reboot error 后中止）。`ttff_runner.py --resume` 已改为自动重试 error 轮，手机恢复后续跑 GAL 9–10 + GLO 1–10。
 - **前置条件**：
   - 编排脚本开发与 mock 单测：**零硬件依赖，可立即先行完成**。
   - 真机批跑：人工确认屏蔽箱关闭、Mi 10 (`e03e3272`) ADB 在线、飞行模式 + 定位开启、`NO_TX` 且 `/dev/shm ≥ 12.5 GB`。

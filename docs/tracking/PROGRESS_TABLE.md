@@ -19,7 +19,7 @@
 
 - **[M4-1 · P0] GNSS-SDR 动态批量补测（其余 10 个静态 PASS 信号 · 零射频立即可做）**：在服务器纯离线批跑 10 个静态 PASS 信号的 240–300 s 动态轨迹（跑完即删 rf.iq），校验位移≥1 km 且末点 3D 误差≤100 m，刷齐 11/11 全动态 PASS，不占手机或 UB482。
 - **[M5-1 · P1] Web 控制台多 SDR 能力联动与 stream_storage 告警**：接入 GET /api/v1/devices 校验频段/采样率/增益并禁用未实现驱动；LaunchDock 展示 stream_storage=shm|disk 告警并补 Vitest 单测。
-- **[M2-3 · P1] Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测**：ttff_runner.py 与 7 例 mock 单测已完成，试点 BDS 45.9 s；3×10 批跑已后台启动（BDS/GAL/GLO，每轮 reboot + 静态 loop + 190 s 采集 + try/finally 停发）。
+- **[M2-3 · P1] Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测**：BDS 10 轮 9 Fix（P50 56.8 s / Max 66.1 s）；GAL 7 Fix（P50 106.8 s / Max 107.5 s）+1 no_fix +2 USB error；GLO 因 USB 掉线待续跑。resume 自动重试 error 轮。
 - **[M2-4 · P1] Mi 10 GPS L1 eph=0/el=0 纯诊断（禁盲改与长时发射）**：离线审计已完成：SF1–SF3 与 IS-GPS-200 一致，page18/25 单星约 750 s 才出现一次（候选根因）；待批跑结束做 1 次 ≤150 s 短采 + logcat，未改 LNAV。
 - **[M3-5 · P2] UB482 主→副频短间隙交接工具 + E1/QZSS 离线 ICD 核查**：编写 ub482_handover.py 验证 B1I→B3I/B2I、G1→G2、L1→L2C；离线对比 E1 CBOC/CS25 与 QZSS 协议字段，禁止 CONFIG SIGNALGROUP。
 
@@ -61,6 +61,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-29 | M2-3 · 冷启动批测（部分） | ttff_runner 30 轮 | BDS 10 轮 9 Fix（P50 56.8 s / Max 66.1），GAL 7 Fix（P50 106.8 s / Max 107.5）+1 no_fix +2 USB error；GLO 因 Mi 10 USB 掉线待续跑；resume 已支持重试 error 轮 |
 | 2026-11-29 | M2-3 · 自动冷启动 runner + mock 单测 | python/ttff_runner.py | ✅ 自动 reboot→静态 loop 发射→GNSScope 采集→try/finally 停发→TTFF 评分；7 例 mock 单测，试点 BDS TTFF 45.9 s；3×10 批跑已启动 |
 | 2026-11-29 | M2-4 · GPS LNAV 离线审计 | 只读 | ✅ SF1–SF3 字段与 IS-GPS-200 一致（δi 已修）；发现 page18/25 单星约 750 s 才出现一次，列为候选根因，待 150 s 短采 + logcat 验证 |
 | 2026-11-29 | M2-3 · Mi 10 TTFF/hAcc 今日日志回放 | ttff_bench.py | ✅ BDS 33 s / hAcc P50 8.92 m；GAL 82 s / 5.46 m；GLO 59–61 s / 3.79 m（锚点 session_start，TTFF 为上限）；4×10 批量待执行 |

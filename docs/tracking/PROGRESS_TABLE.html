@@ -155,7 +155,7 @@
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
       <span class="chip">16 信号 · 基线 3956995</span>
-      <span class="chip">单测 Rust 269 / BE 247 / Py 53 / Web 8</span>
+      <span class="chip">单测 Rust 269 / BE 247 / Py 54 / Web 8</span>
     </div>
   </header>
 
@@ -184,7 +184,7 @@
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M2-3 · P1</span><span>Mi 10 自动化冷启动 ttff_runner.py + BDS/GAL/GLO 3×10 批测</span></div>
-        <div class="ndet">ttff_runner.py 与 7 例 mock 单测已完成，试点 BDS 45.9 s；3×10 批跑已后台启动（BDS/GAL/GLO，每轮 reboot + 静态 loop + 190 s 采集 + try/finally 停发）。</div>
+        <div class="ndet">BDS 10 轮 9 Fix（P50 56.8 s / Max 66.1 s）；GAL 7 Fix（P50 106.8 s / Max 107.5 s）+1 no_fix +2 USB error；GLO 因 USB 掉线待续跑。resume 自动重试 error 轮。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M2-4 · P1</span><span>Mi 10 GPS L1 eph=0/el=0 纯诊断（禁盲改与长时发射）</span></div>
@@ -447,7 +447,7 @@
           </tr>
           <tr>
             <td class="num"><b>M2</b> · P0</td>
-            <td class="left"><b>Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）</b><br><span class="next">M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, 1 uf) / GAL (811, 0 uf) / GLO (849, 0 uf)；GPS 950 s eph=0/无 Fix，已止损</span></td>
+            <td class="left"><b>Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）</b><br><span class="next">M2-2 走停转弯 GAL E1 (3.8 m) / BDS B1I (11.5 m) / GLO G1 (2.5 m, 361 历元) PASS；M2-1 900 s 已完成 BDS (803 历元, 1 uf) / GAL (811, 0 uf) / GLO (849, 0 uf)；GPS 950 s eph=0/无 Fix，已止损；M2-3 TTFF 批测部分完成：BDS 9/10（P50 56.8 s）、GAL 7/10（P50 106.8 s，2 次 USB error），GLO 待续跑</span></td>
             <td class="note">BDS/GAL/GLO 均完成 900 s 跨分块（BDS 1 uf，GAL/GLO 0 uf；803/811/849 历元）；走停转弯 GAL/BDS/GLO PASS；GPS 长时 eph=0 已止损；TTFF 工具就绪</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
@@ -496,6 +496,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-11-29</td>
+            <td class="left"><b>M2-3 · 冷启动批测（部分）</b></td>
+            <td>ttff_runner 30 轮</td>
+            <td class="note">BDS 10 轮 9 Fix（P50 56.8 s / Max 66.1），GAL 7 Fix（P50 106.8 s / Max 107.5）+1 no_fix +2 USB error；GLO 因 Mi 10 USB 掉线待续跑；resume 已支持重试 error 轮</td>
+          </tr>
           <tr>
             <td class="num">2026-11-29</td>
             <td class="left"><b>M2-3 · 自动冷启动 runner + mock 单测</b></td>

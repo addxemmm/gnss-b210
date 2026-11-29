@@ -380,7 +380,10 @@ class Runner:
                 writer.writerow(item.as_dict())
 
     def completed(self, signal: str, run: int) -> bool:
-        return any(r.signal == signal and r.run == run for r in self.results)
+        return any(
+            r.signal == signal and r.run == run and r.status != "error"
+            for r in self.results
+        )
 
     # -- execution -------------------------------------------------------
     def run_once(self, key: str, index: int) -> RunRecord:
