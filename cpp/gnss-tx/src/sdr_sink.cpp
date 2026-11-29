@@ -3,20 +3,34 @@
 #include "options.hpp"
 #include "tx_engine.hpp"
 
+#if defined(GNSS_TX_ENABLE_HACKRF) && GNSS_TX_ENABLE_HACKRF
+#include "hackrf_sink.hpp"
+#endif
+
 #include <algorithm>
 #include <stdexcept>
 
 namespace gnss_tx {
 
 const std::vector<std::string>& active_driver_names() {
+#if defined(GNSS_TX_ENABLE_HACKRF) && GNSS_TX_ENABLE_HACKRF
+    static const std::vector<std::string> kActive = {"uhd", "hackrf"};
+#else
     static const std::vector<std::string> kActive = {"uhd"};
+#endif
     return kActive;
 }
 
 const std::vector<std::string>& planned_driver_names() {
+#if defined(GNSS_TX_ENABLE_HACKRF) && GNSS_TX_ENABLE_HACKRF
+    static const std::vector<std::string> kPlanned = {
+        "bladerf", "pluto", "limesdr", "uhd_x310",
+    };
+#else
     static const std::vector<std::string> kPlanned = {
         "hackrf", "bladerf", "pluto", "limesdr", "uhd_x310",
     };
+#endif
     return kPlanned;
 }
 
@@ -44,6 +58,15 @@ std::string format_driver_list(const std::vector<std::string>& drivers) {
 std::unique_ptr<SdrSink> create_sdr_sink(const Options& opts) {
     if (opts.driver == "uhd") {
         return std::make_unique<UhdB210Sink>(opts);
+    }
+    if (opts.driver == "hackrf") {
+#if defined(GNSS_TX_ENABLE_HACKRF) && GNSS_TX_ENABLE_HACKRF
+        return std::make_unique<HackrfSink>(opts);
+#else
+        throw std::runtime_error(
+            "HackRF driver is not compiled in; rebuild gnss-tx with "
+            "-DGNSS_TX_ENABLE_HACKRF=ON and libhackrf installed");
+#endif
     }
     if (is_planned_driver(opts.driver)) {
         throw std::runtime_error(

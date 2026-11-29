@@ -18,3 +18,28 @@ add_executable(gnss-tx
 target_include_directories(gnss-tx PRIVATE ${UHD_INCLUDE_DIRS})
 target_link_libraries(gnss-tx PRIVATE ${UHD_LIBRARIES} Threads::Threads)
 target_compile_options(gnss-tx PRIVATE -Wall -Wextra)
+
+# Optional HackRF One backend.  Default OFF keeps the UHD-only build unchanged.
+option(GNSS_TX_ENABLE_HACKRF "Build the HackRF One Sink when libhackrf is available" OFF)
+
+enable_testing()
+add_executable(hackrf_convert_test tests/test_hackrf_convert.cpp)
+target_include_directories(hackrf_convert_test PRIVATE src)
+add_test(NAME hackrf_convert COMMAND hackrf_convert_test)
+
+if(GNSS_TX_ENABLE_HACKRF)
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(HACKRF QUIET libhackrf)
+  endif()
+  if(HACKRF_FOUND)
+    target_sources(gnss-tx PRIVATE src/hackrf_sink.cpp)
+    target_include_directories(gnss-tx PRIVATE ${HACKRF_INCLUDE_DIRS})
+    target_link_libraries(gnss-tx PRIVATE ${HACKRF_LIBRARIES})
+    target_compile_definitions(gnss-tx PRIVATE GNSS_TX_ENABLE_HACKRF=1)
+    message(STATUS "HackRF sink enabled (${HACKRF_VERSION})")
+  else()
+    message(WARNING "GNSS_TX_ENABLE_HACKRF=ON but libhackrf was not found; "
+                    "hackrf driver stays unavailable")
+  endif()
+endif()
