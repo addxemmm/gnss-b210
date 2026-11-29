@@ -100,8 +100,8 @@ TxStats HackrfSink::run(SampleSource& src, std::uint64_t target_samples,
             break;
         }
         convert_sc16_to_sc8(iq.data(), buffer_.data(), got);
-        if (hackrf_transfer(device_, buffer_.data(), static_cast<int>(got * 2)) !=
-            HACKRF_SUCCESS) {
+        if (hackrf_transfer(device_, reinterpret_cast<std::uint8_t*>(buffer_.data()),
+                            static_cast<int>(got * 2)) != HACKRF_SUCCESS) {
             ++stats.async_errors;
             break;
         }
