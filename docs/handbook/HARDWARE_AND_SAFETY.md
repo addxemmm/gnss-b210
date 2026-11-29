@@ -1,6 +1,6 @@
 # 硬件事实、设备连接与安全规范 (`HARDWARE_AND_SAFETY.md`)
 
-> 更新：2026-11-29（纳入 UB482 `COM5` GLO 预热 3D Fix、`SIGNALGROUP` 禁用结论、30 min 发射上限与 Mi 10 现场规则）
+> 更新：2026-11-29（纳入当前 4 台物理设备盘点：1× USRP B210 + Xiaomi Mi 10 + iPhone SE 2 + Unicore UB482、`45 dB` 默认增益链路复核要求、`SIGNALGROUP` 禁用与 30 min 发射上限）
 
 ---
 
@@ -46,8 +46,18 @@
 | 一键工具 | `python/phone_validate.py` + `python/receiver_probe.py phone` |
 | 支持的独立信号 (4/16) | **GPS L1 C/A**、**Galileo E1**、**BeiDou B1I**、**GLONASS G1**（静/动全部 PASS） |
 | 不支持 / 受限 | G2 (1246)、B2I (1207)、L2C、E5b、B3I、L1C、B1C、B2b 手机无接收能力；QZSS 单系统 `eph=0`（GPS+QZSS 诊断出 3 used 不计入）；L5/E5a/B2a 单发未捕获（需双 SDR 主频辅助） |
-| **强制操作规程** | 1) 开启飞行模式 + 清 aiding；2) **切换星座前必须 `adb -s e03e3272 reboot`** 防止引擎卡在旧状态；3) B1I 使用 `gain=45, cn0=50, bds_max_sat=10`（默认已下调；旧证据用 89.75） |
+| **强制操作规程** | 1) 开启飞行模式 + 清 aiding；2) **切换星座前必须 `adb -s e03e3272 reboot`** 防止引擎卡在旧状态；3) 默认发射增益已由 85–89.75 dB 下调至 `gain=45 dB`，在屏蔽箱+≥40 dB 衰减链下首次运行需先抽检实收 C/N0 ≥ 42 dB-Hz |
 | **长批 USB 稳定性** | 2026-11-29 自动 30 轮冷启动中，约 8 次 `adb reboot` 后 Windows 端 `adb devices`/PnP 会消失（手机仍运行）。需人工重插数据线/重启手机；`ttff_runner.py` 连续 3 次 infra error 会中止，不可误判为 TTFF 失败 |
+
+### 3.2 测试手机 B：iPhone SE 2（2020 第 2 代 · iOS CoreLocation 独立对照栈）
+
+| 项 | 规范与测试规约 |
+|---|---|
+| 设备定位 | 第 3 套独立商用 GNSS 协议栈（Apple iOS CoreLocation，与 Android 高通 HAL / Unicore UB482 完全独立） |
+| 官方支持星座 | L1 单频 **5 星座**：**GPS L1**、**GLONASS G1**、**Galileo E1**、**QZSS L1**、**BeiDou B1I**（不支持 L5 / E5a / B2a / L2C / B2I / B3I） |
+| 屏蔽箱前置 | 1) 手机开启 **飞行模式**，并在系统设置中彻底关闭 **Wi-Fi 与蓝牙**（防 WPS / A-GPS / 邻近辅助定位污染）；2) 开启「定位服务」；3) 切换星座或场景前开关一次飞行模式或重启清空星历缓存 |
+| 采集与评分 | 手机端 App 导出标准 **GPX** 轨迹（推荐 1 Hz 记录），由仓库 `python/gpx_validate.py` 与服务器 `truth.csv` 自动做静态/动态水平误差、3D 误差与速度对比，零越狱、零额外硬件成本 |
+| 核心验证价值 | 1) 绕过 Mi 10 高通 HAL 限制，独立验证 `GPS L1 C/A` 真实表现；2) 交叉比对 `QZSS L1` 单系统及 `GPS + GAL + QZSS` 1575.42 MHz 同频合播；3) 与 Mi 10 + UB482 组成“三机同箱”基准 |
 
 ---
 
