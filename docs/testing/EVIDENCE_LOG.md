@@ -101,6 +101,22 @@
 
 ---
 
+## 0.6 2026-11-29 Mi 10 TTFF / hAcc（今日 M2-1/M2-2 日志回放）
+
+`python/ttff_bench.py` 以 `session_start.utc` 为锚点（因此 TTFF 为上限值），稳定窗 30 s：
+
+| 信号 | 会话 | TTFF | hAcc P50 / P90 / Max |
+|---|---|---:|---|
+| BeiDou B1I | `m21_bds_b1i` 900 s | **33 s** | 8.92 / 10.40 / 16.26 m |
+| Galileo E1 | `m21_gal_e1` 900 s | **82 s** | 5.46 / 14.51 / 33.66 m |
+| GLONASS G1 | `m21_glo_g1` 900 s | **59 s** | 3.79 / 4.00 / 5.87 m |
+| GLONASS G1 | `m22_glo_g1` 走停转弯 | **61 s** | 3.79 / 4.76 / 7.09 m |
+
+- 结果 JSON：`out/ttff_bench/m21_bds.json`、`m21_gal.json`、`m21_glo.json`、`m22_glo.json`（非 Git）。
+- 结论：BDS/GAL/GLO 冷启动 TTFF 均 < 120 s 门禁；GPS 未进入统计（长时无 Fix 已止损）。M2-3 的 4×10 批量统计仍需专项冷启动轮次。
+
+---
+
 ## 1. 2026-11-28 · 屏蔽箱双接收机联动实测（Mi 10 + UB482 `COM5`）
 
 在同一屏蔽箱安全射频环境下，先以 `receiver_probe.py ub482` 新增 `COM5` 串口支持（含 `reset` 清缓存、`#OBSVMA`/`#BESTPOSA`/`#*EPHEMA` 解析），随后串行发射 5 个主频信号并同步双端采集：

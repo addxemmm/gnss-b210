@@ -100,7 +100,7 @@
 - **止损规则**：若 10 Msps 切块瞬间仍出现 >5 次 underflow，停止继续跑下一信号，在 `BACKLOG` 记录 chunk 切换阻塞点并汇报（需加 `gnss-sim` 线程上限或 `nice` 隔离 CPU）。
 
 ### `M2-3` · 冷启动 TTFF & hAcc 统计基准（4 信号各 ≥10 次）
-- **目标与当前状态**：🟡 脚本与单测已完成（`python/ttff_bench.py`，25 例；`python/tests` 46 passed），40 次冷启动实测待 `M2-1` 后执行。
+- **目标与当前状态**：🟡 脚本与单测已完成（`python/ttff_bench.py`，25 例；`python/tests` 46 passed）；2026-11-29 已用今日日志回放得到 BDS 33 s / GAL 82 s / GLO 59–61 s（hAcc P50 3.79–8.92 m），**4×10 批量冷启动仍待专项执行**。
 - **涉及文件 / 符号**：新增 `python/ttff_bench.py` 与 `python/tests/test_ttff_bench.py`
 - **具体执行步骤**：
   1. ✅ 已新增 `python/ttff_bench.py`（TTFF + 稳定 30 s hAcc P50/P90/Max，支持 `--start/--tag/--stable-s/--json-out/--csv-out/--max-ttff-s`），`python/tests/test_ttff_bench.py` 25 例；已在 11-27 四信号 600 s 日志上回放验证（GPS 418 s / GAL 71 s / B1I 31 s / GLO 37–146 s）。
@@ -128,7 +128,7 @@
 ### `M3-4` / `M3-5` · UB482 Galileo E1 / GLONASS G1 / QZSS 解出星历却 `OBSVMA=0` 根因排查
 > **2026-11-28 复核修正**：`#OBSVMA` 的 `;N` 是**跟踪观测数**（V2 R3.2 §7.3.2），不是 PVT 使用数；`ub482/ub482.log` 中 GSV 可见系统从未在 OBSVMA 中缺失。`;0` 等价于“本历元没有任何跟踪星”。因此先按 `M3-6` 步骤 1 区分 **实时星历** 与 **NVM 缓存回读**（`reset` 会重载 Flash 星历），再判断是采集锁定还是伪距有效位问题；**禁止**用 `SIGNALGROUP` 解释此现象。
 >
-> **2026-11-29 复测结论**：GLO G1 在预热 **55 s** 后 `BESTPOSA=SOL_COMPUTED/SINGLE`（8/8 星，`55.75581491,37.61728554,113.84 m`，`GST RMS 3.54 m`）→ **PASS**。此前的 `OBSVMA=0`/负伪距是**锁定建立前瞬态**，不是 `SIGNALGROUP`、NVM 缓存或伪距定义问题；UB482 非 GPS 系统需先预热约 55 s 再判定。**E1 已试 5.0 Msps/55 s（0 星）与 20.46 Msps/85 s（GALEPHEMA=1 但 OBSVMA=0）两次，按止损暂停**，剩余 QZSS/B3I 待测。
+> **2026-11-29 复测结论**：GLO G1 在预热 **55 s** 后 `BESTPOSA=SOL_COMPUTED/SINGLE`（8/8 星，`55.75581491,37.61728554,113.84 m`，`GST RMS 3.54 m`）→ **PASS**。此前的 `OBSVMA=0`/负伪距是**锁定建立前瞬态**，不是 `SIGNALGROUP`、NVM 缓存或伪距定义问题；UB482 非 GPS 系统需先预热约 55 s 再判定。**E1（5.0M/55s、20.46M/85s）、QZSS（2.5M/55s、5M/120s）、B3I（20.46M/85s）均 0 观测，已按止损暂停**；后续需主副频交接工具或接收机对比。
 - **目标与当前状态**：🟡 已证实可解星历，观测/PVT 链路待查：
   - **GLO G1**：`loop=false`（489 uf）曾锁定 6/6 星出莫斯科 ~8 m 平面坐标（标 `VARIANCE`）；`/dev/shm`（2 uf）刷新 6 条 `#GLOEPHEMA`（`toe=538218`），`OBSVMA=0`。
   - **GAL E1**：`5/20.46 Msps` 刷新 `#GALEPHEMA` PRN 26/33（`toe=538800`, `FINE` 时标），`OBSVMA=0`。
