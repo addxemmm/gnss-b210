@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "id": "ub482_dynamic_urban",
+  "name": "UB482 Dynamic Urban Stop-and-Go (M7-2)",
+  "mode": "route",
+  "signal": "GPS L1 C/A",
+  "preset": "car_city",
+  "route_hold_s": 120,
+  "fs_hz": 2500000,
+  "mcr_hz": 40000000,
+  "cn0_dbhz": 45.0,
+  "gain_db": 45.0,
+  "loop": true,
+  "sample_seconds": 450,
+  "min_displacement_m": 800,
+  "truth_tolerance_m": 30,
+  "truth_speed_tolerance_mps": 1.5,
+  "p95_horizontal_m": 15,
+  "p95_3d_m": 30,
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [
+      [36.8172, -1.2864],
+      [36.8222, -1.2864],
+      [36.8222, -1.2814],
+      [36.8272, -1.2814]
+    ]
+  },
+  "segments": [
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[36.8172, -1.2864], [36.8222, -1.2864]]
+      },
+      "speed_mps": 10.0,
+      "accel_mps2": 1.5,
+      "decel_mps2": 1.5,
+      "stop_s": 20
+    },
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[36.8222, -1.2864], [36.8222, -1.2814]]
+      },
+      "speed_mps": 6.0,
+      "accel_mps2": 1.2,
+      "decel_mps2": 1.5,
+      "stop_s": 15
+    },
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[36.8222, -1.2814], [36.8272, -1.2814]]
+      },
+      "speed_mps": 12.0,
+      "accel_mps2": 1.8,
+      "decel_mps2": 2.0,
+      "stop_s": 30
+    }
+  ],
+  "notes": "UB482 dynamic 3/3 acceptance route; run GPS L1 (2.5 Msps), B1I (4.092 Msps) and GLO G1 (10 Msps, route_hold_s>=150) with loop=true so chunks stay in /dev/shm."
+}

@@ -75,3 +75,39 @@ def test_compare_reports_computes_enu_when_truth_lla_supplied(tmp_path: Path) ->
     assert report["passed"] is False
     assert report["phone"]["error_3d_m"] == 0.0
     assert report["ub482"]["error_3d_m"] > 10.0
+
+
+def test_ub482_dynamic_truth_is_preferred(tmp_path: Path) -> None:
+    ub482_json = {
+        "passed": True,
+        "elapsed_s": 450.0,
+        "nmea": {"used": 9, "visible": 11, "cn0_max": 43.0},
+        "error": {"east_m": 0.5, "north_m": 0.5, "error_3d_m": 0.71},
+        "truth": {
+            "matched": 380,
+            "displacement_m": 1243.0,
+            "p50_horizontal_m": 2.5,
+            "p95_horizontal_m": 3.4,
+            "p95_3d_m": 14.98,
+            "speed_rmse_mps": 0.89,
+            "outage_gap_epochs": 0,
+            "reacq_s": None,
+            "passed": True,
+        },
+    }
+    path = tmp_path / "ub482.json"
+    out_md = tmp_path / "summary.md"
+    path.write_text(json.dumps(ub482_json), encoding="utf-8")
+
+    rc = dual_rx_report.main(["--ub482", str(path), "--out-md", str(out_md)])
+    assert rc == 0
+    summary = dual_rx_report.compare_reports(None, ub482_json)
+    row = summary["ub482"]
+    assert row["horizontal_error_m"] == 3.4
+    assert row["error_3d_m"] == 14.98
+    assert row["dynamic"]["matched_epochs"] == 380
+    assert row["dynamic"]["speed_rmse_mps"] == 0.89
+    md = out_md.read_text(encoding="utf-8")
+    assert "Dynamic Route" in md
+    assert "| Unicore UB482 | 380 |" in md
+

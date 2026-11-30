@@ -93,6 +93,7 @@ def summarize_ub482(
 ) -> dict[str, Any]:
     nmea = data.get("nmea") or {}
     err = data.get("error") or {}
+    truth = data.get("truth") or {}
     gsv = nmea.get("gsv") or {}
     systems = {
         str(k): {"visible": len(v) if isinstance(v, list) else int(v or 0)}
@@ -113,9 +114,32 @@ def summarize_ub482(
             nmea.get("alt"),
             truth_lla,
         )
+    # A dynamic truth run is authoritative: report its P95 rather than a single
+    # static snapshot so Mi 10 and UB482 rows use the same statistic.
+    p95_h = _float_or_none(truth.get("p95_horizontal_m"))
+    p95_3d = _float_or_none(truth.get("p95_3d_m"))
+    if p95_h is not None:
+        err_h = p95_h
+    if p95_3d is not None:
+        err_3d = p95_3d
     ttff = _float_or_none(data.get("ttff_s")) or (
         _float_or_none(data.get("elapsed_s")) if data.get("passed") else None
     )
+    dynamic = None
+    if truth:
+        dynamic = {
+            "matched_epochs": truth.get("matched"),
+            "displacement_m": _float_or_none(truth.get("displacement_m")),
+            "p50_horizontal_m": _float_or_none(truth.get("p50_horizontal_m")),
+            "p95_horizontal_m": p95_h,
+            "p95_3d_m": p95_3d,
+            "max_horizontal_m": _float_or_none(truth.get("max_horizontal_m")),
+            "speed_rmse_mps": _float_or_none(truth.get("speed_rmse_mps")),
+            "max_speed_error_mps": _float_or_none(truth.get("max_speed_error_mps")),
+            "outage_gap_epochs": truth.get("outage_gap_epochs"),
+            "reacq_s": _float_or_none(truth.get("reacq_s")),
+            "passed": bool(truth.get("passed")),
+        }
     return {
         "receiver": "Unicore UB482",
         "passed": bool(data.get("passed")),
@@ -128,6 +152,7 @@ def summarize_ub482(
         "error_3d_m": err_3d,
         "systems": systems,
         "fix_type": nmea.get("fix_type"),
+        "dynamic": dynamic,
     }
 
 
@@ -202,8 +227,36 @@ def render_markdown(summary: dict[str, Any]) -> str:
         lines += ["", "## Receiver Deltas (Mi 10 - UB482)", ""]
         if "error_3d_diff_m" in delta:
             lines.append(f"- 3D error delta: `{delta['error_3d_diff_m']:+.2f} m`")
+        if "p95_horizontal_diff_m" in delta:
+            lines.append(
+                f"- P95 horizontal delta: `{delta['p95_horizontal_diff_m']:+.2f} m`"
+            )
         if "cn0_max_diff_dbhz" in delta:
             lines.append(f"- Max C/N0 delta: `{delta['cn0_max_diff_dbhz']:+.2f} dB-Hz`")
+    dynamic_rows = [row for row in summary["receivers"] if row.get("dynamic")]
+    if dynamic_rows:
+        lines += [
+            "",
+            "## Dynamic Route (against truth.csv)",
+            "",
+            "| Receiver | Matched | Displacement (m) | P50 (m) | P95 (m) | P95 3D (m) | Speed RMSE (m/s) | Outage gap | Reacq (s) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        for row in dynamic_rows:
+            dyn = row["dynamic"]
+            lines.append(
+                "| {rx} | {m} | {d} | {p50} | {p95} | {p953} | {rmse} | {gap} | {reacq} |".format(
+                    rx=row["receiver"],
+                    m=_fmt(dyn.get("matched_epochs")),
+                    d=_fmt(dyn.get("displacement_m")),
+                    p50=_fmt(dyn.get("p50_horizontal_m")),
+                    p95=_fmt(dyn.get("p95_horizontal_m")),
+                    p953=_fmt(dyn.get("p95_3d_m")),
+                    rmse=_fmt(dyn.get("speed_rmse_mps")),
+                    gap=_fmt(dyn.get("outage_gap_epochs")),
+                    reacq=_fmt(dyn.get("reacq_s")),
+                )
+            )
     lines.append("")
     return "\n".join(lines)
 

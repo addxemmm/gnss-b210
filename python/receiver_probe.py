@@ -37,10 +37,11 @@ import subprocess
 import sys
 import tempfile
 import time
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as dt_time
 from pathlib import Path
 
 WGS84_A = 6378137.0
@@ -123,6 +124,28 @@ def enu_error(
 # --------------------------------------------------------------------------
 
 
+KNOT_TO_MPS = 0.514444
+
+
+@dataclass(frozen=True)
+class NmeaFix:
+    """One merged NMEA epoch (GGA position + RMC date/speed/course)."""
+
+    utc: datetime | None
+    lat: float
+    lon: float
+    alt: float | None
+    quality: int
+    used: int
+    hdop: float | None
+    speed_mps: float | None
+    course_deg: float | None
+
+    @property
+    def valid(self) -> bool:
+        return self.quality >= 1
+
+
 @dataclass
 class NmeaSummary:
     seconds: float = 0.0
@@ -142,6 +165,7 @@ class NmeaSummary:
     cn0: list[float] = field(default_factory=list)
     gst_rms: float | None = None
     rmc_status: str | None = None
+    fix_samples: list[NmeaFix] = field(default_factory=list)
 
     @property
     def visible(self) -> int:
@@ -156,8 +180,76 @@ class NmeaSummary:
         return sum(self.cn0) / len(self.cn0) if self.cn0 else None
 
 
-def summarize_nmea(text: str, seconds: float) -> NmeaSummary:
+def _tod_seconds(value: str) -> int | None:
+    """``hhmmss.ss`` -> whole seconds of day (NMEA epochs are 1 Hz)."""
+    digits = (value or "").split(".")[0]
+    if len(digits) < 6 or not digits.isdigit():
+        return None
+    hours, minutes, seconds = int(digits[:2]), int(digits[2:4]), int(digits[4:6])
+    if hours > 23 or minutes > 59 or seconds > 60:
+        return None
+    return hours * 3600 + minutes * 60 + seconds
+
+
+def _rmc_date(value: str) -> date | None:
+    """``ddmmyy`` -> ``date`` (RMC field 9)."""
+    digits = (value or "").strip()
+    if len(digits) != 6 or not digits.isdigit():
+        return None
+    day, month, year = int(digits[:2]), int(digits[2:4]), int(digits[4:6])
+    try:
+        return date(2000 + year, month, day)
+    except ValueError:
+        return None
+
+
+def _build_fix_samples(
+    epochs: dict[int, dict], date_anchor: datetime | None
+) -> list[NmeaFix]:
+    """Resolve time-of-day epochs into absolute UTC with midnight rollover."""
+    samples: list[NmeaFix] = []
+    current_date = date_anchor.date() if date_anchor is not None else None
+    previous_tod: int | None = None
+    for tod, epoch in epochs.items():
+        if epoch.get("date") is not None:
+            current_date = epoch["date"]
+        elif (
+            current_date is not None
+            and previous_tod is not None
+            and tod + 43_200 < previous_tod
+        ):
+            current_date += timedelta(days=1)
+        utc = (
+            datetime.combine(current_date, dt_time(0), tzinfo=UTC)
+            + timedelta(seconds=tod)
+            if current_date is not None
+            else None
+        )
+        previous_tod = tod
+        if "lat" not in epoch or "lon" not in epoch:
+            # RMC-only epoch without a valid position (status V) is not a fix.
+            continue
+        samples.append(
+            NmeaFix(
+                utc=utc,
+                lat=epoch["lat"],
+                lon=epoch["lon"],
+                alt=epoch.get("alt"),
+                quality=int(epoch.get("quality") or 0),
+                used=int(epoch.get("used") or 0),
+                hdop=epoch.get("hdop"),
+                speed_mps=epoch.get("speed_mps"),
+                course_deg=epoch.get("course_deg"),
+            )
+        )
+    return samples
+
+
+def summarize_nmea(
+    text: str, seconds: float, date_anchor: datetime | None = None
+) -> NmeaSummary:
     summary = NmeaSummary(seconds=seconds)
+    epochs: dict[int, dict] = {}
     for raw in text.replace("\r", "\n").split("\n"):
         line = raw.strip()
         if not line.startswith("$"):
@@ -198,6 +290,18 @@ def summarize_nmea(text: str, seconds: float) -> NmeaSummary:
                 summary.alt = alt if alt is not None else summary.alt
             hdop = _float(fields[8])
             summary.hdop = hdop if hdop is not None else summary.hdop
+            tod = _tod_seconds(fields[1])
+            if tod is not None and lat is not None and lon is not None and q >= 1:
+                epoch = epochs.setdefault(tod, {})
+                if q >= int(epoch.get("quality") or 0):
+                    epoch.update(
+                        lat=lat,
+                        lon=lon,
+                        alt=alt,
+                        quality=q,
+                        used=int(used or 0),
+                        hdop=hdop,
+                    )
         elif kind.endswith("GSA") and len(fields) > 2:
             fix = _float(fields[2])
             if fix is not None:
@@ -221,6 +325,27 @@ def summarize_nmea(text: str, seconds: float) -> NmeaSummary:
             summary.gst_rms = rms if rms is not None else summary.gst_rms
         elif kind.endswith("RMC") and len(fields) > 2:
             summary.rmc_status = fields[2] or summary.rmc_status
+            tod = _tod_seconds(fields[1])
+            if tod is None:
+                continue
+            status = (fields[2] or "").upper()
+            speed = _float(fields[7]) if len(fields) > 7 else None
+            course = _float(fields[8]) if len(fields) > 8 else None
+            when = _rmc_date(fields[9]) if len(fields) > 9 else None
+            lat = _lat(fields[3], fields[4]) if len(fields) > 4 else None
+            lon = _lat(fields[5], fields[6]) if len(fields) > 6 else None
+            epoch = epochs.setdefault(tod, {})
+            if when is not None:
+                epoch["date"] = when
+            if speed is not None:
+                epoch["speed_mps"] = speed * KNOT_TO_MPS
+            if course is not None:
+                epoch["course_deg"] = course
+            if lat is not None and lon is not None and status == "A":
+                epoch.setdefault("lat", lat)
+                epoch.setdefault("lon", lon)
+                epoch["quality"] = max(int(epoch.get("quality") or 0), 1)
+    summary.fix_samples = _build_fix_samples(epochs, date_anchor)
     return summary
 
 
@@ -443,9 +568,41 @@ def read_ub482(
     return b"".join(chunks).decode("ascii", "replace"), time.monotonic() - started
 
 
+def _parse_outage(value: str | None) -> tuple[float, float] | None:
+    if not value:
+        return None
+    parts = value.split(":")
+    if len(parts) != 2:
+        raise SystemExit(f"bad --expect-outage {value!r}, expected START:END seconds")
+    try:
+        start, end = float(parts[0]), float(parts[1])
+    except ValueError:
+        raise SystemExit(
+            f"bad --expect-outage {value!r}, expected START:END seconds"
+        ) from None
+    if end <= start:
+        raise SystemExit(f"bad --expect-outage {value!r}: end must follow start")
+    return start, end
+
+
 def cmd_ub482(args: argparse.Namespace) -> int:
     antenna_ok = None
-    if args.serial:
+    series: TruthSeries | None = None
+    if args.truth:
+        series = TruthSeries.load(args.truth)
+    date_anchor = series.samples[0].utc if series is not None else None
+    replay_path = Path(args.replay) if args.replay else None
+    if replay_path is not None:
+        if not replay_path.is_file():
+            raise SystemExit(f"replay NMEA file not found: {replay_path}")
+        source = f"replay:{replay_path}"
+        text = replay_path.read_text(encoding="utf-8", errors="replace")
+        probe = summarize_nmea(text, 0.0, date_anchor=date_anchor)
+        stamps = [fix.utc for fix in probe.fix_samples if fix.utc is not None]
+        elapsed = (stamps[-1] - stamps[0]).total_seconds() if len(stamps) > 1 else args.seconds
+        summary = probe
+        summary.seconds = elapsed
+    elif args.serial:
         source = f"serial:{args.serial}@{args.baud}"
         text, elapsed = read_ub482_serial(
             args.serial,
@@ -454,6 +611,7 @@ def cmd_ub482(args: argparse.Namespace) -> int:
             cold_reset=args.cold_reset,
             query_ephem=True,
         )
+        summary = summarize_nmea(text, elapsed, date_anchor=date_anchor)
     else:
         source = f"{args.host}:{args.port}"
         if not args.no_antenna:
@@ -461,21 +619,22 @@ def cmd_ub482(args: argparse.Namespace) -> int:
             if antenna_ok is False:
                 print("WARNING: all antenna inputs are OFF; no RF can reach the receiver")
         text, elapsed = read_ub482(args.host, args.port, args.seconds)
+        summary = summarize_nmea(text, elapsed, date_anchor=date_anchor)
 
-    summary = summarize_nmea(text, elapsed)
     diag = parse_unicore_diagnostics(text)
     if args.serial and diag["antenna"] is not None:
         states = diag["antenna"]
         print(f"antenna: {', '.join(states)} (ANT1/ANT2/ANT3)")
         antenna_ok = any(state.startswith("ON") for state in states)
 
-    if args.save:
+    if args.save and replay_path is None:
         save_path = Path(args.save)
         save_path.parent.mkdir(parents=True, exist_ok=True)
         save_path.write_text(text, encoding="utf-8")
     print(
         f"UB482 {source}  sampled {elapsed:.1f}s  "
-        f"lines={summary.lines}  bad_checksum={summary.bad_checksum}"
+        f"lines={summary.lines}  bad_checksum={summary.bad_checksum}  "
+        f"epochs={len(summary.fix_samples)}"
     )
     print(
         f"UTC={summary.utc or '-'}  GGA quality={summary.fix_quality}  "
@@ -515,7 +674,10 @@ def cmd_ub482(args: argparse.Namespace) -> int:
     has_fix = summary.fix_type >= 2 or (
         summary.fix_type == 0 and summary.fix_quality >= 1
     )
-    passed = has_fix and summary.used >= 4
+    if replay_path is not None:
+        passed = any(fix.valid for fix in summary.fix_samples)
+    else:
+        passed = has_fix and summary.used >= 4
     if args.require_antenna and antenna_ok is False:
         passed = False
     error_report: dict | None = None
@@ -550,10 +712,67 @@ def cmd_ub482(args: argparse.Namespace) -> int:
         print(f"min C/N0 {args.min_cn0:.1f} dB-Hz: {'ok' if cn0_ok else 'FAIL'}")
         passed = passed and cn0_ok
 
+    outage = _parse_outage(args.expect_outage)
+    truth_result: dict | None = None
+    outage_result: dict | None = None
+    if series is not None:
+        truth_result = compare_nmea_truth(
+            summary,
+            series,
+            tolerance_m=args.truth_tolerance_m,
+            speed_tolerance_mps=args.truth_speed_tolerance_mps,
+            min_displacement_m=args.min_displacement_m,
+            expect_outage=outage,
+            min_matched=args.min_matched,
+            p95_tolerance_m=args.p95_tolerance_m,
+            p95_3d_tolerance_m=args.p95_3d_tolerance_m,
+        )
+        print(
+            f"truth: matched {truth_result['matched']} epoch(s)  "
+            f"displacement {truth_result['displacement_m']:.1f} m  "
+            f"P50 {_fmt_m(truth_result['p50_horizontal_m'])}  "
+            f"P95 {_fmt_m(truth_result['p95_horizontal_m'])} "
+            f"(3D {_fmt_m(truth_result['p95_3d_m'])})  "
+            f"max {_fmt_m(truth_result['max_horizontal_m'])}  "
+            f"speed RMSE {_fmt_m(truth_result['speed_rmse_mps'])} m/s"
+        )
+        if truth_result["outage_window_s"]:
+            print(
+                f"outage {outage[0]:.1f}-{outage[1]:.1f} s: "
+                f"fix epochs={truth_result['outage_fix_epochs']}, "
+                f"gap={truth_result['outage_gap_epochs']} epoch(s), "
+                f"reacq={_fmt_m(truth_result['reacq_s'])} s"
+            )
+        failed = [name for name, ok in truth_result["gates"].items() if not ok]
+        print(
+            "truth gates: "
+            + ", ".join(
+                f"{name}={'ok' if ok else 'FAIL'}"
+                for name, ok in truth_result["gates"].items()
+            )
+        )
+        passed = passed and truth_result["passed"]
+        if failed:
+            print(f"truth gate failures: {', '.join(failed)}")
+    elif outage is not None:
+        outage_result = _outage_stats(
+            summary.fix_samples,
+            outage[0],
+            outage[1],
+            summary.fix_samples[0].utc if summary.fix_samples else None,
+        )
+        print(
+            f"outage {outage[0]:.1f}-{outage[1]:.1f} s: "
+            f"fix epochs={outage_result['outage_fix_epochs']}, "
+            f"gap={outage_result['outage_gap_epochs']} epoch(s), "
+            f"reacq={_fmt_m(outage_result['reacq_s'])} s"
+        )
+
     if args.json_out:
         report = {
             "passed": passed,
             "source": source,
+            "replay": str(replay_path) if replay_path is not None else None,
             "cold_reset": bool(getattr(args, "cold_reset", False)),
             "elapsed_s": round(elapsed, 2),
             "nmea": {
@@ -573,9 +792,12 @@ def cmd_ub482(args: argparse.Namespace) -> int:
                 "cn0_max": summary.cn0_max,
                 "cn0_avg": summary.cn0_avg,
                 "gst_rms": summary.gst_rms,
+                "epochs": len(summary.fix_samples),
             },
             "unicore": diag,
             "error": error_report,
+            "truth": truth_result,
+            "outage": outage_result,
         }
         target = Path(args.json_out)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -584,6 +806,10 @@ def cmd_ub482(args: argparse.Namespace) -> int:
 
     print("RESULT:", "PASS" if passed else "FAIL")
     return 0 if passed else 1
+
+
+def _fmt_m(value: float | None) -> str:
+    return "-" if value is None else f"{value:.2f}"
 
 
 # --------------------------------------------------------------------------
@@ -733,6 +959,7 @@ class TruthSample:
     ve: float
     vn: float
     vu: float
+    elapsed_s: float = 0.0
 
     @property
     def speed_mps(self) -> float:
@@ -772,6 +999,7 @@ class TruthSeries:
                         ve=float(row.get("ve_mps") or 0.0),
                         vn=float(row.get("vn_mps") or 0.0),
                         vu=float(row.get("vu_mps") or 0.0),
+                        elapsed_s=float(row.get("elapsed_s") or 0.0),
                     )
                 except (TypeError, ValueError):
                     continue
@@ -794,6 +1022,28 @@ class TruthSeries:
                     best = sample
                     best_delta = delta
         return best
+
+    def speed_window_mps(
+        self, when: datetime | None, window_s: float = 1.0
+    ) -> float | None:
+        """Mean truth speed over the interval the receiver just measured.
+
+        NMEA/UB482 RMC speed is a ~1 s Doppler average, while truth.csv is a
+        10 Hz instantaneous series.  Comparing the receiver to the interval
+        mean avoids a spurious 1 s lag penalty during stop/start transients.
+        """
+        if when is None or not self.samples:
+            return None
+        index = bisect_right(self.stamps, when)
+        values: list[float] = []
+        cursor = index - 1
+        while cursor >= 0:
+            sample = self.samples[cursor]
+            if (when - sample.utc).total_seconds() > window_s:
+                break
+            values.append(sample.speed_mps)
+            cursor -= 1
+        return sum(values) / len(values) if values else None
 
 
 def compare_truth(
@@ -850,6 +1100,197 @@ def compare_truth(
         )
     summary["last"] = last
     return summary
+
+
+def _round(value: float | None, digits: int = 2) -> float | None:
+    return round(value, digits) if value is not None else None
+
+
+def _percentile(values: list[float], quantile: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    position = (len(ordered) - 1) * quantile
+    lower = math.floor(position)
+    upper = math.ceil(position)
+    if lower == upper:
+        return ordered[lower]
+    weight = position - lower
+    return ordered[lower] * (1.0 - weight) + ordered[upper] * weight
+
+
+def _outage_stats(
+    samples: list[NmeaFix],
+    start_s: float | None = None,
+    end_s: float | None = None,
+    anchor_utc: datetime | None = None,
+    anchor_elapsed_s: float = 0.0,
+) -> dict:
+    """Locate the tracking gap around an outage window and time reacquisition."""
+    fixes = [sample for sample in samples if sample.utc is not None and sample.valid]
+    if not fixes:
+        return {
+            "outage_gap_epochs": 0,
+            "reacq_s": None,
+            "outage_fix_epochs": 0,
+            "outage_window_s": None,
+        }
+    deltas = [
+        (right.utc - left.utc).total_seconds()
+        for left, right in zip(fixes, fixes[1:])
+        if right.utc > left.utc
+    ]
+    cadence = sorted(deltas)[len(deltas) // 2] if deltas else 1.0
+    cadence = max(cadence, 0.1)
+    window: tuple[datetime, datetime] | None = None
+    if start_s is not None and end_s is not None and end_s > start_s:
+        base_utc = anchor_utc or fixes[0].utc
+        base_elapsed = anchor_elapsed_s if anchor_utc is not None else 0.0
+        window = (
+            base_utc + timedelta(seconds=start_s - base_elapsed),
+            base_utc + timedelta(seconds=end_s - base_elapsed),
+        )
+    if window is not None:
+        start_utc, end_utc = window
+        before = [fix for fix in fixes if fix.utc <= start_utc]
+        after = [fix for fix in fixes if fix.utc >= end_utc]
+        gap_start = before[-1].utc if before else fixes[0].utc
+        gap_end = after[0].utc if after else fixes[-1].utc
+        inside = [fix for fix in fixes if start_utc <= fix.utc < end_utc]
+        window_fix = len(inside)
+        reacq_s = (gap_end - end_utc).total_seconds() if after else None
+    else:
+        # No window requested: report the longest natural tracking gap.
+        gap_start, gap_end = fixes[0].utc, fixes[0].utc
+        for left, right in zip(fixes, fixes[1:]):
+            if (right.utc - left.utc).total_seconds() > (gap_end - gap_start).total_seconds():
+                gap_start, gap_end = left.utc, right.utc
+        window_fix = 0
+        reacq_s = None
+    gap_epochs = max(0, int(round((gap_end - gap_start).total_seconds() / cadence)) - 1)
+    return {
+        "outage_gap_epochs": gap_epochs,
+        "reacq_s": round(reacq_s, 2) if reacq_s is not None else None,
+        "outage_fix_epochs": window_fix,
+        "outage_window_s": (
+            [round(start_s, 2), round(end_s, 2)] if window is not None else None
+        ),
+    }
+
+
+def compare_nmea_truth(
+    summary: NmeaSummary,
+    series: TruthSeries,
+    tolerance_m: float = 30.0,
+    speed_tolerance_mps: float = 1.5,
+    min_displacement_m: float = 0.0,
+    expect_outage: tuple[float, float] | None = None,
+    min_matched: int = 1,
+    p95_tolerance_m: float = 15.0,
+    p95_3d_tolerance_m: float = 30.0,
+) -> dict:
+    """Score merged NMEA fix epochs against simulator truth (dynamic route)."""
+    horizontals: list[float] = []
+    distances: list[float] = []
+    speed_errors: list[float] = []
+    truth_positions: list[tuple[float, float, float]] = []
+    last: dict | None = None
+    matched = 0
+    for fix in summary.fix_samples:
+        truth = series.at(fix.utc)
+        if truth is None:
+            continue
+        east, north, up, dist3d = enu_error(
+            fix.lat, fix.lon, fix.alt or 0.0, truth.lat, truth.lon, truth.alt
+        )
+        horizontal = math.hypot(east, north)
+        horizontals.append(horizontal)
+        distances.append(dist3d)
+        truth_positions.append((truth.lat, truth.lon, truth.alt))
+        if fix.speed_mps is not None:
+            reference_speed = series.speed_window_mps(fix.utc)
+            if reference_speed is not None:
+                speed_errors.append(fix.speed_mps - reference_speed)
+        matched += 1
+        last = {
+            "utc": truth.utc.isoformat(),
+            "east_m": round(east, 2),
+            "north_m": round(north, 2),
+            "up_m": round(up, 2),
+            "horizontal_m": round(horizontal, 2),
+            "distance_3d_m": round(dist3d, 2),
+            "speed_error_mps": round(speed_errors[-1], 3) if speed_errors else None,
+        }
+    displacement = 0.0
+    net_displacement = 0.0
+    if truth_positions:
+        first = truth_positions[0]
+        for lat, lon, alt in truth_positions:
+            _, _, _, dist = enu_error(lat, lon, alt, first[0], first[1], first[2])
+            displacement = max(displacement, dist)
+        last_truth = truth_positions[-1]
+        _, _, _, net_displacement = enu_error(
+            last_truth[0], last_truth[1], last_truth[2], first[0], first[1], first[2]
+        )
+    anchor = series.samples[0] if series.samples else None
+    outage = _outage_stats(
+        summary.fix_samples,
+        expect_outage[0] if expect_outage else None,
+        expect_outage[1] if expect_outage else None,
+        anchor.utc if anchor else None,
+        anchor.elapsed_s if anchor else 0.0,
+    )
+    p95_horizontal = _percentile(horizontals, 0.95)
+    p95_3d = _percentile(distances, 0.95)
+    speed_rmse = (
+        math.sqrt(sum(error * error for error in speed_errors) / len(speed_errors))
+        if speed_errors
+        else None
+    )
+    gates = {
+        "matched": matched >= max(1, min_matched),
+        "displacement": (
+            displacement >= min_displacement_m if min_displacement_m > 0 else True
+        ),
+        "p95_horizontal": (
+            p95_horizontal is not None and p95_horizontal <= p95_tolerance_m
+        ),
+        "p95_3d": p95_3d is not None and p95_3d <= p95_3d_tolerance_m,
+        "speed_rmse": speed_rmse is not None and speed_rmse <= speed_tolerance_mps,
+        "last_horizontal": (
+            horizontals[-1] <= tolerance_m if horizontals else False
+        ),
+    }
+    return {
+        "matched": matched,
+        "displacement_m": round(displacement, 2),
+        "net_displacement_m": round(net_displacement, 2),
+        "p50_horizontal_m": _round(_percentile(horizontals, 0.50)),
+        "p95_horizontal_m": _round(p95_horizontal),
+        "max_horizontal_m": _round(max(horizontals) if horizontals else None),
+        "last_horizontal_m": _round(horizontals[-1] if horizontals else None),
+        "p95_3d_m": _round(p95_3d),
+        "last_3d_m": _round(distances[-1] if distances else None),
+        "speed_rmse_mps": _round(speed_rmse, 3),
+        "max_speed_error_mps": _round(
+            max(abs(error) for error in speed_errors) if speed_errors else None, 3
+        ),
+        "outage_gap_epochs": outage["outage_gap_epochs"],
+        "reacq_s": outage["reacq_s"],
+        "outage_fix_epochs": outage["outage_fix_epochs"],
+        "outage_window_s": outage["outage_window_s"],
+        "tolerance_m": tolerance_m,
+        "speed_tolerance_mps": speed_tolerance_mps,
+        "min_displacement_m": min_displacement_m,
+        "min_matched": min_matched,
+        "p95_tolerance_m": p95_tolerance_m,
+        "p95_3d_tolerance_m": p95_3d_tolerance_m,
+        "gates": gates,
+        "passed": all(gates.values()),
+        "last": last,
+    }
 
 
 def phone_files(paths: Iterable[str], latest: int | None = None) -> list[Path]:
@@ -1173,6 +1614,51 @@ def build_parser() -> argparse.ArgumentParser:
     ub.add_argument("--expect-alt", type=float, default=0.0)
     ub.add_argument("--tolerance-m", type=float, default=30.0)
     ub.add_argument("--min-cn0", type=float)
+    ub.add_argument("--truth", help="score fix epochs against this simulator truth.csv")
+    ub.add_argument(
+        "--truth-tolerance-m",
+        type=float,
+        default=30.0,
+        help="maximum last-epoch horizontal error (default 30 m)",
+    )
+    ub.add_argument(
+        "--truth-speed-tolerance-mps",
+        type=float,
+        default=1.5,
+        help="maximum speed RMSE (default 1.5 m/s)",
+    )
+    ub.add_argument(
+        "--p95-tolerance-m",
+        type=float,
+        default=15.0,
+        help="dynamic P95 horizontal error gate (default 15 m)",
+    )
+    ub.add_argument(
+        "--p95-3d-tolerance-m",
+        type=float,
+        default=30.0,
+        help="dynamic P95 3-D error gate (default 30 m)",
+    )
+    ub.add_argument(
+        "--min-displacement-m",
+        type=float,
+        default=0.0,
+        help="require the receiver trajectory to span at least this distance",
+    )
+    ub.add_argument(
+        "--min-matched",
+        type=int,
+        default=1,
+        help="minimum number of truth-matched fix epochs (dynamic gate uses 200)",
+    )
+    ub.add_argument(
+        "--replay",
+        help="score an already captured NMEA file offline instead of sampling",
+    )
+    ub.add_argument(
+        "--expect-outage",
+        help="START:END seconds; report lost epochs and hot reacquisition time",
+    )
     ub.set_defaults(func=cmd_ub482)
 
     phone = sub.add_parser("phone", help="summarise GNSScope NDJSON session logs")

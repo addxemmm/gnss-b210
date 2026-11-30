@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "ub482_dynamic_tunnel",
+  "name": "UB482 Dynamic Tunnel Outage + Hot Reacquisition (M8-2)",
+  "mode": "route",
+  "signal": "GPS L1 C/A",
+  "preset": "car_city",
+  "route_hold_s": 120,
+  "fs_hz": 2500000,
+  "mcr_hz": 40000000,
+  "cn0_dbhz": 45.0,
+  "gain_db": 45.0,
+  "loop": true,
+  "sample_seconds": 450,
+  "min_displacement_m": 800,
+  "outage_windows": [
+    {"start_s": 210, "end_s": 230}
+  ],
+  "expect_outage": "210:230",
+  "reacq_gate_s": 15,
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [
+      [36.8172, -1.2864],
+      [36.8222, -1.2864],
+      [36.8222, -1.2814],
+      [36.8272, -1.2814]
+    ]
+  },
+  "segments": [
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[36.8172, -1.2864], [36.8222, -1.2864]]
+      },
+      "speed_mps": 10.0,
+      "accel_mps2": 1.5,
+      "decel_mps2": 1.5,
+      "stop_s": 20
+    },
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[36.8222, -1.2864], [36.8222, -1.2814]]
+      },
+      "speed_mps": 6.0,
+      "accel_mps2": 1.2,
+      "decel_mps2": 1.5,
+      "stop_s": 15
+    },
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[36.8222, -1.2814], [36.8272, -1.2814]]
+      },
+      "speed_mps": 12.0,
+      "accel_mps2": 1.8,
+      "decel_mps2": 2.0,
+      "stop_s": 30
+    }
+  ],
+  "notes": "20 s RF outage (210-230 s) while moving; score with receiver_probe.py ub482 --replay ... --expect-outage 210:230. Target hot reacquisition <= 15 s."
+}
