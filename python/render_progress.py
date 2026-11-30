@@ -156,6 +156,8 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
     phone_supported = sum(1 for s in signals if s["phone"]["static"] != "na")
     ub482_pass_label = " · ".join(ub482_pass_names) if ub482_pass_names else "暂无"
     phone_pass_label = " / ".join(n.replace(" C/A", "") for n in phone_pass_names) if phone_pass_names else "暂无"
+    milestones = data["milestones"]
+    milestone_span = f"{milestones[0]['id']}–{milestones[-1]['id']}" if len(milestones) > 1 else milestones[0]["id"]
 
     chips = [
         devices["sdr"],
@@ -250,12 +252,13 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
     --no-bg: #fee2e2; --no-ink: #991b1b; --na-bg: #e2e8f0; --na-ink: #475569;
   }}
   * {{ box-sizing: border-box; }}
+  html, body {{ overflow-x: clip; }}
   body {{
     margin: 0; background: linear-gradient(180deg, #eef4ff 0, var(--bg) 260px);
     color: var(--ink); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-    font-size: 14px; line-height: 1.5;
+    font-size: 13.5px; line-height: 1.5;
   }}
-  .wrap {{ max-width: 1620px; margin: 0 auto; padding: 28px 22px 60px; }}
+  .wrap {{ max-width: 1760px; margin: 0 auto; padding: 20px 16px 48px; }}
   header.hero {{
     background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #0e7490 100%);
     color: #fff; border-radius: 20px; padding: 26px 28px;
@@ -275,7 +278,7 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
   .chip {{
     display: inline-flex; align-items: center; padding: 5px 10px; border-radius: 999px;
     background: rgba(255,255,255,.14); color: #e0e7ff; font-size: 12px;
-    border: 1px solid rgba(255,255,255,.18); white-space: nowrap;
+    border: 1px solid rgba(255,255,255,.18); overflow-wrap: anywhere;
   }}
   .summary {{
     display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -329,43 +332,47 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
     padding: 4px 11px; font-size: 12px; cursor: pointer; font-weight: 600;
   }}
   .fbtn.active {{ background: var(--accent); color: #fff; border-color: var(--accent); }}
-  .table-scroll {{ overflow-x: auto; }}
-  table {{ width: 100%; border-collapse: separate; border-spacing: 0; min-width: 1180px; }}
+  .table-scroll {{ width: 100%; }}
+  table {{ width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; min-width: 0; }}
   thead th {{
     position: sticky; top: 0; z-index: 2; background: var(--head); color: #e2e8f0;
-    font-size: 12px; font-weight: 600; padding: 10px 8px; text-align: center; white-space: nowrap;
-    border-bottom: 1px solid #1e293b;
+    font-size: 12px; font-weight: 600; padding: 9px 6px; text-align: center; line-height: 1.35;
+    border-bottom: 1px solid #1e293b; overflow-wrap: anywhere;
   }}
   thead th.left {{ text-align: left; }}
   thead th .dev {{ color: #93c5fd; }}
   tbody td {{
-    padding: 8px; border-bottom: 1px solid var(--line);
+    padding: 7px 6px; border-bottom: 1px solid var(--line);
     text-align: center; vertical-align: middle; background: #fff;
+    font-size: 12.5px; overflow-wrap: anywhere; word-break: break-word;
   }}
   tbody td.left {{ text-align: left; }}
   tbody tr:nth-child(even) td {{ background: #f8fafc; }}
   tbody tr:hover td {{ background: #eff6ff; }}
   tbody tr:last-child td {{ border-bottom: 0; }}
-  .num {{ color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }}
-  .signal {{ font-weight: 650; white-space: nowrap; }}
-  .freq-inline {{ color: var(--muted); font-size: 11px; font-weight: 500; margin-left: 4px; }}
-  .sys {{ color: var(--muted); font-size: 11.5px; white-space: nowrap; }}
-  .freq {{ font-variant-numeric: tabular-nums; white-space: nowrap; }}
-  .note {{ text-align: left; min-width: 240px; color: #334155; font-size: 12.5px; }}
-  .next {{ color: var(--muted); font-size: 11.5px; font-weight: 400; }}
+  .num {{ color: var(--muted); font-variant-numeric: tabular-nums; }}
+  .signal {{ font-weight: 650; line-height: 1.35; }}
+  .freq-inline {{ color: var(--muted); font-size: 11px; font-weight: 500; margin-left: 3px; white-space: nowrap; }}
+  .sys {{ color: var(--muted); font-size: 11px; line-height: 1.35; margin-top: 2px; }}
+  .freq {{ font-variant-numeric: tabular-nums; }}
+  .note {{ text-align: left; color: #334155; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; word-break: break-word; }}
+  .next {{ color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.4; }}
   .tag {{
-    display: inline-flex; align-items: center; justify-content: center; min-width: 30px;
-    padding: 2px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 650;
-    white-space: nowrap; line-height: 1.5;
+    display: inline-flex; align-items: center; justify-content: center; min-width: 26px;
+    padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 650;
+    white-space: nowrap; line-height: 1.45; flex: 0 0 auto;
   }}
   .ok {{ background: var(--ok-bg); color: var(--ok-ink); }}
   .part {{ background: var(--part-bg); color: var(--part-ink); }}
   .no {{ background: var(--no-bg); color: var(--no-ink); }}
   .na {{ background: var(--na-bg); color: var(--na-ink); }}
-  .duo {{ display: flex; flex-direction: column; gap: 3px; align-items: stretch; }}
-  .duo .line {{ display: flex; align-items: center; gap: 6px; white-space: nowrap; justify-content: flex-start; }}
-  .duo .k {{ width: 14px; flex: 0 0 14px; text-align: center; color: var(--muted); font-size: 11px; }}
-  .duo small {{ color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }}
+  .duo {{ display: flex; flex-direction: column; gap: 4px; align-items: stretch; }}
+  .duo .line {{ display: flex; align-items: flex-start; gap: 4px; justify-content: flex-start; text-align: left; }}
+  .duo .k {{ width: 13px; flex: 0 0 13px; text-align: center; color: var(--muted); font-size: 11px; line-height: 1.7; }}
+  .duo small {{
+    flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 11px; line-height: 1.4;
+    white-space: normal; overflow-wrap: anywhere; word-break: break-word; text-align: left;
+  }}
   .legend {{
     display: flex; flex-wrap: wrap; gap: 14px; padding: 14px 20px; color: var(--muted);
     font-size: 12px; border-top: 1px solid var(--line); background: #fbfdff;
@@ -426,6 +433,16 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
     </div>
     <div class="table-scroll">
       <table>
+        <colgroup>
+          <col style="width: 2.5%" />
+          <col style="width: 12.5%" />
+          <col style="width: 4%" />
+          <col style="width: 4%" />
+          <col style="width: 15.5%" />
+          <col style="width: 20%" />
+          <col style="width: 16.5%" />
+          <col style="width: 25%" />
+        </colgroup>
         <thead>
           <tr>
             <th>#</th>
@@ -454,17 +471,23 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
 
   <section class="card">
     <div class="card-head">
-      <h2>分阶段里程碑 (M1–M6)</h2>
+      <h2>分阶段里程碑 ({_esc(milestone_span)})</h2>
       <div class="sub">详细可执行任务卡见 <code>docs/tracking/BACKLOG.md</code>（优先推进 M2 Mi 10，随后 M3 UB482）</div>
     </div>
     <div class="table-scroll">
-      <table style="min-width: 960px;">
+      <table>
+        <colgroup>
+          <col style="width: 9%" />
+          <col style="width: 37%" />
+          <col style="width: 47%" />
+          <col style="width: 7%" />
+        </colgroup>
         <thead>
           <tr>
-            <th style="width: 110px;">阶段 / 优先级</th>
+            <th>阶段 / 优先级</th>
             <th class="left">目标</th>
             <th class="left">验收标准</th>
-            <th style="width: 90px;">状态</th>
+            <th>状态</th>
           </tr>
         </thead>
         <tbody>
@@ -480,12 +503,18 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
       <div class="sub">完整历史实测证据见 <code>docs/testing/EVIDENCE_LOG.md</code></div>
     </div>
     <div class="table-scroll">
-      <table style="min-width: 900px;">
+      <table>
+        <colgroup>
+          <col style="width: 8%" />
+          <col style="width: 20%" />
+          <col style="width: 14%" />
+          <col style="width: 58%" />
+        </colgroup>
         <thead>
           <tr>
-            <th style="width: 120px;">日期</th>
+            <th>日期</th>
             <th class="left">项目</th>
-            <th style="width: 150px;">模式</th>
+            <th>模式</th>
             <th class="left">结果</th>
           </tr>
         </thead>
@@ -603,10 +632,12 @@ def render_markdown(data: dict, metrics: SummaryMetrics) -> str:
             f"| {sig['index']} | **{sig['name']}**<br>{sig['freq_mhz']} MHz | {c_sym} | {sc_sym} | {gs} | {ub} | {ph} | {sig['summary']}；下一步：{sig['next_action']} |"
         )
 
+    milestones = data["milestones"]
+    milestone_span = f"{milestones[0]['id']}–{milestones[-1]['id']}" if len(milestones) > 1 else milestones[0]["id"]
     lines.extend(
         [
             "",
-            "## 4. 分阶段里程碑 (M1–M6)",
+            f"## 4. 分阶段里程碑 ({milestone_span})",
             "",
             "| 里程碑 | 优先级 | 目标 | 验收标准 | 状态 |",
             "|---|---|---|---|---|",

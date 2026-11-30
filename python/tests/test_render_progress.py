@@ -57,3 +57,14 @@ def test_invalid_status_raises() -> None:
     data["signals"][0]["phone"]["static"] = "unknown_status"
     with pytest.raises(ValueError, match="invalid status"):
         render_progress.validate_status(data)
+
+
+def test_html_fits_viewport_without_horizontal_scroll(tmp_path: Path) -> None:
+    render_progress.run(REAL_STATUS, tmp_path, check=False)
+    html_text = (tmp_path / "PROGRESS_TABLE.html").read_text(encoding="utf-8")
+    assert "table-layout: fixed" in html_text
+    assert "overflow-x: clip" in html_text
+    for bad in ("min-width: 1180px", "min-width: 960px", "min-width: 900px"):
+        assert bad not in html_text
+    duo_line_css = html_text.split(".duo .line {", 1)[1].split("}", 1)[0]
+    assert "white-space: nowrap" not in duo_line_css
