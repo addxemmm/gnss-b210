@@ -378,3 +378,45 @@ def test_parse_unicore_diagnostics_maps_qzss_prn_in_gpsephema():
     diag = receiver_probe.parse_unicore_diagnostics(text)
     assert diag["ephem_counts"]["QZS"] == 2
     assert diag["ephem_counts"]["GPS"] == 0
+
+
+def test_serial_chunked_reopens_and_queries_only_last(monkeypatch):
+    calls: list[tuple[float, bool, bool]] = []
+
+    def fake(port, baud, seconds, cold_reset=False, query_ephem=True):
+        calls.append((seconds, cold_reset, query_ephem))
+        return f"block{seconds}", seconds
+
+    monkeypatch.setattr(receiver_probe, "read_ub482_serial", fake)
+    text, elapsed = receiver_probe.read_ub482_serial_chunked(
+        "COM5", 115200, 500.0, chunk_s=240.0, cold_reset=True
+    )
+    assert [call[0] for call in calls] == [240.0, 240.0, 20.0]
+    assert calls[0][1] is True
+    assert all(call[1] is False for call in calls[1:])
+    assert calls[-1][2] is True
+    assert all(call[2] is False for call in calls[:-1])
+    assert elapsed == 500.0
+    assert text == "block240.0block240.0block20.0"
+
+
+def test_serial_chunked_disabled_is_single_read(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        receiver_probe,
+        "read_ub482_serial",
+        lambda *a, **k: (calls.append(k) or ("x", 30.0)),
+    )
+    text, elapsed = receiver_probe.read_ub482_serial_chunked(
+        "COM5", 115200, 30.0, chunk_s=0.0
+    )
+    assert text == "x"
+    assert elapsed == 30.0
+    assert len(calls) == 1
+
+
+def test_ub482_parser_accepts_serial_chunk():
+    args = receiver_probe.build_parser().parse_args(
+        ["ub482", "--serial", "COM5", "--seconds", "900", "--serial-chunk-s", "240"]
+    )
+    assert args.serial_chunk_s == 240.0

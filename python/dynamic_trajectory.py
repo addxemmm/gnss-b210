@@ -17,8 +17,20 @@ from pathlib import Path
 EARTH_R = 6_371_000.0
 
 
+def _smootherstep(x: float) -> float:
+    """5th-order smoothstep with zero first and second derivatives at 0/1."""
+    x = min(1.0, max(0.0, x))
+    return x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
+
+
 def build(
-    lat0: float, lon0: float, alt: float, duration: float, speed: float, static_s: float
+    lat0: float,
+    lon0: float,
+    alt: float,
+    duration: float,
+    speed: float,
+    static_s: float,
+    climb_m: float = 0.0,
 ) -> list[tuple[float, float, float, float]]:
     rows: list[tuple[float, float, float, float]] = []
     motion = max(0.0, duration - static_s)
@@ -37,8 +49,13 @@ def build(
     for step in range(steps + 1):
         t = step * dt
         local = t - static_s
+        alt_now = (
+            alt + climb_m * _smootherstep(local / motion)
+            if motion > 0.0 and local > 0.0
+            else alt
+        )
         if local <= 0.0 or motion <= 0.0:
-            rows.append((t, lat, lon, alt))
+            rows.append((t, lat, lon, alt_now))
             continue
 
         if local >= motion:
@@ -63,7 +80,7 @@ def build(
         vn = v * math.sin(heading)
         lon += (ve * dt) / m_per_deg_lon
         lat += (vn * dt) / m_per_deg_lat
-        rows.append((t, lat, lon, alt))
+        rows.append((t, lat, lon, alt_now))
     return rows
 
 
@@ -75,9 +92,23 @@ def main() -> int:
     parser.add_argument("--duration", type=float, default=240.0)
     parser.add_argument("--static-s", type=float, default=120.0)
     parser.add_argument("--speed", type=float, default=15.0)
+    parser.add_argument(
+        "--climb-m",
+        type=float,
+        default=0.0,
+        help="smooth 3-D altitude change over the motion phase (metres)",
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    rows = build(args.lat, args.lon, args.alt, args.duration, args.speed, args.static_s)
+    rows = build(
+        args.lat,
+        args.lon,
+        args.alt,
+        args.duration,
+        args.speed,
+        args.static_s,
+        args.climb_m,
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8", newline="\n") as handle:
         handle.write("t,lat,lon,alt\n")

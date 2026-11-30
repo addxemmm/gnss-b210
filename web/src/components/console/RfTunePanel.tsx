@@ -3,6 +3,12 @@ import { QuestionCircleOutlined, WarningOutlined } from '@ant-design/icons'
 
 const { Text } = Typography
 
+export const GAIN_PRESETS = [
+  { label: '近场 45 dB', value: 45 },
+  { label: '屏蔽箱 85 dB', value: 85 },
+  { label: 'B1I 长跑 89.75 dB', value: 89.75 },
+] as const
+
 export type RfTunePanelProps = {
   signal: string
   effCn0: number
@@ -101,6 +107,19 @@ export default function RfTunePanel({
           onChange={onChangeGain}
           tooltip={{ formatter: (v) => `${v} dB` }}
         />
+        <Space size={4} wrap style={{ marginTop: 2 }}>
+          {GAIN_PRESETS.map((preset) => (
+            <Button
+              key={preset.value}
+              size="small"
+              type={effGain === preset.value ? 'primary' : 'default'}
+              disabled={preset.value > gainMax}
+              onClick={() => onChangeGain(preset.value)}
+            >
+              {preset.label}
+            </Button>
+          ))}
+        </Space>
       </div>
 
       <div>

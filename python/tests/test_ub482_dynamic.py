@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -252,3 +252,43 @@ def test_ub482_parser_accepts_dynamic_flags():
     assert args.min_displacement_m == 800
     assert args.min_matched == 200
     assert args.expect_outage == "210:230"
+
+
+def test_speed_lag_diagnostic_explains_stop_transient():
+    start = datetime(2026, 6, 1, 3, 0, 0, tzinfo=UTC)
+    samples = [
+        receiver_probe.TruthSample(
+            utc=start + timedelta(seconds=index),
+            lat=10.0,
+            lon=20.0,
+            alt=0.0,
+            ve=0.0,
+            vn=10.0 if index < 4 else 0.0,
+            vu=0.0,
+        )
+        for index in range(5)
+    ]
+    truth = receiver_probe.TruthSeries(
+        samples=samples, stamps=[sample.utc for sample in samples]
+    )
+    fixes = [
+        receiver_probe.NmeaFix(
+            utc=start + timedelta(seconds=index),
+            lat=10.0,
+            lon=20.0,
+            alt=0.0,
+            quality=1,
+            used=8,
+            hdop=1.0,
+            speed_mps=10.0,
+            course_deg=0.0,
+        )
+        for index in range(5)
+    ]
+    summary = receiver_probe.NmeaSummary(seconds=5.0, fix_samples=fixes)
+    score = receiver_probe.compare_nmea_truth(summary, truth, min_matched=5)
+    assert score["max_speed_error_mps"] == pytest.approx(5.0, abs=0.01)
+    assert score["max_speed_error_utc"] == (start + timedelta(seconds=4)).isoformat()
+    assert score["speed_transition_epochs"] == 1
+    assert score["speed_lag_median_s"] == -1
+

@@ -527,6 +527,44 @@ def read_ub482_serial(
     return b"".join(chunks).decode("ascii", "replace"), elapsed
 
 
+def read_ub482_serial_chunked(
+    port: str,
+    baud: int,
+    seconds: float,
+    chunk_s: float = 0.0,
+    cold_reset: bool = False,
+    query_ephem: bool = True,
+) -> tuple[str, float]:
+    """Read long serial captures in blocks, reopening the port each block.
+
+    Windows Prolific adapters can stall after ~300 s; splitting the capture
+    keeps each read bounded while preserving a single concatenated log.
+    """
+    if chunk_s <= 0 or seconds <= chunk_s:
+        return read_ub482_serial(
+            port, baud, seconds, cold_reset=cold_reset, query_ephem=query_ephem
+        )
+    parts: list[str] = []
+    total = 0.0
+    remaining = seconds
+    first = True
+    while remaining > 0:
+        block = min(chunk_s, remaining)
+        last = remaining - block <= 1e-6
+        text, elapsed = read_ub482_serial(
+            port,
+            baud,
+            block,
+            cold_reset=cold_reset and first,
+            query_ephem=query_ephem and last,
+        )
+        parts.append(text)
+        total += elapsed
+        remaining -= block
+        first = False
+    return "".join(parts), total
+
+
 def read_ub482(
     host: str, port: int, seconds: float, retries: int = 5
 ) -> tuple[str, float]:
@@ -604,10 +642,11 @@ def cmd_ub482(args: argparse.Namespace) -> int:
         summary.seconds = elapsed
     elif args.serial:
         source = f"serial:{args.serial}@{args.baud}"
-        text, elapsed = read_ub482_serial(
+        text, elapsed = read_ub482_serial_chunked(
             args.serial,
             args.baud,
             args.seconds,
+            chunk_s=getattr(args, "serial_chunk_s", 0.0),
             cold_reset=args.cold_reset,
             query_ephem=True,
         )
@@ -1195,6 +1234,9 @@ def compare_nmea_truth(
     horizontals: list[float] = []
     distances: list[float] = []
     speed_errors: list[float] = []
+    speed_lags: list[int] = []
+    max_speed_error = -1.0
+    max_speed_error_utc: str | None = None
     truth_positions: list[tuple[float, float, float]] = []
     last: dict | None = None
     matched = 0
@@ -1212,7 +1254,25 @@ def compare_nmea_truth(
         if fix.speed_mps is not None:
             reference_speed = series.speed_window_mps(fix.utc)
             if reference_speed is not None:
-                speed_errors.append(fix.speed_mps - reference_speed)
+                error = fix.speed_mps - reference_speed
+                speed_errors.append(error)
+                if abs(error) > max_speed_error:
+                    max_speed_error = abs(error)
+                    max_speed_error_utc = fix.utc.isoformat()
+                if abs(error) > 2.0:
+                    # Receivers smooth RMC speed over ~1 s; report the best
+                    # epoch lag so stop/start transients are diagnosable
+                    # instead of silently inflating the RMSE.
+                    best_lag = 0
+                    best_error = abs(error)
+                    for lag in (-1, 1):
+                        candidate = series.speed_window_mps(
+                            fix.utc + timedelta(seconds=lag)
+                        )
+                        if candidate is not None and abs(fix.speed_mps - candidate) < best_error:
+                            best_error = abs(fix.speed_mps - candidate)
+                            best_lag = lag
+                    speed_lags.append(best_lag)
         matched += 1
         last = {
             "utc": truth.utc.isoformat(),
@@ -1276,6 +1336,11 @@ def compare_nmea_truth(
         "speed_rmse_mps": _round(speed_rmse, 3),
         "max_speed_error_mps": _round(
             max(abs(error) for error in speed_errors) if speed_errors else None, 3
+        ),
+        "max_speed_error_utc": max_speed_error_utc,
+        "speed_transition_epochs": len(speed_lags),
+        "speed_lag_median_s": (
+            sorted(speed_lags)[len(speed_lags) // 2] if speed_lags else 0
         ),
         "outage_gap_epochs": outage["outage_gap_epochs"],
         "reacq_s": outage["reacq_s"],
@@ -1607,6 +1672,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="fail when ANTENNAA reports all inputs OFF (conducted setups may legitimately be OFF)",
     )
     ub.add_argument("--seconds", type=float, default=8.0)
+    ub.add_argument(
+        "--serial-chunk-s",
+        type=float,
+        default=0.0,
+        help="reopen the serial port every N seconds for long captures (e.g. 240)",
+    )
     ub.add_argument("--save", help="write the raw capture to this file")
     ub.add_argument("--json-out", help="write a machine-readable report to this path")
     ub.add_argument("--expect-lat", type=float)
