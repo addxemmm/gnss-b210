@@ -73,6 +73,7 @@ describe('format utilities', () => {
       'BeiDou',
       'GLONASS',
       'QZSS',
+      'Multi',
       'NavIC',
       'SBAS',
     ])

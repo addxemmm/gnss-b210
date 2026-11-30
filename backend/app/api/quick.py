@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ..config import settings
+from ..models import OutageWindow
 from ..services import defaults, quick
 
 router = APIRouter(prefix="/api/v1/quick", tags=["quick"])
@@ -38,6 +39,7 @@ class QuickStart(BaseModel):
     loop: bool | None = None
     qzss_ignore_health: bool | None = None
     with_gps: bool | None = None
+    outage_windows: list[OutageWindow] | None = None
     start: str | None = None
     name: str | None = None
 
@@ -80,7 +82,6 @@ def start(req: QuickStart) -> dict:
             detail=(
                 f"未知信号 {req.signal}；可用信号："
                 + "、".join(defaults.SIGNAL_PROFILES)
-                + "（一次只发单系统）"
             ),
         )
     if req.tx and not settings.allow_tx:

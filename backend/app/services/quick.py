@@ -57,6 +57,8 @@ SIGNAL_RF: dict[str, tuple[float, float]] = {
     "GLONASS G1 C/A": (1_602_000_000.0, 10_000_000.0),
     "GLONASS G2 C/A": (1_246_000_000.0, 10_000_000.0),
     "QZSS L1 C/A": (1_575_420_000.0, 2_500_000.0),
+    "Multi L1 (GPS+GAL)": (1_575_420_000.0, 2_500_000.0),
+    "Multi L1 (GPS+GAL+QZSS)": (1_575_420_000.0, 2_500_000.0),
 }
 
 
@@ -64,7 +66,9 @@ def _signal_defaults(signal: str) -> dict[str, object]:
     """Map a console signal name to the constellation flags and RF defaults."""
     carrier, min_fs = SIGNAL_RF.get(signal, SIGNAL_RF["GPS L1 C/A"])
     return {
-        "galileo": "Galileo" in signal and "E5a" not in signal and "E5b" not in signal,
+        "galileo": ("Galileo" in signal or "GAL" in signal)
+        and "E5a" not in signal
+        and "E5b" not in signal,
         "beidou": "BeiDou" in signal
         and "B2a" not in signal
         and "B2b" not in signal
@@ -367,9 +371,14 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     glonass = bool(sig["glonass"])
     glonass_g2 = bool(sig["glonass_g2"])
     qzss = bool(sig["qzss"])
-    with_gps = bool(req.get("with_gps") or False)
-    if with_gps and (not qzss or not signal.startswith("QZSS")):
-        raise RuntimeError("with_gps 只用于 QZSS L1 C/A 的同频诊断组合")
+    with_gps = bool(req.get("with_gps") or signal.startswith("Multi L1"))
+    if with_gps and not (qzss or galileo):
+        raise RuntimeError("with_gps 只用于 1575.42 MHz 的 QZSS / Galileo+GPS 同频组合")
+    raw_outages = req.get("outage_windows") or []
+    outage_windows = [
+        {"start_s": float(w["start_s"]), "end_s": float(w["end_s"])}
+        for w in raw_outages
+    ]
     carrier = float(sig["carrier"])
     min_fs = float(sig["min_fs"])
     fs = max(float(req.get("fs") or doc["fs"]), min_fs)
@@ -437,6 +446,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "beidou_b2i": b2i,
         "beidou_b3i": b3i,
         "no_gps": (not with_gps) and signal.startswith(("Galileo", "BeiDou", "GLONASS", "QZSS")),
+        "outage_windows": outage_windows,
         "atten_db": atten,
         "tx_channel": int(
             req.get("tx_channel") if req.get("tx_channel") is not None else 0
@@ -714,6 +724,26 @@ def _publish_live_truth(build: Path, stream_dir: Path, index: int) -> None:
         os.replace(src, dst)
 
 
+def _clip_outage_windows(
+    windows: list[dict[str, float]] | None,
+    chunk_start_s: float,
+    chunk_dur_s: float,
+) -> list[tuple[float, float]]:
+    """Shift scenario-level `[start_s, end_s)` outage windows into chunk time."""
+    clipped: list[tuple[float, float]] = []
+    if not windows or chunk_dur_s <= 0:
+        return clipped
+    chunk_end_s = chunk_start_s + chunk_dur_s
+    for w in windows:
+        start_s = float(w["start_s"])
+        end_s = float(w["end_s"])
+        lo = max(chunk_start_s, start_s) - chunk_start_s
+        hi = min(chunk_end_s, end_s) - chunk_start_s
+        if hi > lo + 1e-9:
+            clipped.append((round(lo, 6), round(hi, 6)))
+    return clipped
+
+
 def _generate_live_chunk(
     params: dict[str, Any],
     plan: dict[str, Any],
@@ -724,14 +754,16 @@ def _generate_live_chunk(
     build = stream_dir / "build"
     shutil.rmtree(build, ignore_errors=True)
     build.mkdir(parents=True, exist_ok=True)
+    chunk_s = float(params.get("chunk_s", LIVE_CHUNK_S))
+    chunk_offset_s = index * chunk_s
     cmd = [
         str(_sim_bin()),
         "--rinex",
         str(params["rinex"]),
         "--start",
-        _add_seconds(str(params["start"]), index * float(params.get("chunk_s", LIVE_CHUNK_S))),
+        _add_seconds(str(params["start"]), chunk_offset_s),
         "--duration",
-        str(float(params.get("chunk_s", LIVE_CHUNK_S))),
+        str(chunk_s),
         "--fs",
         str(params["fs"]),
         "--freq",
@@ -770,8 +802,8 @@ def _generate_live_chunk(
         cmd += ["--qzss"]
         if params.get("qzss_ignore_health"):
             cmd += ["--qzss-ignore-health"]
-        if params.get("with_gps"):
-            cmd += ["--with-gps"]
+    if params.get("with_gps"):
+        cmd += ["--with-gps"]
     if params.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(params.get("bds_max_sat", 12)))]
     if params.get("beidou_b2a"):
@@ -788,6 +820,10 @@ def _generate_live_chunk(
         cmd += ["--no-gps"]
     if params.get("retime"):
         cmd += ["--retime", "--retime-to", str(params["start"])]
+    for lo, hi in _clip_outage_windows(
+        params.get("outage_windows"), chunk_offset_s, chunk_s
+    ):
+        cmd += ["--outage", f"{lo:g}:{hi:g}"]
     if plan.get("trajectory"):
         cmd += ["--trajectory", str(plan["trajectory"])]
     with (stream_dir / "generate.log").open("a", encoding="utf-8") as log:

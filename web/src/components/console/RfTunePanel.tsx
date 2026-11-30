@@ -1,4 +1,4 @@
-import { Button, Segmented, Slider, Space, Switch, Tag, Tooltip, Typography } from 'antd'
+import { Button, Input, Segmented, Slider, Space, Switch, Tag, Tooltip, Typography } from 'antd'
 import { QuestionCircleOutlined, WarningOutlined } from '@ant-design/icons'
 
 const { Text } = Typography
@@ -10,6 +10,8 @@ export type RfTunePanelProps = {
   effAtten: number
   txChannel: 0 | 1
   qzssIgnoreHealth: boolean
+  outageRaw: string
+  outageError?: string
   hasActiveProfile: boolean
   warnings?: string[]
   gainMin?: number
@@ -23,6 +25,7 @@ export type RfTunePanelProps = {
   onChangeAtten: (v: number) => void
   onChangeTxChannel: (ch: 0 | 1) => void
   onChangeQzssIgnoreHealth: (v: boolean) => void
+  onChangeOutageRaw: (v: string) => void
   onResetProfile: () => void
 }
 
@@ -33,6 +36,8 @@ export default function RfTunePanel({
   effAtten,
   txChannel,
   qzssIgnoreHealth,
+  outageRaw,
+  outageError,
   hasActiveProfile,
   warnings,
   gainMin = 0,
@@ -46,6 +51,7 @@ export default function RfTunePanel({
   onChangeAtten,
   onChangeTxChannel,
   onChangeQzssIgnoreHealth,
+  onChangeOutageRaw,
   onResetProfile,
 }: RfTunePanelProps) {
   const isQzss = signal === 'QZSS L1 C/A'
@@ -159,6 +165,31 @@ export default function RfTunePanel({
           <Switch size="small" checked={qzssIgnoreHealth} onChange={onChangeQzssIgnoreHealth} />
         </Space>
       )}
+
+      <div>
+        <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 4 }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            遮挡窗口 (s)
+          </Text>
+          <Tooltip title="隧道/遮挡重捕获测试：输入 开始秒:结束秒（多个用逗号分隔，如 90:105），期间仅压制卫星信号保留底噪与相位连续性。">
+            <QuestionCircleOutlined style={{ color: '#64748b', cursor: 'help' }} />
+          </Tooltip>
+        </Space>
+        <Input
+          size="small"
+          allowClear
+          className="mono-num"
+          placeholder="例如 90:105（留空表示不遮挡）"
+          value={outageRaw}
+          status={outageError ? 'error' : undefined}
+          onChange={(e) => onChangeOutageRaw(e.target.value)}
+        />
+        {outageError ? (
+          <Text type="danger" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
+            {outageError}
+          </Text>
+        ) : null}
+      </div>
 
       <Button block size="small" onClick={onResetProfile} disabled={!hasActiveProfile}>
         恢复 {signal} 推荐参数

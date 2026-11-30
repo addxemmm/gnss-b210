@@ -22,6 +22,7 @@ use crate::plan::{
     build_glonass_g2_channels, build_gps_l1c_channels, build_gps_l2c_channels,
     build_gps_l5_channels, build_qzss_channels, select_channels, truth_rows,
 };
+pub use crate::synth::OutageWindow;
 use crate::trajectory::RxPath;
 
 /// All inputs needed to generate one scenario.
@@ -86,6 +87,8 @@ pub struct SimConfig {
     /// receiver avoid front-end saturation without external attenuators.
     pub digital_atten_db: f64,
     pub leap_seconds: i32,
+    /// Optional closed-open `[start_s, end_s)` RF outage windows.
+    pub outage_windows: Vec<OutageWindow>,
 }
 
 /// Summary of a completed run.
@@ -207,8 +210,20 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     if cfg.beidou_b3i && !cfg.beidou {
         bail!("--beidou-b3i requires --beidou");
     }
-    if cfg.with_gps && (!cfg.qzss || cfg.no_gps) {
-        bail!("--with-gps is only supported as a same-frequency diagnostic option with --qzss (and without --no-gps)");
+    if cfg.with_gps && (!(cfg.qzss || cfg.galileo) || cfg.no_gps) {
+        bail!("--with-gps is only supported as a same-frequency option on 1575.42 MHz with --galileo or --qzss (and without --no-gps)");
+    }
+    for w in &cfg.outage_windows {
+        if !(w.start_s.is_finite() && w.end_s.is_finite())
+            || w.start_s < 0.0
+            || w.end_s <= w.start_s
+        {
+            bail!(
+                "invalid outage window {}:{} (must satisfy 0 <= start < end)",
+                w.start_s,
+                w.end_s
+            );
+        }
     }
     let active_signals: Vec<&str> = [
         (cfg.galileo, "--galileo"),
@@ -229,9 +244,10 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     .into_iter()
     .filter_map(|(enabled, name)| enabled.then_some(name))
     .collect();
-    if active_signals.len() > 1 {
+    let only_l1_combo = active_signals.len() == 2 && cfg.galileo && cfg.qzss;
+    if active_signals.len() > 1 && !only_l1_combo {
         bail!(
-            "{} cannot be combined with {}; simulate one signal at a time",
+            "{} cannot be combined with {}; simulate one signal at a time (or GPS L1 + Galileo E1 + QZSS L1 on 1575.42 MHz)",
             active_signals[0],
             active_signals[1]
         );
@@ -251,7 +267,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         || cfg.gps_l1c
         || cfg.glonass
         || cfg.glonass_g2
-        || (cfg.qzss && !cfg.with_gps)
+        || (cfg.qzss && !cfg.galileo && !cfg.with_gps)
     {
         Vec::new()
     } else {
@@ -605,19 +621,21 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
 
     progress("synthesizing IQ", 0.12);
     let iq_path = cfg.out_dir.join("rf.iq");
-    let stats = synth::generate_iq(
+    let stats = synth::generate_iq_with_outages(
         &iq_path,
         &channels,
         total_samples,
         cfg.sample_rate,
         cfg.seed,
         cfg.agc_target_rms * 10f64.powf(-cfg.digital_atten_db / 20.0),
+        &cfg.outage_windows,
         |f| {
             progress("synthesizing IQ", 0.12 + 0.80 * f.clamp(0.0, 1.0));
         },
     )?;
 
     let utc_start = gnss_core::time::format_utc(&cfg.start, cfg.leap_seconds);
+    let has_gps = channels.iter().any(|c| c.system.as_str() == "GPS");
     let (constellation, signal_label) = if cfg.beidou_b2b {
         ("BeiDou", "B2b")
     } else if cfg.beidou_b2i {
@@ -640,6 +658,12 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         ("GLONASS", "G2 C/A")
     } else if cfg.glonass {
         ("GLONASS", "G1 C/A")
+    } else if cfg.galileo && cfg.qzss && has_gps {
+        ("GPS+Galileo+QZSS", "L1 C/A+E1")
+    } else if cfg.galileo && cfg.qzss {
+        ("Galileo+QZSS", "E1+L1 C/A")
+    } else if cfg.galileo && has_gps {
+        ("GPS+Galileo", "L1 C/A+E1")
     } else if cfg.qzss && cfg.with_gps {
         ("GPS+QZSS", "L1 C/A")
     } else if cfg.qzss {
@@ -740,7 +764,11 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "gal_simple_clock": cfg.gal_simple_clock,
             "noise_seed": cfg.seed,
             "agc_target_rms_lsb": cfg.agc_target_rms,
-            "digital_atten_db": cfg.digital_atten_db
+            "digital_atten_db": cfg.digital_atten_db,
+            "outage_windows": cfg.outage_windows.iter().map(|w| json!({
+                "start_s": w.start_s,
+                "end_s": w.end_s,
+            })).collect::<Vec<_>>()
         },
         "timing": {
             "leap_seconds": cfg.leap_seconds,
@@ -1186,6 +1214,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             agc_target_rms: 3000.0,
             digital_atten_db: 0.0,
             leap_seconds: 18,
+            outage_windows: Vec::new(),
         };
         let err = run(&cfg, |_, _| {}).unwrap_err();
         assert!(err.to_string().contains("multiple of 1000"));
@@ -1678,6 +1707,7 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
             agc_target_rms: 3000.0,
             digital_atten_db: 0.0,
             leap_seconds: 18,
+            outage_windows: Vec::new(),
         }
     }
 
@@ -1860,5 +1890,117 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
         cfg.beidou = true;
         assert!(run(&cfg, |_, _| {}).is_err());
         let _ = std::fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn gps_galileo_qzss_composite_on_l1() {
+        let gal_rinex = "\
+     3.04           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE
+                                                            END OF HEADER
+E02 2022 01 01 00 00 00 1.234000000000E-04 0.000000000000E+00 0.000000000000E+00
+     1.000000000000E+01 1.800000000000E+01 4.100000000000E-09-1.000000000000E+00
+    -2.000000000000E-06 1.121813920330E-02 4.695728421210E-06 5.153674995420E+03
+     5.184000000000E+05-3.166496753690E-08-1.036611240090E+00 1.955777406690E-06
+     9.864187694900E-01 2.997500000000E+02 8.840876015690E-01-8.133553080850E-09
+    -3.778728827800E-10 1.000000000000E+00 2.190000000000E+03 0.000000000000E+00
+     2.000000000000E-01 0.000000000000E+00 5.122274160390E-09 0.000000000000E+00
+     0.000000000000E+00 0.000000000000E+00 0.000000000000E+00 0.000000000000E+00
+";
+        let (gps_nav, setup) = sample_setup();
+        let mut nav = RinexNav::parse_str(gal_rinex).unwrap();
+        nav.ephemerides = gps_nav.ephemerides;
+        let mut qz = setup.eph.clone();
+        qz.prn = 2;
+        qz.health = 0;
+        nav.qzss.push(qz);
+
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let out_dual = std::env::temp_dir().join("gnss_synth_m71_gps_gal");
+        let out_tri = std::env::temp_dir().join("gnss_synth_m71_gps_gal_qz");
+        let _ = std::fs::remove_dir_all(&out_dual);
+        let _ = std::fs::remove_dir_all(&out_tri);
+
+        let mut cfg_dual = base_cfg(nav.clone(), start, "2022-01-01T00:00:00Z", out_dual.clone());
+        cfg_dual.sample_rate = 5_000_000.0;
+        cfg_dual.galileo = true;
+        cfg_dual.with_gps = true;
+        cfg_dual.galileo_max_satellites = 4;
+        let dual = run(&cfg_dual, |_, _| {}).unwrap();
+        assert_eq!(dual.clipped_samples, 0);
+        let truth_dual = std::fs::read_to_string(&dual.truth_path).unwrap();
+        assert!(truth_dual.contains("GPS,L1 C/A"));
+        assert!(truth_dual.contains("Galileo,E1"));
+        let meta_dual: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&dual.sigmf_path).unwrap()).unwrap();
+        assert_eq!(meta_dual["global"]["gnss:constellation"], "GPS+Galileo");
+
+        let mut cfg_tri = base_cfg(nav, start, "2022-01-01T00:00:00Z", out_tri.clone());
+        cfg_tri.sample_rate = 5_000_000.0;
+        cfg_tri.galileo = true;
+        cfg_tri.qzss = true;
+        cfg_tri.with_gps = true;
+        cfg_tri.galileo_max_satellites = 4;
+        let tri = run(&cfg_tri, |_, _| {}).unwrap();
+        assert_eq!(tri.clipped_samples, 0);
+        let truth_tri = std::fs::read_to_string(&tri.truth_path).unwrap();
+        assert!(truth_tri.contains("GPS,L1 C/A"));
+        assert!(truth_tri.contains("Galileo,E1"));
+        assert!(truth_tri.contains("QZSS,L1 C/A"));
+        let meta_tri: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&tri.sigmf_path).unwrap()).unwrap();
+        assert_eq!(meta_tri["global"]["gnss:constellation"], "GPS+Galileo+QZSS");
+
+        let _ = std::fs::remove_dir_all(&out_dual);
+        let _ = std::fs::remove_dir_all(&out_tri);
+    }
+
+    #[test]
+    fn outage_window_suppresses_signal_and_resumes_phase_continuity() {
+        let (nav, _) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let out_ref = std::env::temp_dir().join("gnss_synth_m81_outage_ref");
+        let out_cut = std::env::temp_dir().join("gnss_synth_m81_outage_cut");
+        let _ = std::fs::remove_dir_all(&out_ref);
+        let _ = std::fs::remove_dir_all(&out_cut);
+
+        let mut cfg_ref = base_cfg(nav.clone(), start, "2022-01-01T00:00:00Z", out_ref.clone());
+        cfg_ref.cn0_dbhz = 55.0; // high C/N0 so outage vs active difference is unmistakable
+        let ref_sum = run(&cfg_ref, |_, _| {}).unwrap();
+
+        let mut cfg_cut = base_cfg(nav, start, "2022-01-01T00:00:00Z", out_cut.clone());
+        cfg_cut.cn0_dbhz = 55.0;
+        cfg_cut.outage_windows = vec![OutageWindow {
+            start_s: 0.002,
+            end_s: 0.006,
+        }];
+        let cut_sum = run(&cfg_cut, |_, _| {}).unwrap();
+
+        let bytes_ref = std::fs::read(&ref_sum.iq_path).unwrap();
+        let bytes_cut = std::fs::read(&cut_sum.iq_path).unwrap();
+        assert_eq!(bytes_ref.len(), bytes_cut.len());
+
+        let spm_bytes = 2500 * 4;
+        // Pre-outage [0..2 ms) and post-outage [6..10 ms) are bit-exact with phase/noise continuity.
+        assert_eq!(&bytes_ref[..2 * spm_bytes], &bytes_cut[..2 * spm_bytes]);
+        assert_eq!(&bytes_ref[6 * spm_bytes..], &bytes_cut[6 * spm_bytes..]);
+        // Inside outage [2..6 ms), signal energy is zeroed while thermal noise stays active.
+        assert_ne!(
+            &bytes_ref[2 * spm_bytes..6 * spm_bytes],
+            &bytes_cut[2 * spm_bytes..6 * spm_bytes]
+        );
+        let max_outage_i: i16 = bytes_cut[2 * spm_bytes..6 * spm_bytes]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| i16::from_le_bytes([c[0], c[1]]).abs())
+            .max()
+            .unwrap_or(0);
+        assert!(
+            max_outage_i > 100,
+            "thermal noise must remain during outage"
+        );
+
+        let _ = std::fs::remove_dir_all(&out_ref);
+        let _ = std::fs::remove_dir_all(&out_cut);
     }
 }

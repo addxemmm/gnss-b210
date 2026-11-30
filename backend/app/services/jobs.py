@@ -304,6 +304,8 @@ _SIGNAL_FLAGS: dict[str, dict[str, bool]] = {
     "GLONASS G1 C/A": {"glonass": True, "no_gps": True},
     "GLONASS G2 C/A": {"glonass_g2": True, "no_gps": True},
     "QZSS L1 C/A": {"qzss": True, "no_gps": True},
+    "Multi L1 (GPS+GAL)": {"galileo": True, "with_gps": True},
+    "Multi L1 (GPS+GAL+QZSS)": {"galileo": True, "qzss": True, "with_gps": True},
 }
 
 
@@ -355,6 +357,10 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         cmd += ["--glonass-g2"]
     if p.get("qzss"):
         cmd += ["--qzss"]
+    if p.get("qzss_ignore_health"):
+        cmd += ["--qzss-ignore-health"]
+    if p.get("with_gps"):
+        cmd += ["--with-gps"]
     if p.get("beidou"):
         cmd += ["--beidou", "--bds-max-sat", str(int(p.get("bds_max_sat", 12)))]
     if p.get("beidou_b2i"):
@@ -373,6 +379,8 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         cmd += ["--retime"]
     if p.get("atten_db"):
         cmd += ["--tx-backoff-db", str(float(p["atten_db"]))]
+    for w in p.get("outage_windows") or []:
+        cmd += ["--outage", f"{float(w['start_s']):g}:{float(w['end_s']):g}"]
     trajectory = _input_path(job, "trajectory") or p.get("trajectory")
     if trajectory:
         cmd += ["--trajectory", str(trajectory)]

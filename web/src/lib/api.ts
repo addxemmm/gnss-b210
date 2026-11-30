@@ -456,11 +456,17 @@ export type QuickStatus = {
   defaults: QuickDefaultsResolved
 }
 
+export type OutageWindow = {
+  start_s: number
+  end_s: number
+}
+
 export type QuickStartPayload = {
   mode: 'static' | 'route'
   signal?: string
   tx_channel?: 0 | 1
   qzss_ignore_health?: boolean
+  outage_windows?: OutageWindow[]
   lat: number
   lon: number
   alt: number

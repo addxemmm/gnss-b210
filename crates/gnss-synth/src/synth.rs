@@ -28,6 +28,20 @@ pub struct SynthStats {
     pub clipped_samples: u64,
 }
 
+/// Closed-open outage window `[start_s, end_s)` in seconds during which RF
+/// signal components are suppressed while thermal noise continues at steady RMS.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OutageWindow {
+    pub start_s: f64,
+    pub end_s: f64,
+}
+
+impl OutageWindow {
+    pub fn contains_time(&self, t_s: f64) -> bool {
+        t_s >= self.start_s && t_s < self.end_s
+    }
+}
+
 /// Milliseconds rendered per work unit.  100 ms at 5 Msps is a 2 MB block.
 const BLOCK_MS: usize = 100;
 /// Cap the worker count so a live TX still has CPU headroom.
@@ -135,6 +149,7 @@ fn render_block(
     total_samples: u64,
     seed: u64,
     scale: f64,
+    outage_windows: &[OutageWindow],
 ) -> Result<BlockStats> {
     let block_samples_total = (BLOCK_MS * samples_per_ms) as u64;
     let first_sample = block_index as u64 * block_samples_total;
@@ -160,79 +175,85 @@ fn render_block(
 
     for local_ms in 0..block_ms_count {
         let k = first_ms + local_ms;
+        let t_ms_s = k as f64 * 1e-3;
+        let in_outage = outage_windows.iter().any(|w| w.contains_time(t_ms_s));
         let n = (n_block - produced).min(samples_per_ms);
         let ib = &mut ibuf[..n];
         let qb = &mut qbuf[..n];
         ib.fill(0.0);
         qb.fill(0.0);
 
-        for ch in channels {
-            let Some(step) = ch.steps.get(k) else {
-                continue;
-            };
-            let code = &ch.code[..ch.code_len];
-            let amp = ch.amplitude;
-            match (ch.subcarrier, ch.data_chip_parity) {
-                // Some signals (L2C) carry data on one chip parity only; the
-                // other slots stay data-free.
-                (Subcarrier::None, Some(parity)) => {
-                    let sign = step.bit_sign;
-                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |idx, _, base| {
-                        let v = if (idx as u8 & 1) == parity {
-                            base
-                        } else {
-                            base * sign
-                        };
-                        (v, 0.0)
-                    });
-                }
-                (Subcarrier::None, None) => {
-                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, _, base| (base, 0.0));
-                }
-                // Sub-carriers stay locked to the continuous code chip grid
-                // rather than resetting at millisecond boundaries.
-                (Subcarrier::Boc11, _) => {
-                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
-                        (base * boc_sign(cp, 1.0), 0.0)
-                    });
-                }
-                (Subcarrier::CbocB, _) => {
-                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
-                        (
-                            base * (E1_ALPHA * boc_sign(cp, 1.0) + E1_BETA * boc_sign(cp, 6.0)),
-                            0.0,
-                        )
-                    });
-                }
-                (Subcarrier::CbocC, _) => {
-                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
-                        (
-                            base * (E1_ALPHA * boc_sign(cp, 1.0) - E1_BETA * boc_sign(cp, 6.0)),
-                            0.0,
-                        )
-                    });
-                }
-                (Subcarrier::Tmboc, _) => {
-                    // TMBOC(6,1,4/33): BOC(6,1) on chips 0, 4, 6 and 29 of
-                    // every 33-chip block, BOC(1,1) elsewhere.
-                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |idx, cp, base| {
-                        let ratio = if matches!(idx % 33, 0 | 4 | 6 | 29) {
-                            6.0
-                        } else {
-                            1.0
-                        };
-                        (base * boc_sign(cp, ratio), 0.0)
-                    });
-                }
-                (Subcarrier::Qmboc, _) => {
-                    // QMBOC is complex: BOC(6,1) sits in quadrature with
-                    // BOC(1,1), matching ICD eq. (4-11).
-                    accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
-                        (
-                            base * QMBOC_BOC11 * boc_sign(cp, 1.0),
-                            -base * QMBOC_BOC61 * boc_sign(cp, 6.0),
-                        )
-                    });
+        if !in_outage {
+            for ch in channels {
+                let Some(step) = ch.steps.get(k) else {
+                    continue;
+                };
+                let code = &ch.code[..ch.code_len];
+                let amp = ch.amplitude;
+                match (ch.subcarrier, ch.data_chip_parity) {
+                    // Some signals (L2C) carry data on one chip parity only; the
+                    // other slots stay data-free.
+                    (Subcarrier::None, Some(parity)) => {
+                        let sign = step.bit_sign;
+                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |idx, _, base| {
+                            let v = if (idx as u8 & 1) == parity {
+                                base
+                            } else {
+                                base * sign
+                            };
+                            (v, 0.0)
+                        });
+                    }
+                    (Subcarrier::None, None) => {
+                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, _, base| {
+                            (base, 0.0)
+                        });
+                    }
+                    // Sub-carriers stay locked to the continuous code chip grid
+                    // rather than resetting at millisecond boundaries.
+                    (Subcarrier::Boc11, _) => {
+                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
+                            (base * boc_sign(cp, 1.0), 0.0)
+                        });
+                    }
+                    (Subcarrier::CbocB, _) => {
+                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
+                            (
+                                base * (E1_ALPHA * boc_sign(cp, 1.0) + E1_BETA * boc_sign(cp, 6.0)),
+                                0.0,
+                            )
+                        });
+                    }
+                    (Subcarrier::CbocC, _) => {
+                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
+                            (
+                                base * (E1_ALPHA * boc_sign(cp, 1.0) - E1_BETA * boc_sign(cp, 6.0)),
+                                0.0,
+                            )
+                        });
+                    }
+                    (Subcarrier::Tmboc, _) => {
+                        // TMBOC(6,1,4/33): BOC(6,1) on chips 0, 4, 6 and 29 of
+                        // every 33-chip block, BOC(1,1) elsewhere.
+                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |idx, cp, base| {
+                            let ratio = if matches!(idx % 33, 0 | 4 | 6 | 29) {
+                                6.0
+                            } else {
+                                1.0
+                            };
+                            (base * boc_sign(cp, ratio), 0.0)
+                        });
+                    }
+                    (Subcarrier::Qmboc, _) => {
+                        // QMBOC is complex: BOC(6,1) sits in quadrature with
+                        // BOC(1,1), matching ICD eq. (4-11).
+                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
+                            (
+                                base * QMBOC_BOC11 * boc_sign(cp, 1.0),
+                                -base * QMBOC_BOC61 * boc_sign(cp, 6.0),
+                            )
+                        });
+                    }
                 }
             }
         }
@@ -276,6 +297,32 @@ pub fn generate_iq(
     sample_rate: f64,
     seed: u64,
     agc_target_rms: f64,
+    progress: impl FnMut(f64),
+) -> Result<SynthStats> {
+    generate_iq_with_outages(
+        path,
+        channels,
+        total_samples,
+        sample_rate,
+        seed,
+        agc_target_rms,
+        &[],
+        progress,
+    )
+}
+
+/// Generate interleaved little-endian int16 I/Q into `path`, suppressing signal
+/// components during each closed-open `outage_windows` interval while leaving
+/// thermal noise continuous.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_iq_with_outages(
+    path: &Path,
+    channels: &[Channel],
+    total_samples: u64,
+    sample_rate: f64,
+    seed: u64,
+    agc_target_rms: f64,
+    outage_windows: &[OutageWindow],
     mut progress: impl FnMut(f64),
 ) -> Result<SynthStats> {
     let samples_per_ms = (sample_rate / 1000.0).round() as usize;
@@ -312,7 +359,15 @@ pub fn generate_iq(
             let handles: Vec<_> = (batch_start..batch_end)
                 .map(|block| {
                     scope.spawn(move || {
-                        render_block(channels, block, samples_per_ms, total_samples, seed, scale)
+                        render_block(
+                            channels,
+                            block,
+                            samples_per_ms,
+                            total_samples,
+                            seed,
+                            scale,
+                            outage_windows,
+                        )
                     })
                 })
                 .collect();

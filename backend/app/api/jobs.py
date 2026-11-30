@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ..config import settings
+from ..models import OutageWindow
 from ..services import jobs, safety, sdr
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
@@ -42,6 +43,7 @@ class JobParams(BaseModel):
     gain: float = Field(default=85.0, ge=0, le=89.75)
     atten_db: float = Field(default=0.0, ge=0, le=90)
     trajectory: str | None = None
+    outage_windows: list[OutageWindow] | None = None
 
 
 class JobParamsPatch(BaseModel):
@@ -59,6 +61,7 @@ class JobParamsPatch(BaseModel):
     rinex: str | None = None
     trajectory: str | None = None
     signal: str | None = None
+    outage_windows: list[OutageWindow] | None = None
 
 
 class JobPatch(BaseModel):

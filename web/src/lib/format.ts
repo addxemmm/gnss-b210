@@ -97,8 +97,9 @@ export const CONSTELLATION_META: Record<
   BeiDou: { label: 'BeiDou 北斗', order: 2, dot: 'beidou', color: '#0891b2' },
   GLONASS: { label: 'GLONASS', order: 3, dot: 'glonass', color: '#ea580c' },
   QZSS: { label: 'QZSS', order: 4, dot: 'qzss', color: '#ca8a04' },
-  NavIC: { label: 'NavIC', order: 5, dot: 'navic', color: '#16a34a' },
-  SBAS: { label: 'SBAS', order: 6, dot: 'sbas', color: '#475569' },
+  Multi: { label: '多星座合路 (1575.42 MHz)', order: 5, dot: 'multi', color: '#0d9488' },
+  NavIC: { label: 'NavIC', order: 6, dot: 'navic', color: '#16a34a' },
+  SBAS: { label: 'SBAS', order: 7, dot: 'sbas', color: '#475569' },
 }
 
 export const SIGNAL_SYSTEM_ORDER: string[] = [
@@ -107,6 +108,7 @@ export const SIGNAL_SYSTEM_ORDER: string[] = [
   'BeiDou',
   'GLONASS',
   'QZSS',
+  'Multi',
   'NavIC',
   'SBAS',
 ]
@@ -117,6 +119,7 @@ export const SIGNAL_SYSTEM_LABEL: Record<string, string> = {
   BeiDou: 'BeiDou 北斗',
   GLONASS: 'GLONASS',
   QZSS: 'QZSS',
+  Multi: '多星座合路 (1575.42 MHz)',
   NavIC: 'NavIC',
   SBAS: 'SBAS',
 }

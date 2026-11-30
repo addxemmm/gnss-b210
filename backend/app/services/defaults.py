@@ -278,6 +278,36 @@ SIGNAL_PROFILES: dict[str, dict] = {
         "modulation": "BPSK(1)",
         "note": "RINEX J 记录；QZSS 专用 C/A 码（PRN 193-202）；与 GPS L1 同频",
     },
+    "Multi L1 (GPS+GAL)": {
+        "fs": 5_000_000.0,
+        "cn0": 45.0,
+        "gain": 45.0,
+        "atten_db": 0.0,
+        "duration_s": 120.0,
+        "loop": True,
+        "route_hold_s": 120.0,
+        "max_sat": 8,
+        "gal_max_sat": 6,
+        "bds_max_sat": 0,
+        "mcr_hz": 40_000_000,
+        "modulation": "BPSK(1) + CBOC",
+        "note": "单 B210 1575.42 MHz 同频合路：GPS L1 C/A + Galileo E1（5 Msps / MCR 40 MHz）",
+    },
+    "Multi L1 (GPS+GAL+QZSS)": {
+        "fs": 5_000_000.0,
+        "cn0": 45.0,
+        "gain": 45.0,
+        "atten_db": 0.0,
+        "duration_s": 120.0,
+        "loop": True,
+        "route_hold_s": 120.0,
+        "max_sat": 8,
+        "gal_max_sat": 6,
+        "bds_max_sat": 0,
+        "mcr_hz": 40_000_000,
+        "modulation": "BPSK(1) + CBOC",
+        "note": "单 B210 1575.42 MHz 同频合路：GPS L1 C/A + Galileo E1 + QZSS L1 C/A",
+    },
 }
 
 
@@ -372,6 +402,8 @@ _SIGNAL_CARRIER: dict[str, float] = {
     "GLONASS G1 C/A": 1_602_000_000.0,
     "GLONASS G2 C/A": 1_246_000_000.0,
     "QZSS L1 C/A": 1_575_420_000.0,
+    "Multi L1 (GPS+GAL)": 1_575_420_000.0,
+    "Multi L1 (GPS+GAL+QZSS)": 1_575_420_000.0,
 }
 
 

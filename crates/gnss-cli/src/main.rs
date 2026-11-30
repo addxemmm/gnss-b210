@@ -184,6 +184,28 @@ struct Args {
     /// Suppress progress and warnings
     #[arg(long)]
     quiet: bool,
+
+    /// Repeatable closed-open RF outage window `START_S:END_S` (noise continues)
+    #[arg(long = "outage", value_name = "START_S:END_S")]
+    outage: Vec<String>,
+}
+
+fn parse_outage_window(spec: &str) -> Result<gnss_synth::OutageWindow> {
+    let Some((start_str, end_str)) = spec.split_once(':') else {
+        bail!("invalid --outage '{spec}'; expected START_S:END_S");
+    };
+    let start_s: f64 = start_str
+        .trim()
+        .parse()
+        .with_context(|| format!("invalid outage start in '{spec}'"))?;
+    let end_s: f64 = end_str
+        .trim()
+        .parse()
+        .with_context(|| format!("invalid outage end in '{spec}'"))?;
+    if !(start_s.is_finite() && end_s.is_finite()) || start_s < 0.0 || end_s <= start_s {
+        bail!("invalid --outage '{spec}': require 0 <= start < end");
+    }
+    Ok(gnss_synth::OutageWindow { start_s, end_s })
 }
 
 /// Reject unsupported multi-system combinations before any generation starts.
@@ -210,9 +232,10 @@ fn validate_selection(args: &Args) -> Result<()> {
     .into_iter()
     .filter_map(|(enabled, name)| enabled.then_some(name))
     .collect();
-    if active_signals.len() > 1 {
+    let only_l1_combo = active_signals.len() == 2 && args.galileo && args.qzss;
+    if active_signals.len() > 1 && !only_l1_combo {
         bail!(
-            "{} cannot be combined with {}; simulate one signal at a time",
+            "{} cannot be combined with {}; simulate one signal at a time (or GPS L1 + Galileo E1 + QZSS L1 on 1575.42 MHz)",
             active_signals[0],
             active_signals[1]
         );
@@ -220,8 +243,11 @@ fn validate_selection(args: &Args) -> Result<()> {
     if args.retime_to.is_some() && !args.retime {
         bail!("--retime-to requires --retime");
     }
-    if args.with_gps && (!args.qzss || args.no_gps) {
-        bail!("--with-gps requires --qzss without --no-gps");
+    if args.with_gps && (!(args.qzss || args.galileo) || args.no_gps) {
+        bail!("--with-gps requires --galileo or --qzss without --no-gps");
+    }
+    for spec in &args.outage {
+        parse_outage_window(spec)?;
     }
     Ok(())
 }
@@ -415,6 +441,12 @@ fn main() -> Result<()> {
         );
     }
 
+    let outage_windows = args
+        .outage
+        .iter()
+        .map(|s| parse_outage_window(s))
+        .collect::<Result<Vec<_>>>()?;
+
     let cfg = SimConfig {
         nav,
         rinex_path: args.rinex.display().to_string(),
@@ -453,6 +485,7 @@ fn main() -> Result<()> {
         agc_target_rms: args.agc_rms,
         digital_atten_db: args.tx_backoff_db,
         leap_seconds,
+        outage_windows,
     };
 
     let mut last_bucket = -1i32;
@@ -491,6 +524,12 @@ fn main() -> Result<()> {
         "GPS L2C"
     } else if args.gps_l1c {
         "GPS L1C"
+    } else if args.galileo && args.qzss && !args.no_gps {
+        "GPS L1 + Galileo E1 + QZSS L1"
+    } else if args.galileo && args.qzss {
+        "Galileo E1 + QZSS L1"
+    } else if args.galileo && (args.with_gps || !args.no_gps) {
+        "GPS L1 + Galileo E1"
     } else if args.qzss && args.with_gps {
         "GPS+QZSS L1 C/A"
     } else if args.qzss {
@@ -905,5 +944,21 @@ mod tests {
                 "{argv:?} should be rejected"
             );
         }
+    }
+
+    #[test]
+    fn multi_l1_composite_and_outage_options_validate() {
+        let dual = args(&["--galileo", "--with-gps"]);
+        assert!(validate_selection(&dual).is_ok());
+        assert!((primary_frequency(&dual) - gnss_core::rinex::F_L1).abs() < 1e-6);
+
+        let tri = args(&["--galileo", "--qzss", "--with-gps"]);
+        assert!(validate_selection(&tri).is_ok());
+        assert!((primary_frequency(&tri) - gnss_core::rinex::F_L1).abs() < 1e-6);
+
+        assert!(validate_selection(&args(&["--outage", "90:105"])).is_ok());
+        assert!(validate_selection(&args(&["--outage", "90:90"])).is_err());
+        assert!(parse_outage_window("-1:5").is_err());
+        assert!(validate_selection(&args(&["--outage", "bad"])).is_err());
     }
 }

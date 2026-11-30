@@ -1,4 +1,4 @@
-import type { SdrDriverSpec } from './api'
+import type { OutageWindow, SdrDriverSpec } from './api'
 
 export type CapabilityArgs = {
   freqHz: number
@@ -48,4 +48,34 @@ export function capabilityIssues({
 export function clampGain(gain: number, cap: SdrDriverSpec | null | undefined): number {
   if (!cap) return gain
   return Math.min(cap.gain_max_db, Math.max(cap.gain_min_db, gain))
+}
+
+/**
+ * Parse comma- or whitespace-separated `start:end` outage windows (in seconds).
+ * Empty / whitespace-only strings yield an empty list with no error.
+ */
+export function parseOutageWindows(raw: string): {
+  windows: OutageWindow[]
+  error?: string
+} {
+  const trimmed = raw.trim()
+  if (!trimmed) return { windows: [] }
+  const tokens = trimmed.split(/[\s,;]+/).filter(Boolean)
+  const windows: OutageWindow[] = []
+  for (const tok of tokens) {
+    const parts = tok.split(':')
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      return { windows: [], error: `遮挡窗口格式无效「${tok}」，需为 开始秒:结束秒（如 90:105）` }
+    }
+    const start_s = Number(parts[0])
+    const end_s = Number(parts[1])
+    if (!Number.isFinite(start_s) || !Number.isFinite(end_s) || start_s < 0 || end_s <= start_s) {
+      return {
+        windows: [],
+        error: `遮挡窗口「${tok}」须满足 0 ≤ 开始 < 结束`,
+      }
+    }
+    windows.push({ start_s, end_s })
+  }
+  return { windows }
 }

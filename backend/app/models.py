@@ -2,7 +2,18 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+
+class OutageWindow(BaseModel):
+    start_s: float = Field(ge=0.0)
+    end_s: float = Field(gt=0.0)
+
+    @model_validator(mode="after")
+    def _check_order(self) -> OutageWindow:
+        if self.end_s <= self.start_s:
+            raise ValueError("end_s must be greater than start_s")
+        return self
 
 
 class Waypoint(BaseModel):

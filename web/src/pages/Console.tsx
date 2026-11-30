@@ -51,7 +51,7 @@ import {
   type SignalProfile,
   type TimeScales,
 } from '../lib/api'
-import { capabilityIssues } from '../lib/deviceCapabilities'
+import { capabilityIssues, parseOutageWindows } from '../lib/deviceCapabilities'
 import { fmtRateMsps, QUICK_STATE_META, toLocalInput, isoFromLocal } from '../lib/format'
 import ConsoleMap, {
   type QueueSegment,
@@ -167,6 +167,7 @@ export default function Console() {
   const [routeHold, setRouteHold] = useState<number | null>(null)
   const [txChannel, setTxChannel] = useState<0 | 1>(0)
   const [qzssIgnoreHealth, setQzssIgnoreHealth] = useState(false)
+  const [outageRaw, setOutageRaw] = useState('')
 
   const [startMode, setStartMode] = useState<'now' | 'ephemeris' | 'custom'>('now')
   const [customStart, setCustomStart] = useState('')
@@ -289,6 +290,7 @@ export default function Console() {
         : [],
     [deviceCap, signalFreqHz, effFsUsed, effGain, txChannel],
   )
+  const parsedOutages = useMemo(() => parseOutageWindows(outageRaw), [outageRaw])
   const defaultEph = defaults?.ephemeris
   const now10 = Math.floor(clock / 10_000) * 10_000
   const ephMid = useMemo(() => {
@@ -644,6 +646,10 @@ export default function Console() {
       message.warning(capIssues[0])
       return
     }
+    if (parsedOutages.error) {
+      message.warning(parsedOutages.error)
+      return
+    }
     const payloadMode: SceneMode = overridePoint ? 'static' : mode
     if (payloadMode === 'route' && !hasRoute) {
       message.warning('路径模式至少需要两个点，或先加入一条路径队列')
@@ -660,6 +666,7 @@ export default function Console() {
       signal,
       tx_channel: txChannel,
       qzss_ignore_health: signal === 'QZSS L1 C/A' ? qzssIgnoreHealth : undefined,
+      outage_windows: parsedOutages.windows.length ? parsedOutages.windows : undefined,
       lat: target.lat,
       lon: target.lon,
       alt: target.alt ?? point.alt ?? 10,
@@ -970,6 +977,8 @@ export default function Console() {
                     effAtten={effAtten}
                     txChannel={txChannel}
                     qzssIgnoreHealth={qzssIgnoreHealth}
+                    outageRaw={outageRaw}
+                    outageError={parsedOutages.error}
                     hasActiveProfile={Boolean(activeProfile)}
                     warnings={status?.warnings}
                     gainMin={deviceCap?.gain_min_db ?? 0}
@@ -983,6 +992,7 @@ export default function Console() {
                     onChangeAtten={setAtten}
                     onChangeTxChannel={setTxChannel}
                     onChangeQzssIgnoreHealth={setQzssIgnoreHealth}
+                    onChangeOutageRaw={setOutageRaw}
                     onResetProfile={() => applyProfile(signal, true)}
                   />
                 ),
