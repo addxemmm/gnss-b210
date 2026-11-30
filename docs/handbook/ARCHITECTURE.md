@@ -1,6 +1,6 @@
 # 总体架构 (`ARCHITECTURE.md`)
 
-> 更新：2026-11-28 Wave 2（与最新 `main` 同步；工作区入口见 [`../../README.md`](../../README.md)，文档总图见 [`../INDEX.md`](../INDEX.md)）
+> 更新：2026-11-30（与最新 `main` 同步；工作区入口见 [`../../README.md`](../../README.md)，文档总图见 [`../INDEX.md`](../INDEX.md)）
 
 ## 1. 系统定位与工作区结构
 
@@ -24,7 +24,7 @@
 - **个人自研 clean-room**：仅参考开源工具协议设计与 ICD 规范，不商用、不分发、不照搬参考源码。
 - **无传统数据库**：全部配置、星历库、运行目录与审计日志均采用文件系统 + JSON / NDJSON / CSV / SigMF（Storage v2）。
 - **坐标与时标**：系统内部一律采用 **WGS84 / ECEF** 与连续 **GPS 时标**；GCJ-02/BD-09 仅在前端地图显示边界转换；BDT/GST/GLOT 仅在各星座电文编码与轨道/时标适配边界转换。
-- **默认单系统**：一次只发射单一 GNSS 信号，UI 与常规测试不开放跨系统/跨远隔频段混合（单台 B210 双 TX 共享同一本振）。
+- **默认单系统 + 同频 `1575.42 MHz` 合路**：常规信号按单系统发射；`1575.42 MHz` 下允许 `Multi L1 (GPS+GAL)` 与 `Multi L1 (GPS+GAL+QZSS)` 同频合路，仍禁止跨远隔频段混发（单台 B210 双 TX 共享同一本振）。
 
 ---
 
@@ -50,8 +50,8 @@
   - Galileo：`galileo.rs`、`galileo_codes.rs`、`fnav.rs`
   - BeiDou：`beidou.rs`、`beidou_codes.rs`、`b1c_codes.rs`、`b2a_codes.rs`、`b2b_codes.rs`、`bcnav1*.rs`、`bcnav2*.rs`、`bcnav3*.rs`
   - GLONASS & QZSS：`glonass.rs`、`glonass_codes.rs`、`gnav.rs`（以及 `ca.rs`/LNAV 中的 QZSS 专用码与页面支持）
-- **`crates/gnss-synth`**：通道规划、100 ms 分块多线程合成、增量码相位步进与单态化混频（`synth.rs`）、SigMF/truth 输出。
-- **`crates/gnss-cli`**：`gnss-sim` 可执行文件入口（支持静态/CSV 轨迹、16 个单系统信号、诊断用 `--with-gps` / `--qzss-ignore-health`、`--retime` / `--retime-to`、`--warmup`）。
+- **`crates/gnss-synth`**：通道规划、100 ms 分块多线程合成、增量码相位步进与单态化混频（`synth.rs`，含 `OutageWindow` 噪声连续遮挡压制）、SigMF/truth 输出。
+- **`crates/gnss-cli`**：`gnss-sim` 可执行文件入口（支持静态/CSV 轨迹、16 个单系统信号及 `1575.42 MHz` `--galileo` / `--qzss` + `--with-gps` 同频合路、可重复 `--outage START_S:END_S`、`--qzss-ignore-health`、`--retime` / `--retime-to`、`--warmup`）。
 
 ### 3.2 C++ 发射引擎 (`cpp/gnss-tx/src/`)
 
@@ -62,5 +62,6 @@
 
 ### 3.3 控制面 (`backend/app/`) 与前端 (`web/src/`)
 
-- 控制面关键服务：`services/quick.py`（一键生成/300 s 或自适应分块持续流）、`services/jobs.py`（单次任务状态机）、`services/sdr.py`（SDR 驱动注册表与能力推导）、`services/safety.py`（FPGA MD5 / TX 审计日志 `logs/tx_audit.ndjson`）、`services/cleanup.py`（按类别清理与正在运行会话保护）、`paths.py`（Storage v2 解析）。
-- 前端控制台：`pages/Console.tsx` + `components/console/*`（地图、信号选择、运动分段编辑、发射/日志面板）以及 `Scene`、`Motion`、`Gnss`、`Ephemeris`、`Jobs`、`Storage`、`Settings`。控制台通过 `getDevices()` 读取 `GET /api/v1/devices`，在 `lib/deviceCapabilities.ts` 校验频段/采样率/增益/TX 通道并在越界时禁用启动；`RfTunePanel` 显示当前与规划驱动、绑定驱动增益上限，`LaunchDock` 在 `session.stream_storage === "disk"` 时显示磁盘回落告警。
+- 控制面关键服务：`services/quick.py`（一键生成/300 s 或自适应分块持续流、分块裁剪 `outage_windows`）、`services/jobs.py`（单次任务状态机）、`services/sdr.py`（SDR 驱动注册表与能力推导）、`services/safety.py`（FPGA MD5 / TX 审计日志 `logs/tx_audit.ndjson`）、`services/cleanup.py`（按类别清理与正在运行会话保护）、`paths.py`（Storage v2 解析）。
+- 前端控制台：`pages/Console.tsx` + `components/console/*`（地图、信号选择含 `Multi` 多星座合路组、运动分段编辑、发射/日志面板）以及 `Scene`、`Motion`、`Gnss`、`Ephemeris`、`Jobs`、`Storage`、`Settings`。控制台通过 `getDevices()` 读取 `GET /api/v1/devices`，在 `lib/deviceCapabilities.ts` 校验频段/采样率/增益/TX 通道及 `parseOutageWindows` 遮挡窗口语法；`RfTunePanel` 显示驱动信息与「遮挡窗口 (s)」输入框，`LaunchDock` 在 `session.stream_storage === "disk"` 时显示磁盘回落告警。
+- 验证与校准工具（`python/`）：`receiver_probe.py`、`phone_validate.py`、`ttff_bench.py`、`ub482_handover.py`、`dual_rx_report.py`（Mi 10 + UB482 双机报告对齐对比）、`loopback_cal.py`（默认 dry-run + `--confirm-attenuated-loopback` 强安全锁的 8 频段功率/频偏 ppm 校准分析）。

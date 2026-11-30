@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-29` · 基线提交：`5f74f66` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-30` · 基线提交：`f7adad9` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,10 +17,9 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M7-1 · P0] 单台 B210 1575.42 MHz 同频多星座合播全链路（GPS L1 + GAL E1 + QZSS · 纯软件立即可做）**：打通 gnss-cli、backend quick/defaults 与 Web 控制台的多星座组合预设（GPS+GAL / GPS+GAL+QZSS），补前后端单测并过 GNSS-SDR 离线双链验收。
-- **[M8-1 · P1] 隧道遮挡（--outage）重捕仿真 + 双机自动化对比报告 dual_rx_report.py（纯软件立即可做）**：在 gnss-synth/gnss-cli 与控制面增加遮挡窗口（如 120–150 s 无星）测重捕时间，并汇总 Mi 10 与 UB482 同场景对表结果。
-- **[M7-2 · P1] 屏蔽箱双机验收：45 dB 增益抽检 + UB482 动态路线 3/3 + GPS+GAL 合播 & 副频交接**：抽检 default gain=45 dB 下 Mi 10/UB482 C/N0 裕度；补 UB482 GPS/B1I/G1 动态；测 GPS+GAL 能否带起 UB482 E1；补测 B1I→B3I/B2I 与 L1→L2C 交接。
-- **[M4-2 · P2] B210 TX→RX 全频段传导回环校准脚本与实测（物理衰减确认前置）**：先离线完成 python/loopback_cal.py + mock 单测；待用户亲手确认 TX0→≥30–40 dB 衰减→RX0 后实测 8 频段平坦度与 TCXO ppm 频偏。
+- **[M7-2 · P1] 屏蔽箱双机验收：45 dB 增益抽检 + UB482 动态路线 3/3 + Multi L1 合播 & 副频交接**：抽检 default gain=45 dB 下 Mi 10/UB482 C/N0 裕度；补 UB482 GPS/B1I/G1 动态；实测 Multi L1 (GPS+GAL) 能否带起 UB482 E1；补测 B1I→B3I/B2I 与 L1→L2C 交接。
+- **[M8-2 · P2] 双机遮挡重捕实测（--outage + dual_rx_report.py）与 B1I+L1+E1 宽带合播探索**：在屏蔽箱内用 --outage 120:150 实测 Mi 10 + UB482 热重捕并产出对比报告；可选尝试 1568.259 MHz / 25–30 Msps 数字搬移同发。
+- **[M4-2b · P2] B210 TX→RX 全频段传导回环物理校准（需确认 ≥40 dB 衰减 + DC Block）**：待用户亲手确认物理衰减回环后，运行 python/loopback_cal.py --execute --confirm-attenuated-loopback 生成 cal/b210_2548123.json。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
 
@@ -62,6 +61,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-30 | Track A (M7-1 / M8-1 / M4-2a) 全栈交付与离线实测 | NO_TX 全栈 + GNSS-SDR | ✅ M7-1（1575.42 MHz GPS+GAL 双链 PASS：3714 PVT/33.5 m & 3708 PVT/30.7 m，clipped=0）；✅ M8-1（--outage 90:105 停滞期 0 定位、出窗口重捕 4732 历元/31.4 m + dual_rx_report.py）；✅ M4-2a（loopback_cal.py 硬件衰减确认锁 + 纯 Python FFT/ppm）；Rust 272 / Backend 289 / Python 71 / Web 14 全绿 |
 | 2026-11-29 | M4-1b · 平滑轨迹重跑 5 信号 | GNSS-SDR 离线动态 | ✅ BDS B1I（1232 m / 78.4 m）、GAL E5A（1843 / 22.2）、GPS L2C（1868 / 40.8）PASS；GPS L5/BDS B3I 15 m/s 仍 FAIL，8 m/s 对比末点 26.2/21.6 m、偏差 <25 m；严格 15 m/s 9/11，未放宽门禁 |
 | 2026-11-29 | M5-2 · HackrfSink 条件编译 | C++ / CMake / CTest | ✅ sc16→sc8 纯函数 + 5 边界断言；HackrfSink 仅在 GNSS_TX_ENABLE_HACKRF=ON 且有 libhackrf 时编译；默认 UHD 构建与 --driver uhd 零回归；无库时 --driver hackrf 明确提示 |
 | 2026-11-29 | M3-5 Part B · Galileo/QZSS 离线 ICD 审计 | 只读 | ✅ CBOC E1B/E1C 符号、CS25/100 ms、I/NAV 同步/奇偶页/SISA/DVS/HS、QZSS PRN/健康字均无明确违规；未改编码 |

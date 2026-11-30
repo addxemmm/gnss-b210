@@ -1,10 +1,9 @@
 # 可执行开发与验证任务卡 (`BACKLOG.md`)
 
-> **当前硬件资产边界（2026-11-29 确认）**：聚焦 **1× USRP B210 mini** + **Xiaomi Mi 10 (`e03e3272`)** + **Unicore UB482 (`COM5`)** 全自动化测试台（iPhone SE 2 支持范围与 Mi 10 高度重合且缺少 ADB 原始观测量/星历采集，不单独纳管；第二台 SDR / PocketSDR / UM980 未接入前，原 `M6` 长期保留）。
+> **当前硬件资产边界（2026-11-30 更新）**：聚焦 **1× USRP B210 mini** + **Xiaomi Mi 10 (`e03e3272`)** + **Unicore UB482 (`COM5`)** 全自动化测试台（Track A 纯软件任务 `M7-1` / `M8-1` / `M4-2a` 已全部交付并通过离线验证；第二台 SDR / PocketSDR / UM980 未接入前，原 `M6` 长期保留）。
 >
-> **双轨执行总顺序**：
-> - **Track A（纯软件/离线高价值，零射频立即可做）**：**`M7-1`（单 B210 `1575.42 MHz` 同频多星座合播全链路） → `M8-1`（`--outage` 隧道遮挡重捕 + `dual_rx_report.py` Mi 10/UB482 双机对比） → `M4-2a`（`loopback_cal.py` 与 mock 单测）**。
-> - **Track B（现有 3 设备屏蔽箱真机验证）**：**`M7-2`（`45 dB` 增益抽检 + UB482 动态路线 `3/3` + `GPS+GAL` 合播测 UB482 E1 + `B1I→B3I/L1→L2C` 交接） → `M8-2`（Mi 10 + UB482 遮挡重捕实测 + `B1I+L1+E1` 宽带合播探索） → `M4-2b`（人工确认衰减回环后测 8 频段校准）**。
+> **当前待办主线（Track B · 全部依赖屏蔽箱/真机硬件接入，当前保持 `NO_TX`）**：
+> - **`M7-2`（3 设备屏蔽箱真机验证）** → **`M8-2`（双机遮挡重捕实测 + `B1I+L1+E1` 宽带合播探索）** → **`M4-2b`（人工确认 ≥40 dB 衰减回环后测 B210 8 频段校准）**。
 >
 > ### 🔁 任意 Agent 收尾强制同步协议（Done-Means-Documented & Synced）
 > **不论使用 Antigravity / OpenCode / DeepSeek / Claude Code / Codex，每完成一项功能开发、Bug 修复或真机实测，收尾前必须同步完成以下 5 步，否则不算完成**（改动与技术手册同步映射见 [`../AGENT_GUIDE.md`](../AGENT_GUIDE.md)）：
@@ -21,12 +20,11 @@
 
 ## 🎯 当前状态与立即可执行的下一步（Next Up）
 
-> **当前基线（2026-11-29 晚 · `8a0975d`+）**：Rust `269` / Backend `267` / Python `66` / Web `11` + CTest 全绿 · 代码 & 自检 **16/16** · GNSS-SDR **11/16** 静态 PASS + **9/11 @ 15 m/s** 动态 PASS（L5 / B3I 在 8 m/s 下亦 PASS）· Mi 10 BDS/GAL/GLO 静/动/900s/`3×10` TTFF **29/30 (96.7%)** 闭环、GPS 以 HAL 限制结项 · UB482 **3/16** 主频 PASS（GPS `5.2 m` / B1I `4.2 m` / GLO `3.54 m`）+ `G1→G2` 带起 7 星 G2 + Part B 离线 ICD 审计通过 · `M5-1` 与 `M5-2` 均已完成。
+> **当前基线（2026-11-30 · `f7adad9`+）**：Rust `272` / Backend `289` / Python `71` / Web `14` + CTest 全绿 · 代码 & 自检 **16/16** · GNSS-SDR **11/16** 静态 PASS + **9/11 @ 15 m/s** 动态 PASS + **M7-1 `GPS+GAL` 双链 PASS**（GPS `33.5 m` / GAL `30.7 m`）+ **M8-1 `--outage 90:105` 重捕 PASS**（post-outage `4732` 历元、`31.4 m`）· Mi 10 BDS/GAL/GLO 静/动/900s/`3×10` TTFF **29/30 (96.7%)** 闭环 · UB482 **3/16** 主频 PASS · **Track A (`M7-1`、`M8-1`、`M4-2a`) 已全部完成（`NO_TX`）**。
 
-1. **`[M7-1 · P0 · 纯软件立即可做]`** 打通 **单台 B210 `1575.42 MHz` 同频多星座合播**（`GPS L1 + GAL E1`、`GPS L1 + GAL E1 + QZSS L1`）的 `gnss-cli`、后端控制面、Web 控制台组合预设与 GNSS-SDR 离线双链验收。
-2. **`[M8-1 · P1 · 纯软件立即可做]`** 为 `gnss-synth` / `gnss-cli` 与控制面增加 **隧道遮挡窗口（`--outage start:end`）**，并开发 `python/dual_rx_report.py` 输出 **Mi 10 + UB482** 双机自动化对比报告。
-3. **`[M7-2 · P1 · 屏蔽箱双机验收]`** 抽检 `45 dB` 新默认增益链路 C/N0；补齐 **UB482 动态路线验收**（GPS L1 / BDS B1I / GLO G1，对表 `truth.csv`）；验证 **`GPS+GAL` 合播**在 Mi 10 与 UB482 上的表现，并补测 UB482 `B1I→B3I/B2I` 与 `L1→L2C` 交接。
-4. **`[M4-2 · P2 · 离线脚本 + 物理回环]`** 先写 `python/loopback_cal.py` + mock 单测；物理确认 `TX0 → ≥30–40 dB 衰减 → RX0` 后测 B210 全 8 频段平坦度与 TCXO 频偏。
+1. **`[M7-2 · P1 · 屏蔽箱双机验收]`** 抽检 `45 dB` 新默认增益链路 C/N0；补齐 **UB482 动态路线验收**（GPS L1 / BDS B1I / GLO G1，对表 `truth.csv`）；验证 **`Multi L1 (GPS+GAL)` 合播**在 Mi 10 与 UB482 上的表现，并补测 UB482 `B1I→B3I/B2I` 与 `L1→L2C` 交接。
+2. **`[M8-2 · P2 · 屏蔽箱/宽带探索]`** 用 `--outage 120:150` 实测 Mi 10 + UB482 遮挡后热重捕并用 `python/dual_rx_report.py` 生成双机对比报告；可选探索 `1568.259 MHz` / `25–30 Msps` 数字搬移 `B1I+L1+E1` 宽带同发。
+3. **`[M4-2b · P2 · 物理衰减回环]`** 待用户亲手确认 `TX0 → ≥40 dB 衰减 + DC Block → RX0` 后，运行 `python/loopback_cal.py --execute --confirm-attenuated-loopback --out-json cal/b210_2548123.json`。
 
 ---
 
@@ -42,43 +40,28 @@
 | **`M3-5 Part A/B`** · 交接与离线审计 | ✅ **Part A/B 完成** | `ub482_handover.py` 实测 `G1→G2`（13.7 s gap）带起 **7 星 G2**；Part B 对照 ICD 审计 E1 CBOC/CS25/I-NAV 与 QZSS 均无位级违规 |
 | **`M4-1b`** · GNSS-SDR 动态验收 | ✅ **9/11 @ 15 m/s** | 平滑轨迹修复后 BDS B1I (`78.4 m`) / GAL E5A (`22.2 m`) / GPS L2C (`40.8 m`) 通过；GPS L5 (`26.2 m`) & BDS B3I (`21.6 m`) 在 8 m/s 下亦通过（保留 15 m/s partial） |
 | **`M5-1` & `M5-2`** · 平台工程化 | ✅ **PASS** | `M5-1` Web 多 SDR 能力门禁/磁盘告警（11 Vitest + build OK）；`M5-2` C++ `HackrfSink` 条件编译与 `sc16→sc8` CTest 完成，`uhd` 零回归 |
+| **`M7-1`** · 同频多星座合播 (`1575.42 MHz`) | ✅ **PASS（离线双链）** | Rust/CLI/Backend/Web 全链路（`Multi L1 (GPS+GAL)` & `Multi L1 (GPS+GAL+QZSS)`）；120 s 复合 IQ 过 GNSS-SDR `GPS_L1CA` (`33.5 m`) & `GAL_E1` (`30.7 m`) 双链 |
+| **`M8-1`** · 遮挡重捕 + 双机对比报告 | ✅ **PASS（离线实测）** | `--outage`（noise 连续 + 分块自动平移裁剪）+ Web 遮挡输入 + `dual_rx_report.py`；180 s `--outage 90:105` 验证停滞期 0 定位、出窗口重捕 `4732` 历元 (`31.4 m`) |
+| **`M4-2a`** · 回环校准工具与安全锁 | ✅ **PASS（离线+单测）** | `python/loopback_cal.py`（8 频段 dry-run、`--confirm-attenuated-loopback` 硬件锁、纯 Python FFT/ppm 测算）+ 3 mock/offline 单测 |
 
 ---
 
-## Track A · 纯软件与离线进阶任务卡（不依赖发射，立即可执行）
+## Track A · 纯软件与离线进阶任务卡（✅ 2026-11-30 已全部完成）
 
-### `M7-1` · 单台 B210 `1575.42 MHz` 同频多星座合播全链路（P0 · 首项任务）
-- **背景与价值**：单台 B210 虽然共 TX LO 无法跨 L1–L5（399 MHz），但 `GPS L1 C/A`、`Galileo E1`、`QZSS L1 C/A` 中心频点完全相同（均在 `1575.42 MHz`！`gnss-sim` 底层其实已经支持 `--galileo` / `--with-gps`，但后端 `quick.py` 与前端目前锁死了“每次只发一个单信号”，仅允许 `QZSS --with-gps`）。打通同频多星座合播后，可全面提升 **Mi 10 与 UB482** 多系统联合定位精度与可用星数，并验证 `GPS + GAL` 同频辅助能否带动 UB482 出 Galileo E1 观测！
-- **涉及文件 / 符号**：
-  - `crates/gnss-cli/src/main.rs`（核查 `--galileo` 与 `--with-gps` / `--qzss` 组合发射、功率归一化与 `truth.csv` 多星座行记录）
-  - `backend/app/services/defaults.py`、`backend/app/services/quick.py`、`backend/app/models.py`（新增多星座合播信号档位，如 `L1 合播 (GPS + GAL)`、`L1 合播 (GPS + GAL + QZS)`，保持既有 16 个单信号 100% 向后兼容）
-  - `backend/tests/test_multiconst.py`（新增单元测试）
-  - `web/src/components/console/SignalPickerCard.tsx`、`web/src/pages/Console.tsx`
-- **分步实施清单**：
-  1. 检查并完善 `crates/gnss-cli/src/main.rs`：确认同时启用 `GPS L1 + Galileo E1`（或 `+ QZSS L1`）时各星座卫星上限合理、合成缩放按 `1/sqrt(N)` 无溢出削波、`truth.csv` 覆盖全部合播星座 PRN，补充 Rust 单元测试。
-  2. 在 `backend/app/services/defaults.py` 与 `quick.py` 新增至少 2 项同频组合信号预设（`L1 合播 (GPS + GAL)`、`L1 合播 (GPS + GAL + QZS)`，频点 `1575.42 MHz`，推荐 `5.0 Msps`、`MCR 40 MHz`），保证 `GET /api/v1/gnss/capabilities` 正常暴露且后端 `pytest` 通过。
-  3. 前端 `SignalPickerCard.tsx` / `Console.tsx` 正常分组展示合播档位并套用默认参数（`cd web && npm test && npm run build` 通过）。
-  4. **离线双链验收**：在服务器 `ssh gnss-b210` 用 `gnss-sim` 生成 1 份 120 s `GPS L1 + GAL E1` 合播 IQ（测完删 `rf.iq`），分别跑 `scripts/validate_iq.sh --signal GPS_L1CA` 与 `--signal GAL_E1`，证明同一份 IQ 中双星座均可独立过 PVT（3D ≤ 50 m），写入 `EVIDENCE_LOG.md`。
-- **止损规则**：若混合合成导致削波或 C/N0 下降 > 6 dB，先校准 `gnss-synth` 多系统合成权重并补单测再跑离线验证。
+### `M7-1` · 单台 B210 `1575.42 MHz` 同频多星座合播全链路（✅ 已验收）
+- **已落地文件**：`crates/gnss-cli/src/main.rs`、`crates/gnss-synth/src/lib.rs`、`backend/app/{api/gnss.py,services/defaults.py,services/quick.py,services/jobs.py}`、`backend/tests/test_multiconst_outage.py`、`web/src/{lib/format.ts,lib/__tests__/format.test.ts}`。
+- **实测结果**：120 s `GPS L1 + Galileo E1`（5.0 Msps, 14 颗星, `clipped 0`）在同一 IQ 上通过 `GPS_L1CA`（8 星, 3714 PVT, 3D 33.5 m）与 `GAL_E1`（6 星, 3708 PVT, 3D 30.7 m）。
 
 ---
 
-### `M8-1` · 隧道遮挡重捕（`--outage`）仿真 + 双机对比报告生成器（P1 · 纯离线代码）
-- **目标与价值**：支持在轨迹中配置秒级信号消失窗口（模拟进隧道/高架桥遮挡），并用自动化报告把 **Mi 10 (`receiver_probe` JSON)** 与 **UB482 (`receiver_probe` JSON)** 的冷启动、稳态精度、遮挡后热重捕时间汇总对比。
-- **涉及文件 / 符号**：
-  - `crates/gnss-synth/` & `crates/gnss-cli/src/main.rs`（新增 `--outage <start_s:end_s>` 可重复参数；遮挡区间内仅保留热噪声，轨道与电文/TOW 持续演进，出窗口后载波/码/电文无缝连续恢复）
-  - `backend/app/models.py`、`backend/app/services/quick.py`（透传可选 `outage_windows: list[[float, float]]`）
-  - 新增 `python/dual_rx_report.py` 与 `python/tests/test_dual_rx_report.py`（解析 Mi 10 + UB482 JSON 输出，生成 Markdown + HTML 横向对比报告）
-- **分步实施清单**：
-  1. 在 Rust 合成循环接入 `outage_windows`，补 Rust 单测验证遮挡段仅剩热噪声、出遮挡后相关峰/电文无缝衔接。
-  2. 后端透传 `outage_windows` 并补 Pytest 单测；GNSS-SDR 离线跑 1 条含 `120–145 s` 遮挡的轨迹验证失锁后可重捕。
-  3. 开发 `python/dual_rx_report.py` 与单元测试，并同步 `SIGNAL_ENGINE_GUIDE.md`、`OPS_STORAGE_API.md`、`VALIDATION_SOP.md`。
-- **验证命令与量化 PASS 门禁**：`cargo test`、`backend/.venv/bin/pytest -q`、`python -m pytest python/tests -q` 全绿。
+### `M8-1` · 隧道遮挡重捕（`--outage`）仿真 + 双机对比报告生成器（✅ 已验收）
+- **已落地文件**：`crates/gnss-synth/src/{synth.rs,lib.rs}`、`crates/gnss-cli/src/main.rs`、`backend/app/{models.py,api/quick.py,api/jobs.py,services/quick.py,services/jobs.py}`、`web/src/{lib/api.ts,lib/deviceCapabilities.ts,components/console/RfTunePanel.tsx,pages/Console.tsx,lib/__tests__/outage.test.ts}`、`python/{dual_rx_report.py,tests/test_dual_rx_report.py}`。
+- **实测结果**：180 s `--outage 90:105` 在 `[91.5, 104.5] s` 内 0 次定位，离开遮挡后热重捕获恢复 `4732` 历元（末次 3D 31.4 m）；Rust/Backend/Web/Python 单测全绿。
 
 ---
 
-### `M4-2a` · B210 TX→RX 全频段回环校准脚本与 mock 单测（P2 · 纯离线代码）
-- 新增带 `--confirm-attenuated-loopback` 强安全锁的 `python/loopback_cal.py` 与 `python/tests/test_loopback_cal.py`（仅离线与 mock 验证，**未接衰减直连线前严禁运行真机模式**）。
+### `M4-2a` · B210 TX→RX 全频段回环校准脚本与 mock 单测（✅ 已验收）
+- **已落地文件**：`python/loopback_cal.py`、`python/tests/test_loopback_cal.py`（未带 `--confirm-attenuated-loopback` 时拒绝 `--execute`，纯 Python Parseval + 抛物线插值精确复现 ppm 与 `-6.02 dBFS` 电平）。
 
 ---
 

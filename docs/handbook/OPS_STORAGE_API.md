@@ -1,6 +1,6 @@
 # 构建部署、存储体系 v2 与 API 速查 (`OPS_STORAGE_API.md`)
 
-> 更新：2026-11-28（整合自原 `BUILD.md`、`DEPLOY.md`、`STORAGE.md`、`API.md`）
+> 更新：2026-11-30（整合自原 `BUILD.md`、`DEPLOY.md`、`STORAGE.md`、`API.md`）
 
 ---
 
@@ -58,15 +58,16 @@ GNSS_ROOT/
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | `GET` | `/quick/status` | 当前生成/发射会话状态、硬件与门禁状态、`defaults`；持续流会话额外暴露 `stream_storage: "shm" \| "disk"`（磁盘回落可见） |
-| `POST` | `/quick/start` | 启动静态或逐段路线模拟（支持 `loop=true` 持续分块流、`tx_channel=0\|1`、`with_gps` 诊断等） |
+| `POST` | `/quick/start` | 启动静态或逐段路线模拟（支持单系统 16 信号及 `Multi L1 (GPS+GAL)` / `Multi L1 (GPS+GAL+QZSS)` 合播、`loop=true` 持续分块流、`tx_channel=0\|1`、`outage_windows` 遮挡窗口、`with_gps` 等） |
 | `POST` | `/quick/stop` | 停止当前生成与 `gnss-tx` 发射，等待目录清理 |
 | `GET` | `/quick/log?lines=60` | 读取最新发射日志 |
 | `GET/PUT` | `/quick/defaults` | 读写默认参数与 `signal_profiles` |
-| `GET/POST` | `/jobs` & `/jobs/{id}/{start,stop,artifacts/{name}}` | 离线/手动队列任务管理与产物下载 (`rf.iq`, `truth.csv`, `rf.sigmf-meta`, `manifest.json`) |
+| `GET/POST` | `/jobs` & `/jobs/{id}/{start,stop,artifacts/{name}}` | 离线/手动队列任务管理（同样透传 `Multi L1` 与 `outage_windows`）与产物下载 (`rf.iq`, `truth.csv`, `rf.sigmf-meta`, `manifest.json`) |
 | `WS` | `/ws/jobs/{id}` | 任务实时事件流 |
 
 **持续流（`loop=true`）产物与落点审计**：
 - 分块 IQ 只存在于 `/dev/shm/gnss_live_<UTC>/` 或 `tmp/gnss_live_<UTC>/`；结束后仅把 `truth.csv`、`tx.log`、`generate.log`、`manifest.json`、`rf.sigmf-meta` 复制到 `runs/live_<UTC>/` 并删除分块。
+- `outage_windows` 跨块映射：`_clip_outage_windows(windows, chunk_offset_s, chunk_s)` 自动将场景级 `[start_s, end_s)` 遮挡窗口平移裁剪到各分块相对时间并下发 `--outage`。
 - `truth.csv` 跨全部 chunk 连续拼接（首块写表头，后续块仅追加数据行，详见 [`SIGNAL_ENGINE_GUIDE.md`](SIGNAL_ENGINE_GUIDE.md) 第 4 章）；`manifest.json` / `rf.sigmf-meta` 为最后一块覆盖值。
 - `run.json` 新增 `stream_storage` 字段，与 `/quick/status` 的 `stream_storage` 一致；若回落磁盘，`generate.log` 必含 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/`。
 

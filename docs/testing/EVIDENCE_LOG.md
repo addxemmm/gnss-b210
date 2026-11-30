@@ -4,6 +4,21 @@
 
 ---
 
+## -1. 2026-11-30 Wave 4 · `M7-1` / `M8-1` / `M4-2a` 纯软件离线验证与全栈门禁（`NO_TX`）
+
+在无任何射频发射（全程确认服务器 `pgrep -a gnss-tx` 为空、`NO_TX`）且 Mi 10 断开的条件下，完成 Track A 三项纯软件与离线 GNSS-SDR 验证：
+
+| 项目 | 测试输入 / 参数 (`NO_TX` 离线) | 核心量化结果 | 结论 |
+|---|---|---|---|
+| **`M7-1` 合路双链 (`GPS_L1CA`)** | `BRDC00WRD_S_20263310000_01D_MN.rnx`, `--galileo --with-gps --fs 5000000 --retime`, `120 s` (`14` 颗星: 8 GPS + 6 GAL, `2.4 GB`, `clipped 0`) | 8/8 捕获跟踪，`C/N0 43.0..45.3 dB-Hz (med 44.0)`，**3714 PVT**，末次 3D **34.8 m**（末 10% 中位 **33.5 m**） | ✅ **PASS** |
+| **`M7-1` 合路双链 (`GAL_E1`)** | 同一份 `/tmp/val_m71_comp/rf.iq` | 6/6 捕获跟踪（`E19,21,23,27,28,29`），`C/N0 36.6..42.0 dB-Hz (med 39.3)`，**3708 PVT**，末次 3D **33.1 m**（末 10% 中位 **30.7 m**） | ✅ **PASS** |
+| **`M8-1` 遮挡与重捕获 (`--outage 90:105`)** | `GPS L1 C/A`, `5.0 Msps`, `180 s`, `8` 星 (`3.6 GB`, `clipped 0`), `--outage 90:105` | 总计 **8904** 历元：遮挡前 `4168` (`48.0..90.0 s`) → 遮挡窗 `91.5..104.5 s` **`0` 历元** → 遮挡后热重捕获 **`4732` 历元 (`132.4..179.68 s`)**，末次 3D **31.4 m**（末 10% **32.5 m**） | ✅ **PASS** |
+| **自动化单元测试 & 构建门禁** | Rust (`cargo test --workspace`) · Backend (`backend/.venv/bin/pytest -q`) · Python (`python/tests`) · Web (`vitest` + `vite build`) | Rust **272 passed** (clippy/fmt clean) · Backend **289 passed** · Python **71 passed** · Web **14 passed + build OK** · `doctor: OK` · `/api/v1/gnss/capabilities` 暴露 `Multi L1 (GPS+GAL)` & `Multi L1 (GPS+GAL+QZSS)` | ✅ **PASS** |
+
+- 临时大文件处理：`/tmp/val_m71_comp` 与 `/tmp/val_m81_outage` 在提取上述日志后当场 `rm -rf` 清除；`loopback_cal.py` 默认 dry-run 覆盖 8 频段，`--execute` 未带 `--confirm-attenuated-loopback` 拒绝执行（exit code 2）。
+
+---
+
 ## 0. 2026-11-28 Wave 2 · `/dev/shm` `loop=true` UB482 边界摸底 & Mi 10 `M2-2` 城市走停转弯
 
 ### 0.1 `/dev/shm` tmpfs 流式 (`loop=true`) 与 UB482 `M3-4` / `M3-5` / `M3-6` 实测

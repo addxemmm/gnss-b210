@@ -110,3 +110,21 @@ python python/receiver_probe.py ub482 --seconds 30 `
 - 关键排障字段：
   - `#ANTENNAA` 显示 `OFF,OFF,OFF,0` 时若使用无源传导线属正常，应观察 `#OBSVMA` 是否出现伪距观测及 `$G*GSV` C/N0；
   - 若 `#GLOEPHEMA` / `#GALEPHEMA` 已更新至本次仿真 `toe` 但 `OBSVMA=0`，说明射频与解调门限未同步成测距观测，应保留完整 `--save` 原日志以便协议层对比分析。
+
+---
+
+## 4. 高级离线验证、双机对表与 B210 回环校准（`M7-1` / `M8-1` / `M4-2a`）
+
+1. **`M7-1` 同频多星座合路双链离线验证**：
+   - 使用 `gnss-sim --galileo --with-gps --fs 5000000 --retime ...` 合成同一份 1575.42 MHz 复合 IQ，随后分别跑 `scripts/validate_iq.sh <iq> --signal GPS_L1CA --fs 5000000` 与 `--signal GAL_E1 --fs 5000000`，要求双接收链均输出 PVT 且 3D 误差 ≤100 m（验证完删除 `/tmp` 下 IQ）。
+2. **`M8-1` 隧道遮挡与重捕获离线验证**：
+   - 使用 `gnss-sim --duration 180 --fs 5000000 --outage 90:105 ...` 合成含遮挡段 IQ，跑 `scripts/validate_iq.sh` 检查 `[0, 90) s` 首次定位、`[90, 105) s` 期间零 PVT、以及 `>105 s` 热重捕获恢复定位。
+3. **`M8-1` 双接收机横向对比报告（`python/dual_rx_report.py`）**：
+   ```powershell
+   python python/dual_rx_report.py --phone out\phone.json --ub482 out\ub482.json `
+     --truth-lat 31.2304 --truth-lon 121.4737 --truth-alt 10 `
+     --out-json out\dual_rx.json --out-md out\dual_rx.md
+   ```
+4. **`M4-2a` B210 TX→RX 回环校准（`python/loopback_cal.py`）**：
+   - 默认运行仅输出 8 频段 `dry_run` 计划或用 `--input-iq <file.iq>` 离线测算单音功率 (`dBFS`)、SNR 与时钟频偏 (`ppm`)；
+   - **硬件实操安全门禁**：仅当用户亲手确认 **`TX0 → ≥40 dB 固定衰减 + DC Block → RX0`** 物理链路且通过 FPGA MD5 (`f8a3511c7a2a5d13ed07a494b49c874e`) 校验时，才允许传 `--execute --confirm-attenuated-loopback`。

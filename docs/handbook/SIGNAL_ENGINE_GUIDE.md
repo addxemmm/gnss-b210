@@ -77,6 +77,8 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 4. **LNAV/帧边界预热（`--warmup`）**：确保块首字节具备前导/连续奇偶状态，避免边界 1 帧丢解。
 5. **后台异步删块**：C++ 侧读完旧 chunk 后投递后台线程 `unlink` 并在 `~FollowDir()` 中 `join()`，**绝不在音频/USRP 送样线程中同步删除大文件**（曾导致 2.8 GB `unlink` 阻塞引发 `UNDERFLOW` 失锁）。
 6. **非流式路线时长 0.1 s 对齐（`P0-0` 已修复）**：`mode="route"` 且 `loop=false` 时，轨迹按 10 Hz 采样，末端可能落在 `365.096 s` 这类非 0.1 s 整数倍。`_align_route_duration()` 以 `aligned = ceil(round(metadata.duration_s * 10, 6) - 1e-9) / 10` 向上对齐 `--duration`（先 round 再减 epsilon，避免 `1.4000000000000001` 被抬成 `1.5`），并通过 `trajectory.extend_hold(path, duration + 0.2)` 追加 0.2 s 静止尾段，彻底消除 `gnss-sim` 的 `trajectory ends at 365.096 s but --duration is 365.1 s` 报错；若请求时长本身更长，则保持用户时长并同样补 0.2 s 尾段。回归测试见 `backend/tests/test_quick_stream_truth.py`。
+7. **`1575.42 MHz` 同频多星座合路（`M7-1`）**：`gnss-sim` / `gnss-synth` 支持单 B210 在 `1575.42 MHz` 同频合路发射 `--galileo --with-gps`（`GPS L1 + Galileo E1`）与 `--galileo --qzss --with-gps`（`GPS L1 + Galileo E1 + QZSS L1`），同时仍拒绝跨频段或不兼容组合；`synth.rs` 基于全通道功率自动归一化固定 `scale`，确保 14–20+ 通道合播零溢出削波，`rf.sigmf-meta` 记录 `GPS+Galileo` / `GPS+Galileo+QZSS`。
+8. **隧道/遮挡重捕获窗口（`M8-1`，`--outage START_S:END_S`）**：`gnss-cli` 支持可重复 `--outage`，对应 `OutageWindow { start_s, end_s }` 在闭开区间 `[start_s, end_s)` 内压制所有卫星信号通道输出，同时保持 `scale` 与每毫秒热噪声底连续、以及通道相位/码相位/电文演进不断开；离开遮挡区后可直接检验接收机热重捕获能力，并记入 `manifest.json`。
 
 ---
 
