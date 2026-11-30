@@ -73,13 +73,17 @@ def summarize_phone(
             truth_lla,
         )
     ttff = _float_or_none(data.get("ttff_s")) or _float_or_none(data.get("first_fix_s"))
+    # phone_sidecar.py emits a flat RF snapshot instead of a validation report.
+    passed = data.get("passed")
+    if passed is None:
+        passed = bool(data.get("rf_effective"))
     return {
         "receiver": "Xiaomi Mi 10 (GNSScope)",
-        "passed": bool(data.get("passed")),
+        "passed": bool(passed),
         "ttff_s": ttff,
-        "used_svs": fix.get("used_max"),
-        "visible_svs": fix.get("visible_max"),
-        "cn0_max_dbhz": _float_or_none(fix.get("cn0_max")),
+        "used_svs": fix.get("used_max", data.get("used_max")),
+        "visible_svs": fix.get("visible_max", data.get("visible_max")),
+        "cn0_max_dbhz": _float_or_none(fix.get("cn0_max", data.get("cn0_max_dbhz"))),
         "horizontal_error_m": err_h,
         "error_3d_m": err_3d,
         "systems": systems,

@@ -62,7 +62,7 @@ PROFILES: dict[str, dict[str, Any]] = {
 PAIRS = ("b1i-b3i", "b1i-b2i", "g1-g2", "l1-l2c")
 
 
-def build_payload(key: str, tag: str) -> dict[str, Any]:
+def build_payload(key: str, tag: str, gain: float | None = None) -> dict[str, Any]:
     profile = PROFILES[key]
     payload = {
         "mode": "static",
@@ -72,6 +72,8 @@ def build_payload(key: str, tag: str) -> dict[str, Any]:
         "tx": True,
         **profile,
     }
+    if gain is not None:
+        payload["gain"] = float(gain)
     return payload
 
 
@@ -164,6 +166,7 @@ def run_handover(
     probe: Callable[[float], dict[str, Any]] | None = None,
     probe_s: float = 0.0,
     require_primary: bool = True,
+    gain: float | None = None,
 ) -> dict[str, Any]:
     result: dict[str, Any] = {
         "generated_utc": utc_now(),
@@ -177,7 +180,7 @@ def run_handover(
     stopped = False
     try:
         quick.ensure_no_tx()
-        quick.start(build_payload(primary, f"handover_{primary}"))
+        quick.start(build_payload(primary, f"handover_{primary}", gain))
         quick.wait_transmitting()
         time.sleep(prep_s)
         primary_obs = parse_obsvma(capture(primary_capture_s))
@@ -192,7 +195,7 @@ def run_handover(
             result["reason"] = "primary band produced 0 OBSVMA epochs; skipping secondary"
             return result
 
-        quick.start(build_payload(secondary, f"handover_{secondary}"))
+        quick.start(build_payload(secondary, f"handover_{secondary}", gain))
         tx = quick.wait_transmitting()
         tx_dt = parse_dt(tx.get("tx_started_at"))
         if stop_dt and tx_dt:
@@ -233,6 +236,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--secondary-warm-s", type=float, default=30.0)
     parser.add_argument("--secondary-capture-s", type=float, default=60.0)
     parser.add_argument("--out-dir", type=Path, default=Path("out/ub482_handover"))
+    parser.add_argument(
+        "--gain",
+        type=float,
+        default=85.0,
+        help="TX gain override for both legs (default 85 dB for the shielded bench)",
+    )
     parser.add_argument("--allow-empty-primary", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     return parser
@@ -255,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         secondary_warm_s=args.secondary_warm_s,
         secondary_capture_s=args.secondary_capture_s,
         require_primary=not args.allow_empty_primary,
+        gain=args.gain,
     )
     args.out_dir.mkdir(parents=True, exist_ok=True)
     path = args.out_dir / f"{args.pair}.json"

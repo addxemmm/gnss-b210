@@ -36,6 +36,7 @@ def test_payload_is_static_loop() -> None:
     assert payload["mode"] == "static"
     assert payload["loop"] is True and payload["tx"] is True
     assert payload["fs"] == 4_092_000.0
+    assert ho.build_payload("b1i", "x", gain=85.0)["gain"] == 85.0
 
 
 class FakeQuick:

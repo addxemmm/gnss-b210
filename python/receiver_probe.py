@@ -1233,6 +1233,7 @@ def compare_nmea_truth(
     """Score merged NMEA fix epochs against simulator truth (dynamic route)."""
     horizontals: list[float] = []
     distances: list[float] = []
+    ups: list[float] = []
     speed_errors: list[float] = []
     speed_lags: list[int] = []
     max_speed_error = -1.0
@@ -1250,6 +1251,7 @@ def compare_nmea_truth(
         horizontal = math.hypot(east, north)
         horizontals.append(horizontal)
         distances.append(dist3d)
+        ups.append(up)
         truth_positions.append((truth.lat, truth.lon, truth.alt))
         if fix.speed_mps is not None:
             reference_speed = series.speed_window_mps(fix.utc)
@@ -1333,6 +1335,8 @@ def compare_nmea_truth(
         "last_horizontal_m": _round(horizontals[-1] if horizontals else None),
         "p95_3d_m": _round(p95_3d),
         "last_3d_m": _round(distances[-1] if distances else None),
+        "p95_up_m": _round(_percentile([abs(value) for value in ups], 0.95)),
+        "max_up_m": _round(max((abs(value) for value in ups), default=None)),
         "speed_rmse_mps": _round(speed_rmse, 3),
         "max_speed_error_mps": _round(
             max(abs(error) for error in speed_errors) if speed_errors else None, 3

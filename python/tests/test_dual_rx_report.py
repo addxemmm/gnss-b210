@@ -77,6 +77,24 @@ def test_compare_reports_computes_enu_when_truth_lla_supplied(tmp_path: Path) ->
     assert report["ub482"]["error_3d_m"] > 10.0
 
 
+def test_phone_sidecar_snapshot_is_accepted() -> None:
+    sidecar = {
+        "connected": True,
+        "status": "ok",
+        "rf_effective": True,
+        "used_max": 0,
+        "visible_max": 16,
+        "cn0_max_dbhz": 45.6,
+        "systems": {"GPS": {"visible": 12, "used": 0}, "GAL": {"visible": 4, "used": 0}},
+    }
+    row = dual_rx_report.summarize_phone(sidecar)
+    assert row["passed"] is True
+    assert row["used_svs"] == 0
+    assert row["visible_svs"] == 16
+    assert row["cn0_max_dbhz"] == 45.6
+    assert row["systems"]["GAL"]["visible"] == 4
+
+
 def test_ub482_dynamic_truth_is_preferred(tmp_path: Path) -> None:
     ub482_json = {
         "passed": True,
