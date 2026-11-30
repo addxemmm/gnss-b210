@@ -39,14 +39,14 @@ def test_apply_climb_is_smooth_and_hits_target() -> None:
             accel_mps2=0.0,
             phase="hold",
         )
-        for index in range(101)
+        for index in range(1201)
     ]
     apply_climb(points, 200.0)
     assert points[0].alt == 50.0
     assert points[-1].alt == pytest.approx(250.0, abs=1e-6)
     velocities = [(b.alt - a.alt) / 0.1 for a, b in zip(points, points[1:])]
     accels = [abs(b - a) / 0.1 for a, b in zip(velocities, velocities[1:])]
-    assert max(accels) < 1.0
+    assert max(accels) < 0.5
     assert TrajectoryRequest(altitude_m=50.0, climb_m=200.0).climb_m == 200.0
 
 
