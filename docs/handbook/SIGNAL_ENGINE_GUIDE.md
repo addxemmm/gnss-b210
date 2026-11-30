@@ -79,7 +79,7 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 6. **非流式路线时长 0.1 s 对齐（`P0-0` 已修复）**：`mode="route"` 且 `loop=false` 时，轨迹按 10 Hz 采样，末端可能落在 `365.096 s` 这类非 0.1 s 整数倍。`_align_route_duration()` 以 `aligned = ceil(round(metadata.duration_s * 10, 6) - 1e-9) / 10` 向上对齐 `--duration`（先 round 再减 epsilon，避免 `1.4000000000000001` 被抬成 `1.5`），并通过 `trajectory.extend_hold(path, duration + 0.2)` 追加 0.2 s 静止尾段，彻底消除 `gnss-sim` 的 `trajectory ends at 365.096 s but --duration is 365.1 s` 报错；若请求时长本身更长，则保持用户时长并同样补 0.2 s 尾段。回归测试见 `backend/tests/test_quick_stream_truth.py`。
 7. **`1575.42 MHz` 同频多星座合路（`M7-1`）**：`gnss-sim` / `gnss-synth` 支持单 B210 在 `1575.42 MHz` 同频合路发射 `--galileo --with-gps`（`GPS L1 + Galileo E1`）与 `--galileo --qzss --with-gps`（`GPS L1 + Galileo E1 + QZSS L1`），同时仍拒绝跨频段或不兼容组合；`synth.rs` 基于全通道功率自动归一化固定 `scale`，确保 14–20+ 通道合播零溢出削波，`rf.sigmf-meta` 记录 `GPS+Galileo` / `GPS+Galileo+QZSS`。
 8. **隧道/遮挡重捕获窗口（`M8-1`，`--outage START_S:END_S`）**：`gnss-cli` 支持可重复 `--outage`，对应 `OutageWindow { start_s, end_s }` 在闭开区间 `[start_s, end_s)` 内压制所有卫星信号通道输出，同时保持 `scale` 与每毫秒热噪声底连续、以及通道相位/码相位/电文演进不断开；离开遮挡区后可直接检验接收机热重捕获能力，并记入 `manifest.json`。
-9. **单 B210 宽带三星座 `B1I + GPS L1 + GAL E1`（`M8-3`，`--wideband-b1i-l1`）**：以 `1568.259 MHz` 为中心，`rf_freq=1568.259e6`，`fs>=20.46 Msps`；`Channel.baseband_offset_hz`（原用于 GLONASS FDMA）在宽带模式下统一设为 `carrier_hz - rf_freq`，B1I 落在 `-7.161 MHz`、GPS/GAL 落在 `+7.161 MHz`。`gnss-synth` 只允许 `--beidou --galileo --with-gps` 组合，`manifest`/`sigmf` 仍按实际载频记录；离线 120 s 实测 22 通道 `clipped=0`。后端信号名为 `Multi Wideband (BDS+GPS+GAL)`（25 Msps / MCR 50 MHz / 8+6+8 星），真实发射需先确认 20–25 Msps 无 underflow。
+9. **单 B210 宽带三星座 `B1I + GPS L1 + GAL E1`（`M8-3` / `M8-3b`，`--wideband-b1i-l1`）**：以 `1568.259 MHz` 为中心，`rf_freq=1568.259e6`，`fs>=20.46 Msps`；目标是将 `Channel.baseband_offset_hz`（原用于 GLONASS FDMA）设为 `carrier_hz - rf_freq`（B1I `-7.161 MHz`、GPS/GAL `+7.161 MHz`）。**核心实现铁律**：`baseband_offset_hz` **必须在 `plan_channel()` 计算 `MsStep` 之前生效**（`synth.rs` 不读取 `baseband_offset_hz`）；Wave 6 (`afb2d87`) 曾因在 `lib.rs:641` 后置赋值导致 22 星均按 `0 Hz` 合成且 `lib.rs:678` 误标 `meta.json`，见 `BACKLOG.md M8-3b` 修复要求。后端信号名为 `Multi Wideband (BDS+GPS+GAL)`（25 Msps / MCR 50 MHz / 8+6+8 星）。
 
 ---
 
@@ -109,7 +109,7 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 
 1. **单台 USRP B210 共本振（Shared TX LO）**：TX0 与 TX1 来自同一 AD9361，最大带宽 56 MHz，**绝不可能同时发 `1575.42 MHz (L1)` 与 `1176.45 MHz (L5)`**（相距 398.97 MHz）。手机 L5/E5a/B2a 必须等双 SDR（双 B210 共时钟或 X310），不要浪费时间在单台 B210 上尝试 `L1+L5` 双发。
 2. **Mi 10 跨星座切换必重启**：从 Galileo / GPS 切换到 BeiDou B1I 等另一系统时，手机高通/系统 GNSS 引擎常卡在旧历书/搜星状态并报 `eph=0`；**每次切换星座前必须 `adb -s e03e3272 reboot`**，并保持飞行模式 + 清 aiding。
-3. **Mi 10 C/N0 过饱和**：BeiDou B1I 增益过强（例如 `C/N0 55`）会使手机前端饱和导致 0 颗星；**2026-11-29 起默认 TX gain=45**，推荐 `gain 45 / C/N0 50 / bds_max_sat 10`（历史 89.75 仅用于复现旧证据）。
+3. **物理链路增益实测铁律**：代码/预设默认 `gain=45 dB` 仅为**近场/低功率安全基线**；在现「屏蔽箱 + ≥40 dB 衰减 + DC Block」传导链路上，2026-11-30 扫频实测 **`45–80 dB` 全部 0 观测**，UB482 与 Mi 10 均需 **`gain=85 dB`**（B1I 900 s 高速长跑推荐 **`89.75 dB`**, `bds_max_sat 10`）；过饱和阈值仅适用于无外接 40 dB 衰减的近场直连。
 4. **UB482 主口与天线检测**：UB482 是双天线定向板，单天线定位与传导测试必须接在 **`ANT1`**；无源传导线使 `#ANTENNAA` 显示 `OFF,OFF,OFF,0` 属正常现象，不能仅凭 `OFF` 误判线没接，应结合 `#OBSVMA` / `$G*GSV` 与 `reset` 后搜星判定。
 5. **UB482 `MASK=0` 与陈旧缓存**：2026-11-28 `COM5` 实测确认板卡未屏蔽任何系统，但 NVM 会保留上次 GPS 17 颗星历；跨星座/跨时间测试应发 `reset`（勿 `saveconfig`）。
 6. **UB482 采样率边界（Galileo E1）**：`2.5 Msps` 对 BPSK(1) GPS L1 足够，但对 BOC(1,1) Galileo E1 会切掉两侧 ±2.046 MHz 能量；测高精度接收机 E1 时提高到 `5.0 Msps` 或 `20.46 Msps`。

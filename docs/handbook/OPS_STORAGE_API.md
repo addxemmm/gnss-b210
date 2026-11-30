@@ -58,11 +58,11 @@ GNSS_ROOT/
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | `GET` | `/quick/status` | 当前生成/发射会话状态、硬件与门禁状态、`defaults`；持续流会话额外暴露 `stream_storage: "shm" \| "disk"`（磁盘回落可见） |
-| `POST` | `/quick/start` | 启动静态或逐段路线模拟（支持单系统 16 信号及 `Multi L1 (GPS+GAL)` / `Multi L1 (GPS+GAL+QZSS)` 合播、`loop=true` 持续分块流、`tx_channel=0\|1`、`outage_windows` 遮挡窗口、`with_gps` 等） |
+| `POST` | `/quick/start` | 启动静态或逐段路线模拟（支持单系统 16 信号、`Multi L1 (GPS+GAL)` / `Multi L1 (GPS+GAL+QZSS)` 及 `Multi Wideband (BDS+GPS+GAL)`、`loop=true` 持续分块流、`tx_channel=0\|1`、`outage_windows` 遮挡窗口、`climb_m` 三维爬坡、`with_gps` 等） |
 | `POST` | `/quick/stop` | 停止当前生成与 `gnss-tx` 发射，等待目录清理 |
 | `GET` | `/quick/log?lines=60` | 读取最新发射日志 |
 | `GET/PUT` | `/quick/defaults` | 读写默认参数与 `signal_profiles` |
-| `GET/POST` | `/jobs` & `/jobs/{id}/{start,stop,artifacts/{name}}` | 离线/手动队列任务管理（同样透传 `Multi L1` 与 `outage_windows`）与产物下载 (`rf.iq`, `truth.csv`, `rf.sigmf-meta`, `manifest.json`) |
+| `GET/POST` | `/jobs` & `/jobs/{id}/{start,stop,artifacts/{name}}` | 离线/手动队列任务管理（同样透传 `Multi L1`、`Multi Wideband`、`climb_m` 与 `outage_windows`）与产物下载 (`rf.iq`, `truth.csv`, `rf.sigmf-meta`, `manifest.json`) |
 | `WS` | `/ws/jobs/{id}` | 任务实时事件流 |
 
 **持续流（`loop=true`）产物与落点审计**：
@@ -70,7 +70,7 @@ GNSS_ROOT/
 - `outage_windows` 跨块映射：`_clip_outage_windows(windows, chunk_offset_s, chunk_s)` 自动将场景级 `[start_s, end_s)` 遮挡窗口平移裁剪到各分块相对时间并下发 `--outage`。
 - `truth.csv` 跨全部 chunk 连续拼接（首块写表头，后续块仅追加数据行，详见 [`SIGNAL_ENGINE_GUIDE.md`](SIGNAL_ENGINE_GUIDE.md) 第 4 章）；`manifest.json` / `rf.sigmf-meta` 为最后一块覆盖值。
 - `run.json` 新增 `stream_storage` 字段，与 `/quick/status` 的 `stream_storage` 一致；若回落磁盘，`generate.log` 必含 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/`。
-- **高采样率/宽带分块（2026-11-30）**：`chunk_s = max(10, min(300, 3e9/(4*fs)))`；20.46 Msps → 30 s/块，25 Msps → 30 s/块（约 3 GB/块），`LIVE_MAX_AHEAD=3` 时 `/dev/shm` 需 ≥13 GB。25 Msps 在现 USB3 链路实测 `underflows=8`，回退 20.46 Msps 仍 3，宽带真发前必须先做 `/dev/shm` 与 USB 稳定性检查。
+- **高采样率/宽带分块（2026-11-30）**：`chunk_s = max(10, min(300, 3e9/(4*fs)))`；20.46 Msps → 30 s/块，25 Msps → 30 s/块（约 3 GB/块），`LIVE_MAX_AHEAD=3` 时 `/dev/shm` 需 ≥13 GB；所有动态长跑验收须确认 `stream_storage == "shm"` 与 `tx.log` `underflows == 0`（Wave 6 实测 10 Msps 900 s `uf=4`、20.46/25 Msps `uf=3/8` 待 `M9-1` 收零，宽带真发同时受 `M8-3b` 修复阻塞）。
 
 ### 3.3 场景、路线、运动、星历与存储清理
 - `/scenes/*`、`/routes/plan`（OSRM / 手动）、`/routes/*`

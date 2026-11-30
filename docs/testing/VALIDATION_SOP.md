@@ -175,7 +175,8 @@ target/release/gnss-sim --rinex nav.rnx --start 2026-11-30T09:00:00Z --duration 
   --bds-max-sat 8 --gal-max-sat 6 --max-sat 8 --retime --out /tmp/wb
 ```
 
-- 宽带离线验收：`clipped=0`、双群 FFT 峰（±7.161 MHz）峰-噪裕度 >15 dB；真机若 25 Msps `underflows>0`，回退 `20.46 Msps / MCR 40.92`。
+- 宽带离线验收：`clipped=0`、**必须使用复混频 `±7.161 MHz` 下变频后过 GNSS-SDR `BDS_B1I`、`GPS_L1CA`、`GAL_E1` 三链全部出 PVT**（注：仅看 FFT 峰值不足以替代解调验收；`M8-3b` 修复 `lib.rs:641` 规划顺序前暂不开启真发）；真机若 25 Msps `underflows>0`，按 `M9-1` 优化或回退 `20.46 Msps / MCR 40.92`。
+- **`Multi L1 (GPS+GAL+QZSS)` 地域门禁**：验证 QZSS 合播必须采用亚太场景如 **Tokyo (`35.6762, 139.6503, 40`)**（内罗毕缺少健康可见 QZSS，勿以 Nairobi 判 QZSS 失败）。
 - 爬坡轮评分额外看 `truth.p95_up_m`；速度 RMSE 采用接收机 1 Hz 区间的 truth 均值，`truth.speed_lag_median_s` 用于诊断走停切换的 RMC 滞后。
 
 ---

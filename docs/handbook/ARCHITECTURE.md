@@ -24,7 +24,7 @@
 - **个人自研 clean-room**：仅参考开源工具协议设计与 ICD 规范，不商用、不分发、不照搬参考源码。
 - **无传统数据库**：全部配置、星历库、运行目录与审计日志均采用文件系统 + JSON / NDJSON / CSV / SigMF（Storage v2）。
 - **坐标与时标**：系统内部一律采用 **WGS84 / ECEF** 与连续 **GPS 时标**；GCJ-02/BD-09 仅在前端地图显示边界转换；BDT/GST/GLOT 仅在各星座电文编码与轨道/时标适配边界转换。
-- **默认单系统 + 同频 `1575.42 MHz` 合路**：常规信号按单系统发射；`1575.42 MHz` 下允许 `Multi L1 (GPS+GAL)` 与 `Multi L1 (GPS+GAL+QZSS)` 同频合路，仍禁止跨远隔频段混发（单台 B210 双 TX 共享同一本振）。
+- **默认单系统 + 同频/宽带合路**：常规信号按单系统发射；`1575.42 MHz` 下允许 `Multi L1 (GPS+GAL)` 与 `Multi L1 (GPS+GAL+QZSS)` 同频合路；支持 `Multi Wideband (BDS+GPS+GAL)`（`--wideband-b1i-l1`, `1568.259 MHz`, 待 `M8-3b` 修复基带搬移顺序），仍禁止跨越双 TX 共享本振 56 MHz 带宽的组合（如 L1+L5）。
 
 ---
 
@@ -51,7 +51,7 @@
   - BeiDou：`beidou.rs`、`beidou_codes.rs`、`b1c_codes.rs`、`b2a_codes.rs`、`b2b_codes.rs`、`bcnav1*.rs`、`bcnav2*.rs`、`bcnav3*.rs`
   - GLONASS & QZSS：`glonass.rs`、`glonass_codes.rs`、`gnav.rs`（以及 `ca.rs`/LNAV 中的 QZSS 专用码与页面支持）
 - **`crates/gnss-synth`**：通道规划、100 ms 分块多线程合成、增量码相位步进与单态化混频（`synth.rs`，含 `OutageWindow` 噪声连续遮挡压制）、SigMF/truth 输出。
-- **`crates/gnss-cli`**：`gnss-sim` 可执行文件入口（支持静态/CSV 轨迹、16 个单系统信号及 `1575.42 MHz` `--galileo` / `--qzss` + `--with-gps` 同频合路、可重复 `--outage START_S:END_S`、`--qzss-ignore-health`、`--retime` / `--retime-to`、`--warmup`）。
+- **`crates/gnss-cli`**：`gnss-sim` 可执行文件入口（支持静态/CSV 轨迹、16 个单系统信号、`1575.42 MHz` `--galileo` / `--qzss` + `--with-gps` 同频合路、`--wideband-b1i-l1` 宽带合播、可重复 `--outage START_S:END_S`、`--qzss-ignore-health`、`--retime` / `--retime-to`、`--warmup`）。
 
 ### 3.2 C++ 发射引擎 (`cpp/gnss-tx/src/`)
 
@@ -63,6 +63,6 @@
 ### 3.3 控制面 (`backend/app/`) 与前端 (`web/src/`)
 
 - 控制面关键服务：`services/quick.py`（一键生成/300 s 或自适应分块持续流、分块裁剪 `outage_windows`、宽带 `Multi Wideband` 25 Msps 合播、3D `climb_m`）、`services/jobs.py`（单次任务状态机与 `--wideband-b1i-l1` 参数）、`services/sdr.py`（SDR 驱动注册表与能力推导）、`services/safety.py`（FPGA MD5 / TX 审计日志 `logs/tx_audit.ndjson`）、`services/cleanup.py`（按类别清理与正在运行会话保护）、`paths.py`（Storage v2 解析）。
-- 前端控制台：`pages/Console.tsx` + `components/console/*`（地图、信号选择含 `Multi` 多星座合路组、运动分段编辑、发射/日志面板）以及 `Scene`、`Motion`、`Gnss`、`Ephemeris`、`Jobs`、`Storage`、`Settings`。控制台通过 `getDevices()` 读取 `GET /api/v1/devices`，在 `lib/deviceCapabilities.ts` 校验频段/采样率/增益/TX 通道及 `parseOutageWindows` 遮挡窗口语法；`RfTunePanel` 显示驱动信息与「遮挡窗口 (s)」输入框，`LaunchDock` 在 `session.stream_storage === "disk"` 时显示磁盘回落告警。
+- 前端控制台：`pages/Console.tsx` + `components/console/*`（地图、信号选择含 `Multi L1` / `Multi Wideband`、运动分段编辑、发射/日志面板）以及 `Scene`、`Motion`、`Gnss`、`Ephemeris`、`Jobs`、`Storage`、`Settings`。控制台通过 `getDevices()` 读取 `GET /api/v1/devices`，在 `lib/deviceCapabilities.ts` 校验频段/采样率/增益/TX 通道及 `parseOutageWindows` 遮挡窗口语法；`RfTunePanel` 提供 `45 / 85 / 89.75 dB` 增益预设、驱动信息与「遮挡窗口 (s)」输入框，`LaunchDock` 在 `session.stream_storage === "disk"` 时显示磁盘回落告警。
 - **信号真值与切换（2026-11-30）**：`lib/signalScope.ts` 将「正在发射」与「下次发射配置」分离——状态栏、`SignalPickerCard`、`LaunchDock` 一律以 `QuickSession.signal/mode` 为准（刷新页面或从其它页启动后不会再误显示保存默认的 `GPS L1 C/A`）；进入 running 状态时按 `session.id` 同步一次选择器（之后的手动改动仅影响下一次发射），星座瓦片对正在发射的系统叠加绿色 `发射中` 标记；星座瓦片决定星座，下方信号下拉**只列出当前星座的信号**（可搜索），两者严格联动，避免在选好星座后仍混入其它星座信号；会话结束后显示「最近任务」并提供一键载入。
 - 验证与校准工具（`python/`）：`receiver_probe.py`（含 `--serial-chunk-s`、动态 P50/P95/Up/速度滞后诊断、`--expect-outage`）、`phone_sidecar.py`（免 reboot 轻量 RF 旁路）、`phone_validate.py`、`ttff_bench.py`、`ub482_handover.py`（`--gain`）、`dual_rx_report.py`（Mi 10 + UB482 双机报告，支持旁路快照与 UB482 动态表）、`loopback_cal.py`（默认 dry-run + `--confirm-attenuated-loopback` 强安全锁的 8 频段功率/频偏 ppm 校准分析）。

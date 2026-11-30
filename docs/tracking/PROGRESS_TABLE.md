@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-30` · 基线提交：`e33c87a` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-30` · 基线提交：`4b96645` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,9 +17,9 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M8-3 · P1] 宽带 B1I+GPS+GAL 真机锁定排查（代码与离线 IQ 已就绪）**：复查 B210 20.46/25 Msps TX underflow 与 1568.259 MHz 双群频谱；用已知单星基带或环回确认 B210 输出，再复测 UB482 三星座锁定。
-- **[M7-2 · P2] UB482 动态与副频收口（动态 3/3 已完成）**：副频 B3I/B2I/L2C 在 gain 85 下均 0 观测，判定单 B210/UB482 组合不可用；剩余仅 GAL-only 动态对照。
-- **[M8-2 · P2] 双机遮挡报告已产出；如需 GPS 手机定位仍受商业 HAL 限制**：B1I/Multi L1 遮挡轮已生成 dual_rx_report 双机对比；Mi 10 GPS 始终 used=0，属 HAL 限制。
+- **[M8-3b · P0] 修复宽带 B1I+GPS+GAL 基带搬移 Bug 并过离线三链 + 真机验证**：修复 crates/gnss-synth/src/lib.rs:641（在 plan_channel 之前写入 baseband_offset_hz）及 :678 meta 标签；先过 Rust 单测与 GNSS-SDR ±7.161 MHz 下变频三链 PVT，再上真机。
+- **[M9-1 · P1] 10–25 Msps TX 零欠载调优与增益预设治理**：排查 cpp/gnss-tx UHD 缓冲/FollowDir 切块/gnss-sim CPU 抢占，消除 GLO 900 s uf=4 与宽带 20.46/25 Msps uf>0，并明确区分 45 dB 安全基线与 85/89.75 dB 屏蔽箱预设。
+- **[M9-2 · P1] 东京 Multi L1 QZSS 合播、GAL-only 对照与 Web 爬坡/宽带 UX**：改用东京 (35.6762, 139.6503) 实测 GPS+GAL+QZSS；可选补 UB482 GAL-only 动态对照；Web 控制台接入 climb_m 与 Multi Wideband 提示。
 - **[M4-2b · P2] B210 TX→RX 全频段传导回环物理校准（需确认 ≥40 dB 衰减 + DC Block）**：待用户亲手确认物理衰减回环后，运行 python/loopback_cal.py --execute --confirm-attenuated-loopback 生成 cal/b210_2548123.json。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
@@ -28,24 +28,24 @@
 
 | # | 信号（频点） | 代码 | 自检 | GNSS-SDR (静/动) | UB482 (静/动) | Mi 10 (静/动) | 当前结论 / 下一步 |
 |---:|---|---:|:---:|:---:|---|---|---|---|
-| 1 | **GPS L1 C/A**<br>1575.42 MHz | ✅ | ✅ | ✅ PVT / ✅ 动态 1338 m / 末点 9.8 m | ✅ 5.2 m (8 星) / ✅ 城市走停 450 s：380 历元 / 位移 1243 m / P95 3.40 m / 3D P95 14.98 m / 速度 RMSE 0.85 m/s；900 s 高速 849 历元 / 18.1 km / P95 1.53 m / 3D 7.71 m | ✅ 3D Fix 3.8 m / ✅ 600 s · h 4.7 m | 端到端完成；UB482 COM5 3D 误差 5.2 m；Mi 10 历史 600 s 路线 PASS；2026-11-29 150 s 短采 12 星 eph/alm=true 但 el=0/无 Fix，判定商业 HAL 限制；下一步：GPS 保持历史 600 s 基线结项；不再长时发射/盲改 LNAV；后续如需 GPS 用外部接收机验证 |
+| 1 | **GPS L1 C/A**<br>1575.42 MHz | ✅ | ✅ | ✅ PVT / ✅ 动态 1338 m / 末点 9.8 m | ✅ 5.2 m (8 星) / ✅ 走停 450 s P95 3.40 m；900 s 高速 18.1 km P95 1.53 m；遮挡 reacq 2.0 s；200 m 爬坡 Up P95 8.20–9.38 m | ✅ 3D Fix 3.8 m / ✅ 600 s · h 4.7 m | 端到端完成；UB482 COM5 3D 误差 5.2 m；Mi 10 历史 600 s 路线 PASS；2026-11-29 150 s 短采 12 星 eph/alm=true 但 el=0/无 Fix，判定商业 HAL 限制；下一步：GPS 保持历史 600 s 基线结项；不再长时发射/盲改 LNAV；后续如需 GPS 用外部接收机验证 |
 | 2 | **GPS L1C**<br>1575.42 MHz | ✅ | ✅ | — 无接收链 / — 无接收链 | — 无 L1C 授权 / — 无 L1C 授权 | — 手机不支持 / — 手机不支持 | CNAV-2 / BCH / LDPC / TMBOC 自检 PASS；下一步：M6: 需 PocketSDR / UM980 |
-| 3 | **GPS L2C**<br>1227.60 MHz | ✅ | ✅ | ✅ 26.9 m (6 星) / ✅ 平滑 15 m/s：1868 m / 末点 40.8 m | 🟡 L1热身后单发0星 / — 待静态 | — 无 L2 频段 / — 无 L2 频段 | GNSS-SDR 静/动 PASS (1868 m / 末点 40.8 m)；UB482 L1 热身后切 L2C 仍 OBS=0（单台 B210 不能 L1+L2C 同发）；下一步：M7-3: UB482 主频稳定后补 L1→L2C 交接（若单发不可用则列为 M6 双 LO 项） |
+| 3 | **GPS L2C**<br>1227.60 MHz | ✅ | ✅ | ✅ 26.9 m (6 星) / ✅ 平滑 15 m/s：1868 m / 末点 40.8 m | 🟡 gain 85 L1→L2C 交接 0 观测 / — 单 LO 不可用 | — 无 L2 频段 / — 无 L2 频段 | GNSS-SDR 静/动 PASS (1868 m / 末点 40.8 m)；UB482 单发及 gain 85 L1→L2C 交接均 OBS=0（单 B210/UB482 已判不可用）；下一步：单 B210/UB482 副频已闭环判不可用；M6 双 LO 同发 L1+L2C |
 | 4 | **GPS L5**<br>1176.45 MHz | ✅ | ✅ | ✅ 80.3 m (5 星) / 🟡 15 m/s FAIL；8 m/s validate PASS（末点 26.2 m，位移偏差 22 m） | — 无 L5 硬件 / — 无 L5 硬件 | 🟡 单发未捕获 / — 需主频辅助 | GNSS-SDR 静态 PASS + 8 m/s 动态 PASS (26.2 m)；15 m/s 保留 partial；Mi 10 需 L1+L5 双 SDR；下一步：M4-2: 1176.45 MHz 回环校准；L1+L5 留待第二台 SDR (M6) |
-| 5 | **Galileo E1**<br>1575.42 MHz | ✅ | ✅ | ✅ PVT / ✅ 轨迹正确 | ⛔ 5/20M 解星历 / OBS=0 / 🟡 仅 Multi L1 合播带起：GAGSV 3 星、合路 used=15、缓存 GALEPHEMA=4；未做 GAL-only 动态 | ✅ 7/7 · 9.9 m · TTFF 89.6s / ✅ 600s 1.0m · 走停 3.8m · 900s 2.2m | Mi 10 全通过；GNSS-SDR 静/动 PASS；M3-5 Part B 审计未见 ICD 位级违规；2026-11-30 Multi L1 合播让 UB482 首次稳定跟踪 GAL E1（GAGSV 3 星 + 4 条 GALEPHEMA），GPS+GAL 合路 used=15、HDOP 0.6；下一步：M7-2: 补 GAL-only 动态与 GPS+GAL 合路 P95 对照报告 |
+| 5 | **Galileo E1**<br>1575.42 MHz | ✅ | ✅ | ✅ PVT / ✅ 轨迹正确 | ⛔ 5/20M 解星历 / OBS=0 / 🟡 Multi L1 合播稳定带起（GAGSV 3 星/used 15，210–230 s 遮挡 reacq 2.0 s / P95 1.78 m）；GAL-only 动态可选 | ✅ 7/7 · 9.9 m · TTFF 89.6s / ✅ 600s 1.0m · 走停 3.8m · 900s 2.2m | Mi 10 全通过；GNSS-SDR 静/动 PASS；Multi L1 让 UB482 稳定跟踪 GAL E1 并过 210–230 s 遮挡重捕 (reacq 2.0 s / P95 1.78 m)；下一步：M8-3b 宽带三系统合播 + M9-2 可选 GAL-only 动态对照 |
 | 6 | **Galileo E5a**<br>1176.45 MHz | ✅ | ✅ | ✅ 12.8 m (8 星) / ✅ 平滑 15 m/s：1843 m / 末点 22.2 m | — 仅支持 E5b / — 无 E5a 硬件 | 🟡 单发未捕获 / — 需 E1 辅助 | GNSS-SDR 静/动双 PASS (15 m/s 末点 22.2 m)；Mi 10 需 E1+E5a 双 SDR；下一步：M4-2: 1176.45 MHz 回环校准；E1+E5a 留待第二台 SDR (M6) |
 | 7 | **Galileo E5b**<br>1207.14 MHz | ✅ | ✅ | ✅ 36.5 m (6 星) / ✅ 动态 1941 m / 末点 14.2 m | 🟡 单发 OBS=0 (5 uf) / 🟡 待静态 | — 无 E5b / — 无 E5b | GNSS-SDR 静/动双 PASS (末点 14.2 m)；UB482 单发 OBSVMA=0；下一步：M6-2: 双发 E1+E5b 验证 UB482 |
-| 8 | **BeiDou B1I**<br>1561.098 MHz | ✅ | ✅ | ✅ PVT 22.2 m / ✅ 平滑 15 m/s：1232 m / 末点 78.4 m | ✅ 4.2 m (6 星) / ✅ 城市走停 450 s：388 历元 / 1243 m / P95 6.31 m / 3D 7.44 m / 速度 0.72 m/s；900 s 高速（gain 89.75）847 历元 / 18.1 km / P95 2.86 m / 3D 9.71 m / uf=0 | ✅ 10/10 · 9.9 m · TTFF 61.2s / ✅ 600s 9.3m · 走停 11.5m · 900s 4.8m | UB482 (4.2 m) + Mi 10 全场景 PASS（600 s / 走停 / 900 s / TTFF 10/10 P50 61.2 s）+ GNSS-SDR 静/动双 PASS (1232 m / 末点 78.4 m)；下一步：M7-2: UB482 补 B1I 动态轨迹与 B1I→B3I/B2I 交接 |
+| 8 | **BeiDou B1I**<br>1561.098 MHz | ✅ | ✅ | ✅ PVT 22.2 m / ✅ 平滑 15 m/s：1232 m / 末点 78.4 m | ✅ 4.2 m (6 星) / ✅ 走停 450 s P95 6.31 m；900 s 高速 18.1 km（gain 89.75）P95 2.86 m；210–230 s 遮挡 reacq 2.0 s / P95 7.05 m | ✅ 10/10 · 9.9 m · TTFF 61.2s / ✅ 600s 9.3m · 走停 11.5m · 900s 4.8m | UB482 (静/动/900s/遮挡) + Mi 10 全场景 + GNSS-SDR 静/动全闭环 PASS；Mi 10 旁路确认遮挡轮 RF 45.3 dB-Hz；下一步：全支持平台静/动/遮挡已闭环；M8-3b 参与宽带 B1I+L1+E1 合播 |
 | 9 | **BeiDou B1C**<br>1575.42 MHz | ✅ | ✅ | — 无接收链 / — 无接收链 | — 无 B1C 授权 / — 无 B1C 授权 | — 证据不足 / — 无接收链 | B-CNAV1 / LDPC / QMBOC 自检 PASS；下一步：M6: 需 PocketSDR / UM980 |
 | 10 | **BeiDou B2a**<br>1176.45 MHz | ✅ | ✅ | — 无接收链 / — 无接收链 | — 无 B2a 授权 / — 无 B2a 授权 | 🟡 单发未捕获 / — 需 B1I 辅助 | B-CNAV2 / GF(64) LDPC 自检 PASS；Mi 10 需双 SDR B1I+B2a；下一步：M6: PocketSDR / 双 SDR |
 | 11 | **BeiDou B2b**<br>1207.14 MHz | ✅ | ✅ | — 无接收链 / — 无接收链 | — B2I ≠ B2b / — 无 B2b | — 手机不支持 / — 手机不支持 | B-CNAV3 / GF(64) LDPC 自检 7/7 帧 PASS；下一步：M6: PocketSDR / UM980 |
-| 12 | **BeiDou B2I**<br>1207.14 MHz | ✅ | ✅ | ✅ 66.7 m* (基带等效) / ✅ 动态 1266 m / 末点 51.4 m | 🟡 单发 OBS=0 (0 uf) / 🟡 待静态 | — 1207 未见 / — 不支持 B2I | GNSS-SDR 基带等效静/动双 PASS (末点 51.4 m)；UB482 单发 OBS=0；Mi 10 不支持；下一步：M3-5b: B1I→B2I 交接试探；M6-2: 双发 B1I+B2I 验证 UB482 |
-| 13 | **BeiDou B3I**<br>1268.52 MHz | ✅ | ✅ | ✅ 11.4 m (7 星) / 🟡 15 m/s 末点 784 m；8 m/s validate PASS（末点 21.6 m，偏差 13 m） | 🟡 SIGNALGROUP 禁用；20.46M/85s 仍 0 观测 / — 待静态 | — 手机不支持 / — 手机不支持 | GNSS-SDR 静态 + 8 m/s 动态 PASS (21.6 m，15 m/s 滞后保留 partial)；UB482 禁 SIGNALGROUP；下一步：M7-3: UB482 B1I 稳定锁定后测 B1I→B3I 短间隙交接 |
-| 14 | **GLONASS G1 C/A**<br>1602.0 MHz | ✅ | ✅ | ✅ 10.1 m (6 星) / ✅ 动态 1333 m / 末点 13.6 m | ✅ 8/8 SOL_COMPUTED · GST 3.54 m（预热 55 s） / ✅ 城市走停 480 s：397 历元 / 1243 m / P95 6.16 m / 3D 7.21 m / 速度 0.84 m/s / uf=0 | ✅ 8/8 · TTFF 58.8s / ✅ 600 s 8.4 m · 走停 2.5 m · 900 s 7.2 m | Mi 10 全通过（600 s / 走停 2.5 m / 900 s 7.2 m / TTFF 10/10 P50 58.8 s）+ GNSS-SDR 静/动 PASS + UB482 PASS (3.54 m)；下一步：全支持平台已闭环验收（仅剩 UB482 动态可选） |
+| 12 | **BeiDou B2I**<br>1207.14 MHz | ✅ | ✅ | ✅ 66.7 m* (基带等效) / ✅ 动态 1266 m / 末点 51.4 m | 🟡 单发及 gain 85 B1I→B2I 交接均 0 观测 / — 单 LO 不可用 | — 1207 未见 / — 不支持 B2I | GNSS-SDR 基带等效静/动双 PASS (末点 51.4 m)；UB482 单发及 gain 85 B1I→B2I 交接 (20.7 s gap) 均 OBS=0；Mi 10 不支持；下一步：单 B210/UB482 副频已闭环判不可用；M6 双 LO 同发 B1I+B2I |
+| 13 | **BeiDou B3I**<br>1268.52 MHz | ✅ | ✅ | ✅ 11.4 m (7 星) / 🟡 15 m/s 末点 784 m；8 m/s validate PASS（末点 21.6 m，偏差 13 m） | 🟡 禁 SIGNALGROUP；gain 85 B1I→B3I 交接 0 观测 / — 单 LO 不可用 | — 手机不支持 / — 手机不支持 | GNSS-SDR 静态 + 8 m/s 动态 PASS (21.6 m，15 m/s 滞后保留 partial)；UB482 禁 SIGNALGROUP 且 gain 85 B1I→B3I 交接 0 观测；下一步：单 B210/UB482 副频已闭环判不可用；M6 双 LO 同发 B1I+B3I |
+| 14 | **GLONASS G1 C/A**<br>1602.0 MHz | ✅ | ✅ | ✅ 10.1 m (6 星) / ✅ 动态 1333 m / 末点 13.6 m | ✅ 8/8 SOL_COMPUTED · GST 3.54 m（预热 55 s） / ✅ 城市走停 480 s P95 6.16 m / uf=0；900 s 高速 790 历元/18.1 km/P95 2.96 m（位置 PASS，uf=4 待 M9-1 收零） | ✅ 8/8 · TTFF 58.8s / ✅ 600 s 8.4 m · 走停 2.5 m · 900 s 7.2 m | Mi 10 全通过 + GNSS-SDR 静/动 PASS + UB482 静/走停 PASS；900 s 高速位置 PASS (P95 2.96 m) 但 10 Msps 存在 uf=4；下一步：M9-1 消除 10 Msps 900 s 高速 uf=4→0，其余全支持平台已闭环 |
 | 15 | **GLONASS G2 C/A**<br>1246.0 MHz | ✅ | ✅ | ✅ 25.9 m (7 星) / ✅ 动态 1337 m / 末点 4.9 m | 🟡 单发 0；G1→G2 交接 7 星观测 / 🟡 待静态 | — 1246 未见 / — 不支持 L2 | GNSS-SDR PASS；UB482 单发 G2 OBS=0，但 G1 预热后 13.7 s 间隙交接可出现 7 颗 G2 观测（16 历元）；下一步：M6-2 双 LO 同时 G1+G2；交接工具已证 G2 可伴随 |
-| 16 | **QZSS L1 C/A**<br>1575.42 MHz | ✅ | ✅ | — 无接收链 / — 无接收链 | ⛔ 55/120 s 预热仍 0 观测（QZS eph=0） / — 待静态 | ⛔ 单系统 eph=0 / ⛔ 单系统未适配 | UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0；M3-5 Part B 审计代码无违规；下一步：M7-1/M7-2: 在 Mi 10 与 UB482 测 GPS+GAL+QZSS 1575.42 MHz 同频合播表现 |
+| 16 | **QZSS L1 C/A**<br>1575.42 MHz | ✅ | ✅ | — 无接收链 / — 无接收链 | ⛔ 55/120 s 预热仍 0 观测（QZS eph=0） / — 待静态 | ⛔ 单系统 eph=0 / ⛔ 单系统未适配 | UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0；Wave 6 误用内罗毕无健康 QZSS；下一步：M9-2: 改用东京场景 (35.6762, 139.6503) 测 Multi L1 (GPS+GAL+QZSS) 合播 |
 
-## 4. 分阶段里程碑 (M1–M8)
+## 4. 分阶段里程碑 (M1–M9)
 
 | 里程碑 | 优先级 | 目标 | 验收标准 | 状态 |
 |---|---|---|---|---|
@@ -55,13 +55,15 @@
 | **M4** | P2 | GNSS-SDR 动态批量验证（11 信号）与 B210 TX→RX 传导回环校准 | 11 个 GNSS-SDR 静态 PASS 信号全部补齐动态轨迹 PASS；B210 全频段（含 1176.45 MHz）回环频偏/增益校准表生成 | 🟡 |
 | **M5** | P3 | Web 控制台多 SDR 能力联动与第二个非 UHD 驱动实现 | 前端接入 /api/v1/devices 能力边界拦截；C++ SdrSink 新增一个实际驱动及单测 | ✅ |
 | **M6** | P4 | 硬件扩展（未购置新硬件暂缓）：PocketSDR / UM980 & 双 LO 真双频同发 | L1C/B1C/B2a/B2b 独立接收端到端 PASS；真实 L1+L5 双频同发让手机捕获副频 | ⛔ |
-| **M7** | P0 | 现有 3 设备深度演进：1575.42 同频多星座合播 / UB482 动态与交接 / 45 dB 链路校验 | 单 B210 同频合播 GPS+GAL(+QZSS) 落地并过 GNSS-SDR/双机；UB482 完成主频动态与 B1I→B3I/L1→L2C 交接及 GPS+GAL 带 E1 实验 | 🟡 |
+| **M7** | P0 | 现有 3 设备深度演进：1575.42 同频多星座合播 / UB482 动态与交接 / 增益标定 | 单 B210 同频合播 GPS+GAL(+QZSS) 落地并过 GNSS-SDR/双机；UB482 完成主频动态与 B1I→B3I/L1→L2C 交接及 GPS+GAL 带 E1 实验 | ✅ |
 | **M8** | P1 | 进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 回环校准 | gnss-sim 支持 --outage 隧道遮挡；dual_rx_report.py 产出 Mi 10 + UB482 双机对比报告；验证 B1I+L1+E1 宽带同发与回环校准 | 🟡 |
+| **M9** | P1 | Wave 7 收口：高采样率零欠载 (10–25 Msps) / 东京 QZSS 合播 / Web 三维爬坡与宽带 UX | M8-3b 宽带基带搬移修复并过 GNSS-SDR 三链 PVT 与真机验证；M9-1 消除 10–25 Msps uf>0 并治理增益预设；M9-2 完成东京 GPS+GAL+QZSS 合播与 Web climb_m/宽带 UX | 🟡 |
 
 ## 5. 验证与变更日志
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-30 | Wave 6 复盘、文档同步与 M8-3 宽带根因定位 | 只读审校 + 文档/计划 | ✅ 定位 M8-3 零捕获根因：`crates/gnss-synth/src/lib.rs:641` 在 `plan_channel()` 之后赋值 `baseband_offset_hz`，导致 22 星均按 0 Hz (1568.259 MHz) 合成（FFT 旁瓣来自 GAL CBOC(6,1)），且 `lib.rs:678` 误标 meta；✅ 重写 BACKLOG/status/手册同步 Wave 6 结论并立项 Wave 7（M8-3b → M9-1 → M9-2 → M4-2b） |
 | 2026-11-30 | Wave 6 · UB482 收口：遮挡/900s/爬坡/副频 | 真发 + truth 评分 | ✅ B1I 与 Multi L1 隧道 210–230 s：丢锁 21 历元、reacq 2.0 s（P95 7.05/1.78 m）；✅ 爬坡 200 m @30/50 m/s：Up P95 9.38/8.20 m、速度 RMSE 0.17/0.33 m/s、uf=0；🟡 GLO 900 s 位置 PASS（790 历元/P95 2.96 m）但 uf=4；⛔ B3I/B2I/L2C 副频仍 0 观测；⛔ Nairobi QZSS 无健康星，合播仅 10 s 定位 |
 | 2026-11-30 | M8-3 · 单 B210 宽带 B1I+GPS+GAL 合播（代码/离线） | Rust + backend + 25/20.46 Msps | ✅ gnss-sim `--wideband-b1i-l1`：1568.259 MHz 中心、±7.161 MHz 双群、120 s 22 星、clipped 0、双峰裕度 17.5 dB；backend 新增 `Multi Wideband (BDS+GPS+GAL)`（25 Msps/MCR 50）；🟡 真机 25 Msps uf=8、20.46 Msps uf=3，UB482/Mi 10 均未锁定，按止损保留 |
 | 2026-11-30 | 工具 · 串口分块 / 旁路 / 爬坡 / 增益预设 | python + web + backend | ✅ `--serial-chunk-s`、`phone_sidecar.py`、`--climb-m` 平滑三维爬升、RfTunePanel 45/85/89.75 dB 预设、handover `--gain`、truth `p95_up_m`/速度滞后诊断；Python 91 / Web 19 / Rust 273 / Backend 317 全绿 |

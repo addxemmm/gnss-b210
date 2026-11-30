@@ -57,7 +57,7 @@
 - **离线生成（NO_TX）**：`--wideband-b1i-l1`、中心 `1568.259 MHz`、`fs=25 Msps`、120 s，22 星（8 BDS + 8 GPS + 6 GAL），`clipped=0`；FFT 双峰位于 `-7.03 / +6.35 MHz`（搜索窗内），峰-噪裕度 **17.5 dB**。
 - **真机**：25 Msps 一轮 `underflows=8`；回退 20.46 Msps/40.92 MHz 一轮 `underflows=3`。两轮 UB482 均 `GGA quality=0 / visible=0`，Mi 10 旁路 0 星；按 2 次止损停止。
 - **离线解调旁证**：5 Msps 频移+IIR 抽取文件在 GNSS-SDR 上仍 0 捕获（频谱与 Python 相关峰存在但 GNSS-SDR 未解），该离线链路判定为**未闭环**；不据此声称 PASS。
-- 结论：Rust/Backend/Web 能力已落地，真机锁定受 20–25 Msps TX underflow / 射频链路阻塞，留待 M8-3 继续排查。
+- **代码复盘根因（2026-11-30）**：审计 `afb2d87` 发现**真实 0 捕获代码 Bug**：`crates/gnss-synth/src/lib.rs:640-642` 在 `build_*_channels` 已经执行完 `plan_channel()` 之后才赋值 `channel.baseband_offset_hz = channel.carrier_hz - cfg.rf_freq`，而只有 `plan_channel()` (`plan.rs:2054, 2060`) 会把 `baseband_offset_hz` 写入 `MsStep.dphase/phase0`。因此 22 个通道实际上全部在 **0 Hz 基带 (= 1568.259 MHz RF)** 合成，Wave 6 FFT 在 ±6–7 MHz 看到的是 Galileo E1 CBOC(6,1) 自身旁瓣而非搬移后的 ±7.161 MHz 双群！另 `lib.rs:678` 将宽带 `meta.json` 误标为 `BeiDou B1I`。该缺陷已转入 `BACKLOG.md M8-3b` 先离线修复并过 GNSS-SDR 三链后，再重测真机。
 
 ---
 ## -0.5 2026-11-30 Wave 5 · UB482 动态 3/3 · 900 s 高速 · Multi L1 带 E1 · 隧道遮挡（真发，`NO_TX` 收尾）

@@ -160,7 +160,7 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 e33c87a</span>
+      <span class="chip">16 信号 · 基线 4b96645</span>
       <span class="chip">单测 Rust 273 / BE 317 / Py 91 / Web 19</span>
     </div>
   </header>
@@ -181,16 +181,16 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M8-3 · P1</span><span>宽带 B1I+GPS+GAL 真机锁定排查（代码与离线 IQ 已就绪）</span></div>
-        <div class="ndet">复查 B210 20.46/25 Msps TX underflow 与 1568.259 MHz 双群频谱；用已知单星基带或环回确认 B210 输出，再复测 UB482 三星座锁定。</div>
+        <div class="ntop"><span class="tag part">M8-3b · P0</span><span>修复宽带 B1I+GPS+GAL 基带搬移 Bug 并过离线三链 + 真机验证</span></div>
+        <div class="ndet">修复 crates/gnss-synth/src/lib.rs:641（在 plan_channel 之前写入 baseband_offset_hz）及 :678 meta 标签；先过 Rust 单测与 GNSS-SDR ±7.161 MHz 下变频三链 PVT，再上真机。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M7-2 · P2</span><span>UB482 动态与副频收口（动态 3/3 已完成）</span></div>
-        <div class="ndet">副频 B3I/B2I/L2C 在 gain 85 下均 0 观测，判定单 B210/UB482 组合不可用；剩余仅 GAL-only 动态对照。</div>
+        <div class="ntop"><span class="tag part">M9-1 · P1</span><span>10–25 Msps TX 零欠载调优与增益预设治理</span></div>
+        <div class="ndet">排查 cpp/gnss-tx UHD 缓冲/FollowDir 切块/gnss-sim CPU 抢占，消除 GLO 900 s uf=4 与宽带 20.46/25 Msps uf&gt;0，并明确区分 45 dB 安全基线与 85/89.75 dB 屏蔽箱预设。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M8-2 · P2</span><span>双机遮挡报告已产出；如需 GPS 手机定位仍受商业 HAL 限制</span></div>
-        <div class="ndet">B1I/Multi L1 遮挡轮已生成 dual_rx_report 双机对比；Mi 10 GPS 始终 used=0，属 HAL 限制。</div>
+        <div class="ntop"><span class="tag part">M9-2 · P1</span><span>东京 Multi L1 QZSS 合播、GAL-only 对照与 Web 爬坡/宽带 UX</span></div>
+        <div class="ndet">改用东京 (35.6762, 139.6503) 实测 GPS+GAL+QZSS；可选补 UB482 GAL-only 动态对照；Web 控制台接入 climb_m 与 Multi Wideband 提示。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M4-2b · P2</span><span>B210 TX→RX 全频段传导回环物理校准（需确认 ≥40 dB 衰减 + DC Block）</span></div>
@@ -252,7 +252,7 @@
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>动态 1338 m / 末点 9.8 m</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>5.2 m (8 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>城市走停 450 s：380 历元 / 位移 1243 m / P95 3.40 m / 3D P95 14.98 m / 速度 RMSE 0.85 m/s；900 s 高速 849 历元 / 18.1 km / P95 1.53 m / 3D 7.71 m</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>5.2 m (8 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>走停 450 s P95 3.40 m；900 s 高速 18.1 km P95 1.53 m；遮挡 reacq 2.0 s；200 m 爬坡 Up P95 8.20–9.38 m</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>3D Fix 3.8 m</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600 s · h 4.7 m</small></div></div></td>
             <td class="note"><b>端到端完成；UB482 COM5 3D 误差 5.2 m；Mi 10 历史 600 s 路线 PASS；2026-11-29 150 s 短采 12 星 eph/alm=true 但 el=0/无 Fix，判定商业 HAL 限制</b><br><span class="next">下一步：GPS 保持历史 600 s 基线结项；不再长时发射/盲改 LNAV；后续如需 GPS 用外部接收机验证</span></td>
           </tr>
@@ -272,9 +272,9 @@
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>26.9 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>平滑 15 m/s：1868 m / 末点 40.8 m</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>L1热身后单发0星</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>待静态</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>gain 85 L1→L2C 交接 0 观测</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>单 LO 不可用</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无 L2 频段</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无 L2 频段</small></div></div></td>
-            <td class="note"><b>GNSS-SDR 静/动 PASS (1868 m / 末点 40.8 m)；UB482 L1 热身后切 L2C 仍 OBS=0（单台 B210 不能 L1+L2C 同发）</b><br><span class="next">下一步：M7-3: UB482 主频稳定后补 L1→L2C 交接（若单发不可用则列为 M6 双 LO 项）</span></td>
+            <td class="note"><b>GNSS-SDR 静/动 PASS (1868 m / 末点 40.8 m)；UB482 单发及 gain 85 L1→L2C 交接均 OBS=0（单 B210/UB482 已判不可用）</b><br><span class="next">下一步：单 B210/UB482 副频已闭环判不可用；M6 双 LO 同发 L1+L2C</span></td>
           </tr>
           <tr class="sig-row" data-sys="GPS" data-phone="partial" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="pass">
             <td class="num">4</td>
@@ -292,9 +292,9 @@
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>轨迹正确</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>5/20M 解星历 / OBS=0</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>仅 Multi L1 合播带起：GAGSV 3 星、合路 used=15、缓存 GALEPHEMA=4；未做 GAL-only 动态</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>5/20M 解星历 / OBS=0</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>Multi L1 合播稳定带起（GAGSV 3 星/used 15，210–230 s 遮挡 reacq 2.0 s / P95 1.78 m）；GAL-only 动态可选</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>7/7 · 9.9 m · TTFF 89.6s</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600s 1.0m · 走停 3.8m · 900s 2.2m</small></div></div></td>
-            <td class="note"><b>Mi 10 全通过；GNSS-SDR 静/动 PASS；M3-5 Part B 审计未见 ICD 位级违规；2026-11-30 Multi L1 合播让 UB482 首次稳定跟踪 GAL E1（GAGSV 3 星 + 4 条 GALEPHEMA），GPS+GAL 合路 used=15、HDOP 0.6</b><br><span class="next">下一步：M7-2: 补 GAL-only 动态与 GPS+GAL 合路 P95 对照报告</span></td>
+            <td class="note"><b>Mi 10 全通过；GNSS-SDR 静/动 PASS；Multi L1 让 UB482 稳定跟踪 GAL E1 并过 210–230 s 遮挡重捕 (reacq 2.0 s / P95 1.78 m)</b><br><span class="next">下一步：M8-3b 宽带三系统合播 + M9-2 可选 GAL-only 动态对照</span></td>
           </tr>
           <tr class="sig-row" data-sys="Galileo" data-phone="partial" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="pass">
             <td class="num">6</td>
@@ -322,9 +322,9 @@
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT 22.2 m</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>平滑 15 m/s：1232 m / 末点 78.4 m</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>4.2 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>城市走停 450 s：388 历元 / 1243 m / P95 6.31 m / 3D 7.44 m / 速度 0.72 m/s；900 s 高速（gain 89.75）847 历元 / 18.1 km / P95 2.86 m / 3D 9.71 m / uf=0</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>4.2 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>走停 450 s P95 6.31 m；900 s 高速 18.1 km（gain 89.75）P95 2.86 m；210–230 s 遮挡 reacq 2.0 s / P95 7.05 m</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10/10 · 9.9 m · TTFF 61.2s</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600s 9.3m · 走停 11.5m · 900s 4.8m</small></div></div></td>
-            <td class="note"><b>UB482 (4.2 m) + Mi 10 全场景 PASS（600 s / 走停 / 900 s / TTFF 10/10 P50 61.2 s）+ GNSS-SDR 静/动双 PASS (1232 m / 末点 78.4 m)</b><br><span class="next">下一步：M7-2: UB482 补 B1I 动态轨迹与 B1I→B3I/B2I 交接</span></td>
+            <td class="note"><b>UB482 (静/动/900s/遮挡) + Mi 10 全场景 + GNSS-SDR 静/动全闭环 PASS；Mi 10 旁路确认遮挡轮 RF 45.3 dB-Hz</b><br><span class="next">下一步：全支持平台静/动/遮挡已闭环；M8-3b 参与宽带 B1I+L1+E1 合播</span></td>
           </tr>
           <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="na">
             <td class="num">9</td>
@@ -356,15 +356,15 @@
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>手机不支持</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>手机不支持</small></div></div></td>
             <td class="note"><b>B-CNAV3 / GF(64) LDPC 自检 7/7 帧 PASS</b><br><span class="next">下一步：M6: PocketSDR / UM980</span></td>
           </tr>
-          <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
+          <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="na" data-sdr="pass">
             <td class="num">12</td>
             <td class="left"><div class="signal">BeiDou B2I <span class="freq-inline">1207.14 MHz</span></div><div class="sys">BeiDou · min 4.092 Msps / MCR 40.92</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>66.7 m* (基带等效)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>动态 1266 m / 末点 51.4 m</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发 OBS=0 (0 uf)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>待静态</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发及 gain 85 B1I→B2I 交接均 0 观测</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>单 LO 不可用</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>1207 未见</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>不支持 B2I</small></div></div></td>
-            <td class="note"><b>GNSS-SDR 基带等效静/动双 PASS (末点 51.4 m)；UB482 单发 OBS=0；Mi 10 不支持</b><br><span class="next">下一步：M3-5b: B1I→B2I 交接试探；M6-2: 双发 B1I+B2I 验证 UB482</span></td>
+            <td class="note"><b>GNSS-SDR 基带等效静/动双 PASS (末点 51.4 m)；UB482 单发及 gain 85 B1I→B2I 交接 (20.7 s gap) 均 OBS=0；Mi 10 不支持</b><br><span class="next">下一步：单 B210/UB482 副频已闭环判不可用；M6 双 LO 同发 B1I+B2I</span></td>
           </tr>
           <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="na" data-sdr="pass">
             <td class="num">13</td>
@@ -372,9 +372,9 @@
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>11.4 m (7 星)</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>15 m/s 末点 784 m；8 m/s validate PASS（末点 21.6 m，偏差 13 m）</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>SIGNALGROUP 禁用；20.46M/85s 仍 0 观测</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>待静态</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>禁 SIGNALGROUP；gain 85 B1I→B3I 交接 0 观测</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>单 LO 不可用</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>手机不支持</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>手机不支持</small></div></div></td>
-            <td class="note"><b>GNSS-SDR 静态 + 8 m/s 动态 PASS (21.6 m，15 m/s 滞后保留 partial)；UB482 禁 SIGNALGROUP</b><br><span class="next">下一步：M7-3: UB482 B1I 稳定锁定后测 B1I→B3I 短间隙交接</span></td>
+            <td class="note"><b>GNSS-SDR 静态 + 8 m/s 动态 PASS (21.6 m，15 m/s 滞后保留 partial)；UB482 禁 SIGNALGROUP 且 gain 85 B1I→B3I 交接 0 观测</b><br><span class="next">下一步：单 B210/UB482 副频已闭环判不可用；M6 双 LO 同发 B1I+B3I</span></td>
           </tr>
           <tr class="sig-row" data-sys="GLONASS" data-phone="pass" data-phone-dyn="pass" data-ub482="pass" data-ub482-dyn="pass" data-sdr="pass">
             <td class="num">14</td>
@@ -382,9 +382,9 @@
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>10.1 m (6 星)</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>动态 1333 m / 末点 13.6 m</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 SOL_COMPUTED · GST 3.54 m（预热 55 s）</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>城市走停 480 s：397 历元 / 1243 m / P95 6.16 m / 3D 7.21 m / 速度 0.84 m/s / uf=0</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 SOL_COMPUTED · GST 3.54 m（预热 55 s）</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>城市走停 480 s P95 6.16 m / uf=0；900 s 高速 790 历元/18.1 km/P95 2.96 m（位置 PASS，uf=4 待 M9-1 收零）</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 · TTFF 58.8s</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600 s 8.4 m · 走停 2.5 m · 900 s 7.2 m</small></div></div></td>
-            <td class="note"><b>Mi 10 全通过（600 s / 走停 2.5 m / 900 s 7.2 m / TTFF 10/10 P50 58.8 s）+ GNSS-SDR 静/动 PASS + UB482 PASS (3.54 m)</b><br><span class="next">下一步：全支持平台已闭环验收（仅剩 UB482 动态可选）</span></td>
+            <td class="note"><b>Mi 10 全通过 + GNSS-SDR 静/动 PASS + UB482 静/走停 PASS；900 s 高速位置 PASS (P95 2.96 m) 但 10 Msps 存在 uf=4</b><br><span class="next">下一步：M9-1 消除 10 Msps 900 s 高速 uf=4→0，其余全支持平台已闭环</span></td>
           </tr>
           <tr class="sig-row" data-sys="GLONASS" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass">
             <td class="num">15</td>
@@ -404,7 +404,7 @@
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag na">不适配</span><small>无接收链</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>无接收链</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>55/120 s 预热仍 0 观测（QZS eph=0）</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>待静态</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>单系统 eph=0</small></div><div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>单系统未适配</small></div></div></td>
-            <td class="note"><b>UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0；M3-5 Part B 审计代码无违规</b><br><span class="next">下一步：M7-1/M7-2: 在 Mi 10 与 UB482 测 GPS+GAL+QZSS 1575.42 MHz 同频合播表现</span></td>
+            <td class="note"><b>UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0；Wave 6 误用内罗毕无健康 QZSS</b><br><span class="next">下一步：M9-2: 改用东京场景 (35.6762, 139.6503) 测 Multi L1 (GPS+GAL+QZSS) 合播</span></td>
           </tr>
         </tbody>
       </table>
@@ -420,7 +420,7 @@
 
   <section class="card">
     <div class="card-head">
-      <h2>分阶段里程碑 (M1–M8)</h2>
+      <h2>分阶段里程碑 (M1–M9)</h2>
       <div class="sub">详细可执行任务卡见 <code>docs/tracking/BACKLOG.md</code>（优先推进 M2 Mi 10，随后 M3 UB482）</div>
     </div>
     <div class="table-scroll">
@@ -478,14 +478,20 @@
           </tr>
           <tr>
             <td class="num"><b>M7</b> · P0</td>
-            <td class="left"><b>现有 3 设备深度演进：1575.42 同频多星座合播 / UB482 动态与交接 / 45 dB 链路校验</b><br><span class="next">2026-11-30 M7-2：UB482 动态 3/3 PASS；900 s GPS/B1I PASS（GLO 位置 PASS 但 uf=4）；Multi L1 带起 GAL E1；B3I/B2I/L2C 副频在 gain 85 下仍 0 观测，副频能力判定为不可用（单 B210 单 LO + UB482 Nebulas-II）</span></td>
+            <td class="left"><b>现有 3 设备深度演进：1575.42 同频多星座合播 / UB482 动态与交接 / 增益标定</b><br><span class="next">2026-11-30 Wave 5/6 收口：gain 45–80 dB 零观测→85/89.75 dB 稳定；UB482 动态 3/3 PASS；900 s GPS/B1I PASS（GLO 位置 PASS、uf=4 移交 M9-1）；Multi L1 带起 GAL E1；B3I/B2I/L2C 副频在 gain 85 下均 0 观测，判单 B210/UB482 副频不可用</span></td>
             <td class="note">单 B210 同频合播 GPS+GAL(+QZSS) 落地并过 GNSS-SDR/双机；UB482 完成主频动态与 B1I→B3I/L1→L2C 交接及 GPS+GAL 带 E1 实验</td>
-            <td><span class="tag part">🟡</span></td>
+            <td><span class="tag ok">✅</span></td>
           </tr>
           <tr>
             <td class="num"><b>M8</b> · P1</td>
-            <td class="left"><b>进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 回环校准</b><br><span class="next">M8-1/M4-2a 已完成；M8-2：UB482 GPS/B1I/Multi L1 遮挡均 reacq 2.0 s 并产出双机对比；M8-3 宽带合播代码与离线 IQ 完成（1568.259 MHz/±7.161 MHz，22 星、clipped 0），真机 25/20.46 Msps 仍有 underflow 且未锁定，需继续排查 TX 链路</span></td>
+            <td class="left"><b>进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 回环校准</b><br><span class="next">M8-1/M8-2/M4-2a 已完成（UB482 GPS/B1I/Multi L1 遮挡均 reacq 2.0 s，200 m 3D 爬坡 30/50 m/s Up P95 9.38/8.20 m）；M8-3 宽带代码复盘定位关键 Bug：`crates/gnss-synth/src/lib.rs:641` 在 `plan_channel` 之后才赋 `baseband_offset_hz`，导致全星实际合成在 0 Hz/1568.259 MHz 且 `meta.json` 误标，转 M8-3b 闭环</span></td>
             <td class="note">gnss-sim 支持 --outage 隧道遮挡；dual_rx_report.py 产出 Mi 10 + UB482 双机对比报告；验证 B1I+L1+E1 宽带同发与回环校准</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num"><b>M9</b> · P1</td>
+            <td class="left"><b>Wave 7 收口：高采样率零欠载 (10–25 Msps) / 东京 QZSS 合播 / Web 三维爬坡与宽带 UX</b><br><span class="next">2026-11-30 Wave 6 复盘后立项，详见 docs/tracking/BACKLOG.md M8-3b / M9-1 / M9-2</span></td>
+            <td class="note">M8-3b 宽带基带搬移修复并过 GNSS-SDR 三链 PVT 与真机验证；M9-1 消除 10–25 Msps uf&gt;0 并治理增益预设；M9-2 完成东京 GPS+GAL+QZSS 合播与 Web climb_m/宽带 UX</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
         </tbody>
@@ -515,6 +521,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-11-30</td>
+            <td class="left"><b>Wave 6 复盘、文档同步与 M8-3 宽带根因定位</b></td>
+            <td>只读审校 + 文档/计划</td>
+            <td class="note">✅ 定位 M8-3 零捕获根因：`crates/gnss-synth/src/lib.rs:641` 在 `plan_channel()` 之后赋值 `baseband_offset_hz`，导致 22 星均按 0 Hz (1568.259 MHz) 合成（FFT 旁瓣来自 GAL CBOC(6,1)），且 `lib.rs:678` 误标 meta；✅ 重写 BACKLOG/status/手册同步 Wave 6 结论并立项 Wave 7（M8-3b → M9-1 → M9-2 → M4-2b）</td>
+          </tr>
           <tr>
             <td class="num">2026-11-30</td>
             <td class="left"><b>Wave 6 · UB482 收口：遮挡/900s/爬坡/副频</b></td>

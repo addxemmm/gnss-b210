@@ -1,6 +1,6 @@
 # 硬件事实、设备连接与安全规范 (`HARDWARE_AND_SAFETY.md`)
 
-> 更新：2026-11-29（纳入当前 3 台物理设备盘点：1× USRP B210 + Xiaomi Mi 10 + Unicore UB482、`45 dB` 默认增益链路复核要求、`SIGNALGROUP` 禁用与 30 min 发射上限）
+> 更新：2026-11-30（纳入 Wave 5/6 实测结论：3 台物理设备分工、屏蔽箱 `85/89.75 dB` 增益门限、Mi 10 `phone_sidecar.py` 旁路探针、UB482 3/3 动态/遮挡/爬坡 & 副频终判、`25 Msps → 50 MHz` MCR）
 
 ---
 
@@ -33,7 +33,7 @@
 | USB 链路 | **USB 3.0 `5000M`**（需直连主板 xHCI；20.46 Msps 实测 `underflows=0`） |
 | 时钟 / GPSDO | **无 GPSDO**（`internal` TCXO，`ref_locked=false`）；定量测试需外接 10 MHz + 1 PPS |
 | 增益 / 带宽 | TX 0–89.75 dB (步进 0.25)；瞬时带宽上限 56 MHz；双 TX **共享 TX LO** |
-| MCR 选择规则 | `2.5 / 5 / 10 Msps → 40 MHz`；`2.046 / 4.092 / 20.46 Msps → 40.92 MHz` |
+| MCR 选择规则 | `2.5 / 5 / 10 Msps → 40 MHz`；`2.046 / 4.092 / 20.46 Msps → 40.92 MHz`；`25 Msps → 50 MHz`（注：`10 Msps` 900 s 与 `20.46/25 Msps` 实流存在 `uf>0`，见 `M9-1`） |
 
 ---
 
@@ -43,7 +43,7 @@
 |---|---|
 | 连接方式 | USB ADB（序列号 `e03e3272`，`umi` / Android 13 / MIUI V140） |
 | 测试 App | **GNSScope 1.2.0**（源码位于 `../gnsscope/`），支持 ADB Intent + `tag` + 前台锁屏采集 |
-| 一键工具 | `python/phone_validate.py` + `python/receiver_probe.py phone` |
+| 一键工具与当前角色 | `python/phone_validate.py` + `python/receiver_probe.py phone`（历史全量验收）；**`python/phone_sidecar.py`（Wave 6 起转为免 reboot 轻量旁路 RF 探针，用于判定信号是否真发射生效及 `dual_rx_report.py` 对比）** |
 | 支持的独立信号 (4/16) | **GPS L1 C/A**、**Galileo E1**、**BeiDou B1I**、**GLONASS G1**（静/动全部 PASS） |
 | 不支持 / 受限 | G2 (1246)、B2I (1207)、L2C、E5b、B3I、L1C、B1C、B2b 手机无接收能力；QZSS 单系统 `eph=0`（GPS+QZSS 诊断出 3 used 不计入）；L5/E5a/B2a 单发未捕获（需双 SDR 主频辅助） |
 | **强制操作规程** | 1) 开启飞行模式 + 清 aiding；2) **切换星座前必须 `adb -s e03e3272 reboot`** 防止引擎卡在旧状态；3) ⚠️ 2026-11-30 实测 `gain=45 dB` 在现屏蔽箱/≥40 dB 链路下 UB482 与 Mi 10 均无可用信号，**实际稳定增益为 85 dB（B1I 长跑 89.75 dB）**，`45 dB` 默认值待回退或重新标定 |
@@ -62,10 +62,10 @@
 - **屏蔽状态 (`$CONFIG,MASK`)**：实测返回 `MASK -0.000000` —— **未屏蔽任何星座或频点**（修正早期 `AGENTS.md` 中的误判）。
 - **工作模式 (`#MODE`)**：`mode rover, HEADINGMODE FIXLENGTH`；板卡默认开机按双天线定向设计，**单天线定位/传导输入必须接主射频口 `ANT1`（勿接 `ANT2`）**。
 - **网络与端口配置 (`LOGLIST`)**：`ETH1 = 192.168.100.237`，`ICOM1 = TCP 5001`，`ICOM2 = TCP 5002`；`COM1/ICOM1/ICOM2` 均已打开 `GNGGA/GPGGA/GNGSA/GNGSV/OBSVMA` (1 Hz)。
-- **实测进展（2026-11-28 ~ 2026-11-29）**：
-  - **独立 3D Fix PASS (3/16)**：GPS L1 C/A（`5.2 m` 3D，`8/8` 星）、BeiDou B1I（`4.2 m` 3D，`6/6` 星，`#BDSEPHEMA=6`）、**GLONASS G1（预热 55 s 后 `8/8 SOL_COMPUTED/SINGLE`，`GST RMS 3.54 m`）**。非 GPS 系统锁定需先预热约 55 s；锁定前的 `INSUFFICIENT_OBS` / 负伪距属于瞬态，不能直接判为失败。
-  - **暂未形成观测（已按止损暂停调参）**：Galileo E1（`5/20.46 Msps` 可解 `#GALEPHEMA` 但 55–85 s 预热 `OBSVMA=0`）、QZSS L1（#GPSEPHEMA 中解码 PRN 34/35 即 QZSS 194/195，120 s 预热仍 `OBSVMA=0`）、BeiDou B3I（20.46 Msps 85 s 仍 `OBSVMA=0`）。
-  - **副频单发边界 (`M3-6`)**：B2I / G2 / E5b / L1 热身→L2C 单发 120 s 均输出 `OBSVMA=0`；下一步仅允许用主→副频短间隙交接工具或跨接收机对比，不再对 UB482 盲调。
+- **Wave 1–4 静态与审计基线（2026-11-28 ~ 2026-11-29）**：
+  - **独立 3D Fix PASS (3/16)**：GPS L1 C/A（`5.2 m` 3D，`8/8` 星）、BeiDou B1I（`4.2 m` 3D，`6/6` 星，`#BDSEPHEMA=6`）、**GLONASS G1（预热 55 s 后 `8/8 SOL_COMPUTED/SINGLE`，`GST RMS 3.54 m`）**。非 GPS 系统锁定需先预热约 55–70 s；锁定前的 `INSUFFICIENT_OBS` / 负伪距属于瞬态，不能直接判为失败。
+  - **单发与副频交接边界（Wave 6 最终收口）**：`G1→G2` 13.7 s gap 可带起 7 颗 G2（16 历元）；但 **`gain=85 dB` 主频稳定后实测 `B1I→B3I`、`B1I→B2I`、`L1→L2C` 副频仍全部 `0 观测`**（`E5b` 单发亦 0 观测），**单台 B210（单 TX LO）+ UB482（Nebulas-II）的副频跟踪能力正式判定为不可用**，留待 `M6` 双 SDR 同频/双频同发。
+  - **Multi L1 QZSS 地域限制**：QZSS 区域星在 Nairobi/当前星历下不可见且不健康（`0 QZS SVs`，加 `ignore-health` 会破坏持续 PVT）；后续 `M9-2` 必须使用东京 (`35.6762, 139.6503`) 场景验证。
 - **NVM 缓存与 `reset` 机制**：板卡断电重上电或执行 `reset` 时会重载保存在 NVM Flash 中的星历（实测 `GPS=17, QZS=2` 会随之恢复），`reset` 是**热/硬件重启而非彻底清零星历**。
 
 ### 4.1b 2026-11-30 动态实测新增规律（增益 / reset / 合播）
@@ -76,7 +76,7 @@
 - **动态精度基线**：城市走停 450 s，GPS/B1I/GLO 的 P95 分别为 3.40 / 6.31 / 6.16 m，3D P95 14.98 / 7.44 / 7.21 m；900 s 25 m/s 高速 GPS 18.1 km P95 1.53 m、B1I 18.1 km P95 2.86 m（gain 89.75）。均要求 `loop=true` + `stream_storage=shm` + `underflows=0`。
 - **隧道遮挡热重捕**：GPS L1 `outage 210–230 s` 实测丢锁 21 个 1 Hz 历元，出窗 **`reacq_s=2.0 s`**，post-outage P95 2.20 m / 3D 8.73 m。
 - **Wave 6 补充（2026-11-30）**：B1I 与 `Multi L1` 遮挡同样 `reacq_s=2.0 s`（P95 7.05 / 1.78 m）；200 m 平滑爬坡 30/50 m/s 的 Up P95 9.38/8.20 m，说明高程跟踪正常；10 Msps GLO 900 s 仍出现少量 underflow（13/4），位置可用但 uf 门禁未过；`B1I→B3I/B2I`、`L1→L2C` 在 gain 85 下副频仍 0 观测。
-- **宽带三星座（M8-3）**：`--wideband-b1i-l1` 以 1568.259 MHz 为中心，B1I 在 -7.161 MHz、GPS/GAL 在 +7.161 MHz；25 Msps 真发出现 `underflows=8`、20.46 Msps 出现 3，UB482 与 Mi 10 均未锁定。离线 120 s IQ 为 22 星、`clipped=0`、双峰裕度 17.5 dB，因此问题在**高采样率 TX/射频链路**而非调制器；再次实测前先排查 USB3 与 20–25 Msps 流稳定性。
+- **宽带三星座（`M8-3` / `M8-3b`）**：`--wideband-b1i-l1` 目标以 1568.259 MHz 为中心（B1I 在 -7.161 MHz、GPS/GAL 在 +7.161 MHz）。Wave 6 实测 25/20.46 Msps 真发 `uf=8/3` 且双机 0 锁定；代码复盘已确认 `crates/gnss-synth/src/lib.rs:641` 在 `plan_channel()` 后赋 `baseband_offset_hz` 导致实际均合成在 `0 Hz`（`1568.259 MHz`）。须先按 `M8-3b` 修复并过离线 GNSS-SDR 三链 PVT、再按 `M9-1` 消除 20–25 Msps TX underflow 后重新真发验证。
 
 ### 4.2 安全串口操作注意
 - **严禁执行 `CONFIG SIGNALGROUP`、`freset` 或随意 `saveconfig`**：桌面复核 Unicore 官方命令手册确认，`CONFIG SIGNALGROUP` 属于 **Nebulas-IV（UM980/UM982）** 频组指令（且全频组均包含 B3I），在 UB482（Nebulas-II R3.00）上无只读查询且修改会**自动保存并可能重启**，无法回滚，故已**永久禁用**；`freset` 亦会抹除网络/串口配置。全程仅使用 `versiona/config/mask/mode/loglist/antennaa/bestposa` 等只读指令。
