@@ -25,8 +25,27 @@ def list_trajectories() -> list[dict]:
     return items
 
 
+def _smootherstep(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
+
+
+def apply_climb(points, climb_m: float) -> None:
+    """Add a smooth 3-D altitude ramp across the sampled motion points."""
+    if not climb_m or len(points) < 2:
+        return
+    start_t = points[0].t
+    total = points[-1].t - start_t
+    if total <= 0:
+        return
+    for point in points:
+        frac = (point.t - start_t) / total
+        point.alt = round(point.alt + climb_m * _smootherstep(frac), 3)
+
+
 def save_trajectory(req: TrajectoryRequest, hold_s: float = 0.0) -> dict:
     resp = generate_trajectory(req)
+    apply_climb(resp.points, req.climb_m)
     traj_dir().mkdir(parents=True, exist_ok=True)
     tid = "tr_" + uuid.uuid4().hex[:10]
     path = traj_dir() / f"{tid}.csv"

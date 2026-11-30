@@ -91,6 +91,7 @@ class TrajectoryRequest(BaseModel):
     segments: list[TrajectorySegment] = Field(default_factory=list)
     profile: MotionProfile = Field(default_factory=MotionProfile)
     altitude_m: float = Field(default=10.0, ge=-500.0, le=20000.0)
+    climb_m: float = Field(default=0.0, ge=-5000.0, le=5000.0)
     rate_hz: float = Field(default=10.0, gt=0, le=100)
 
     @field_validator("geometry")

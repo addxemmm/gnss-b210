@@ -21,6 +21,35 @@ LAT0 = 31.2304
 LON0 = 121.4737
 
 
+def test_apply_climb_is_smooth_and_hits_target() -> None:
+    from app.motion_models import TrajectoryPoint
+    from app.services.trajectory import apply_climb
+
+    points = [
+        TrajectoryPoint(
+            t=index * 0.1,
+            lat=LAT0,
+            lon=LON0,
+            alt=50.0,
+            x=0,
+            y=0,
+            z=0,
+            speed_mps=0.0,
+            heading_deg=0.0,
+            accel_mps2=0.0,
+            phase="hold",
+        )
+        for index in range(101)
+    ]
+    apply_climb(points, 200.0)
+    assert points[0].alt == 50.0
+    assert points[-1].alt == pytest.approx(250.0, abs=1e-6)
+    velocities = [(b.alt - a.alt) / 0.1 for a, b in zip(points, points[1:])]
+    accels = [abs(b - a) / 0.1 for a, b in zip(velocities, velocities[1:])]
+    assert max(accels) < 1.0
+    assert TrajectoryRequest(altitude_m=50.0, climb_m=200.0).climb_m == 200.0
+
+
 def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     radius = 6_371_000.0
     p1 = math.radians(lat1)

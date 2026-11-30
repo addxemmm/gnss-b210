@@ -487,6 +487,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
             segments=parsed_segments,
             profile=profile,
             altitude_m=float(req["alt"]),
+            climb_m=float(req.get("climb_m") or 0.0),
             rate_hz=10.0,
         )
         meta_traj = trajectory.save_trajectory(
