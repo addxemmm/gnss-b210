@@ -136,6 +136,10 @@ struct Args {
     #[arg(long)]
     beidou: bool,
 
+    /// Single-IQ wideband composite: B1I (-7.161 MHz) + GPS/GAL (+7.161 MHz)
+    #[arg(long)]
+    wideband_b1i_l1: bool,
+
     /// Use BeiDou B3I (1268.52 MHz) instead of B1I; requires --beidou
     #[arg(long)]
     beidou_b3i: bool,
@@ -233,9 +237,13 @@ fn validate_selection(args: &Args) -> Result<()> {
     .filter_map(|(enabled, name)| enabled.then_some(name))
     .collect();
     let only_l1_combo = active_signals.len() == 2 && args.galileo && args.qzss;
-    if active_signals.len() > 1 && !only_l1_combo {
+    let wideband_combo = args.wideband_b1i_l1 && args.beidou && args.galileo && args.with_gps;
+    if args.wideband_b1i_l1 && !wideband_combo {
+        bail!("--wideband-b1i-l1 requires --beidou --galileo --with-gps");
+    }
+    if active_signals.len() > 1 && !only_l1_combo && !wideband_combo {
         bail!(
-            "{} cannot be combined with {}; simulate one signal at a time (or GPS L1 + Galileo E1 + QZSS L1 on 1575.42 MHz)",
+            "{} cannot be combined with {}; simulate one signal at a time (or GPS L1 + Galileo E1 + QZSS L1 on 1575.42 MHz, or --wideband-b1i-l1)",
             active_signals[0],
             active_signals[1]
         );
@@ -307,54 +315,77 @@ fn main() -> Result<()> {
     // One constellation at a time: the transmitter is tuned to a single carrier
     // and the receivers under test are configured per system.
     validate_selection(&args)?;
-    let primary_freq = primary_frequency(&args);
+    let wideband = args.wideband_b1i_l1;
+    let primary_freq = if wideband {
+        gnss_synth::WIDEBAND_CENTRE_HZ
+    } else {
+        primary_frequency(&args)
+    };
     let rf_freq = args.freq.unwrap_or(primary_freq);
-    if args.beidou && (rf_freq - primary_freq).abs() > 1.0 {
-        let label = if args.beidou_b3i { "B3I" } else { "B1I" };
-        bail!("--freq {rf_freq} Hz does not match the BeiDou {label} carrier {primary_freq} Hz");
-    }
-    if args.beidou_b2i && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!("--freq {rf_freq} Hz does not match the BeiDou B2I carrier {primary_freq} Hz");
-    }
-    if args.beidou_b2a && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!("--freq {rf_freq} Hz does not match the BeiDou B2a carrier {primary_freq} Hz");
-    }
-    if args.beidou_b1c && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!("--freq {rf_freq} Hz does not match the BeiDou B1C carrier {primary_freq} Hz");
-    }
-    if args.beidou_b2b && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!("--freq {rf_freq} Hz does not match the BeiDou B2b carrier {primary_freq} Hz");
-    }
-    if args.galileo_e5b && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!("--freq {rf_freq} Hz does not match the Galileo E5b carrier {primary_freq} Hz");
-    }
-    if args.galileo_e5a && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!("--freq {rf_freq} Hz does not match the Galileo E5a carrier {primary_freq} Hz");
-    }
-    if args.gps_l5 && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!("--freq {rf_freq} Hz does not match the GPS L5 carrier {primary_freq} Hz");
-    }
-    if args.gps_l2c && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!("--freq {rf_freq} Hz does not match the GPS L2C carrier {primary_freq} Hz");
-    }
-    if args.gps_l1c && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!("--freq {rf_freq} Hz does not match the GPS L1C carrier {primary_freq} Hz");
-    }
-    if args.qzss && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!("--freq {rf_freq} Hz does not match the QZSS L1 carrier {primary_freq} Hz");
-    }
-    if args.glonass && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!(
-            "--freq {rf_freq} Hz does not match the GLONASS FDMA centre {primary_freq} Hz \
+    if wideband {
+        if (rf_freq - gnss_synth::WIDEBAND_CENTRE_HZ).abs() > 1.0 {
+            bail!(
+                "--wideband-b1i-l1 requires --freq {:.0} Hz (got {rf_freq})",
+                gnss_synth::WIDEBAND_CENTRE_HZ
+            );
+        }
+        if args.fs < gnss_synth::WIDEBAND_MIN_FS {
+            bail!(
+                "--wideband-b1i-l1 requires --fs >= {:.0} Hz (got {})",
+                gnss_synth::WIDEBAND_MIN_FS,
+                args.fs
+            );
+        }
+    } else {
+        if args.beidou && (rf_freq - primary_freq).abs() > 1.0 {
+            let label = if args.beidou_b3i { "B3I" } else { "B1I" };
+            bail!(
+                "--freq {rf_freq} Hz does not match the BeiDou {label} carrier {primary_freq} Hz"
+            );
+        }
+        if args.beidou_b2i && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!("--freq {rf_freq} Hz does not match the BeiDou B2I carrier {primary_freq} Hz");
+        }
+        if args.beidou_b2a && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!("--freq {rf_freq} Hz does not match the BeiDou B2a carrier {primary_freq} Hz");
+        }
+        if args.beidou_b1c && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!("--freq {rf_freq} Hz does not match the BeiDou B1C carrier {primary_freq} Hz");
+        }
+        if args.beidou_b2b && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!("--freq {rf_freq} Hz does not match the BeiDou B2b carrier {primary_freq} Hz");
+        }
+        if args.galileo_e5b && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!("--freq {rf_freq} Hz does not match the Galileo E5b carrier {primary_freq} Hz");
+        }
+        if args.galileo_e5a && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!("--freq {rf_freq} Hz does not match the Galileo E5a carrier {primary_freq} Hz");
+        }
+        if args.gps_l5 && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!("--freq {rf_freq} Hz does not match the GPS L5 carrier {primary_freq} Hz");
+        }
+        if args.gps_l2c && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!("--freq {rf_freq} Hz does not match the GPS L2C carrier {primary_freq} Hz");
+        }
+        if args.gps_l1c && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!("--freq {rf_freq} Hz does not match the GPS L1C carrier {primary_freq} Hz");
+        }
+        if args.qzss && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!("--freq {rf_freq} Hz does not match the QZSS L1 carrier {primary_freq} Hz");
+        }
+        if args.glonass && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!(
+                "--freq {rf_freq} Hz does not match the GLONASS FDMA centre {primary_freq} Hz \
              (the 14 channels are +/-0.5625 MHz apart; the IQ must be centred on 1602 MHz \
              so GNSS-SDR can apply its k*0.5625 MHz offsets)"
-        );
-    }
-    if args.glonass_g2 && (rf_freq - primary_freq).abs() > 1.0 {
-        bail!(
-            "--freq {rf_freq} Hz does not match the GLONASS G2 FDMA centre {primary_freq} Hz \
+            );
+        }
+        if args.glonass_g2 && (rf_freq - primary_freq).abs() > 1.0 {
+            bail!(
+                "--freq {rf_freq} Hz does not match the GLONASS G2 FDMA centre {primary_freq} Hz \
              (the 14 channels are +/-0.4375 MHz apart; the IQ must be centred on 1246 MHz)"
-        );
+            );
+        }
     }
 
     let nav = RinexNav::parse_file(&args.rinex)
@@ -475,6 +506,7 @@ fn main() -> Result<()> {
         gal_simple_clock: args.gal_simple_clock,
         galileo_max_satellites: args.gal_max_sat,
         beidou: args.beidou,
+        wideband_b1i_l1: args.wideband_b1i_l1,
         beidou_b3i: args.beidou_b3i,
         beidou_b2i: args.beidou_b2i,
         beidou_b2a: args.beidou_b2a,

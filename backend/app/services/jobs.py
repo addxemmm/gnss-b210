@@ -306,6 +306,12 @@ _SIGNAL_FLAGS: dict[str, dict[str, bool]] = {
     "QZSS L1 C/A": {"qzss": True, "no_gps": True},
     "Multi L1 (GPS+GAL)": {"galileo": True, "with_gps": True},
     "Multi L1 (GPS+GAL+QZSS)": {"galileo": True, "qzss": True, "with_gps": True},
+    "Multi Wideband (BDS+GPS+GAL)": {
+        "galileo": True,
+        "beidou": True,
+        "with_gps": True,
+        "wideband_b1i_l1": True,
+    },
 }
 
 
@@ -375,6 +381,8 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         cmd += ["--beidou-b3i"]
     if p.get("no_gps"):
         cmd += ["--no-gps"]
+    if p.get("wideband_b1i_l1"):
+        cmd += ["--wideband-b1i-l1"]
     if p.get("retime"):
         cmd += ["--retime"]
     if p.get("atten_db"):

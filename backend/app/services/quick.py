@@ -59,21 +59,30 @@ SIGNAL_RF: dict[str, tuple[float, float]] = {
     "QZSS L1 C/A": (1_575_420_000.0, 2_500_000.0),
     "Multi L1 (GPS+GAL)": (1_575_420_000.0, 2_500_000.0),
     "Multi L1 (GPS+GAL+QZSS)": (1_575_420_000.0, 2_500_000.0),
+    "Multi Wideband (BDS+GPS+GAL)": (1_568_259_000.0, 20_460_000.0),
 }
 
 
 def _signal_defaults(signal: str) -> dict[str, object]:
     """Map a console signal name to the constellation flags and RF defaults."""
     carrier, min_fs = SIGNAL_RF.get(signal, SIGNAL_RF["GPS L1 C/A"])
+    wideband = signal.startswith("Multi Wideband")
     return {
-        "galileo": ("Galileo" in signal or "GAL" in signal)
-        and "E5a" not in signal
-        and "E5b" not in signal,
-        "beidou": "BeiDou" in signal
-        and "B2a" not in signal
-        and "B2b" not in signal
-        and "B2I" not in signal
-        and "B1C" not in signal,
+        "wideband": wideband,
+        "galileo": wideband
+        or (
+            ("Galileo" in signal or "GAL" in signal)
+            and "E5a" not in signal
+            and "E5b" not in signal
+        ),
+        "beidou": wideband
+        or (
+            "BeiDou" in signal
+            and "B2a" not in signal
+            and "B2b" not in signal
+            and "B2I" not in signal
+            and "B1C" not in signal
+        ),
         "b1c": "B1C" in signal,
         "b2a": "B2a" in signal,
         "b2b": "B2b" in signal,
@@ -371,7 +380,8 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
     glonass = bool(sig["glonass"])
     glonass_g2 = bool(sig["glonass_g2"])
     qzss = bool(sig["qzss"])
-    with_gps = bool(req.get("with_gps") or signal.startswith("Multi L1"))
+    wideband = bool(sig["wideband"])
+    with_gps = bool(req.get("with_gps") or signal.startswith("Multi L1") or wideband)
     if with_gps and not (qzss or galileo):
         raise RuntimeError("with_gps 只用于 1575.42 MHz 的 QZSS / Galileo+GPS 同频组合")
     raw_outages = req.get("outage_windows") or []
@@ -439,6 +449,7 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "qzss": qzss,
         "qzss_ignore_health": bool(req.get("qzss_ignore_health") or False),
         "with_gps": with_gps,
+        "wideband_b1i_l1": wideband,
         "beidou": beidou,
         "beidou_b2a": b2a,
         "beidou_b1c": b1c,

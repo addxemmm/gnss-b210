@@ -25,6 +25,13 @@ use crate::plan::{
 pub use crate::synth::OutageWindow;
 use crate::trajectory::RxPath;
 
+/// Wideband B1I + L1/E1 composite capture centre (Hz).
+pub const WIDEBAND_CENTRE_HZ: f64 = 1_568_259_000.0;
+/// Minimum sample rate for the 14.322 MHz B1I↔L1/E1 separation.
+pub const WIDEBAND_MIN_FS: f64 = 20_460_000.0;
+/// Baseband offset of each group from the wideband centre (Hz).
+pub const WIDEBAND_OFFSET_HZ: f64 = 7_161_000.0;
+
 /// All inputs needed to generate one scenario.
 pub struct SimConfig {
     pub nav: RinexNav,
@@ -70,6 +77,9 @@ pub struct SimConfig {
     pub galileo_max_satellites: usize,
     /// Also transmit BeiDou B1I (D1, MEO/IGSO).
     pub beidou: bool,
+    /// Wideband 56 MHz mode: B1I at -7.161 MHz and GPS/GAL at +7.161 MHz
+    /// around a 1568.259 MHz centre, in one IQ stream.
+    pub wideband_b1i_l1: bool,
     /// Use B3I instead of B1I for the BeiDou channel.
     pub beidou_b3i: bool,
     /// Transmit BeiDou B2I (D1/NH20, 1207.14 MHz, 4.092 Msps).
@@ -245,9 +255,19 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     .filter_map(|(enabled, name)| enabled.then_some(name))
     .collect();
     let only_l1_combo = active_signals.len() == 2 && cfg.galileo && cfg.qzss;
-    if active_signals.len() > 1 && !only_l1_combo {
+    let wideband_combo = cfg.wideband_b1i_l1
+        && cfg.beidou
+        && cfg.galileo
+        && cfg.with_gps
+        && active_signals.len() == 2;
+    if cfg.wideband_b1i_l1 && !wideband_combo {
         bail!(
-            "{} cannot be combined with {}; simulate one signal at a time (or GPS L1 + Galileo E1 + QZSS L1 on 1575.42 MHz)",
+            "--wideband-b1i-l1 requires --beidou --galileo --with-gps (B1I + GPS L1 + Galileo E1)"
+        );
+    }
+    if active_signals.len() > 1 && !only_l1_combo && !wideband_combo {
+        bail!(
+            "{} cannot be combined with {}; simulate one signal at a time (or GPS L1 + Galileo E1 + QZSS L1 on 1575.42 MHz, or --wideband-b1i-l1)",
             active_signals[0],
             active_signals[1]
         );
@@ -601,6 +621,25 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
     }
     if channels.is_empty() {
         bail!("no satellites selected for any enabled constellation");
+    }
+    if cfg.wideband_b1i_l1 {
+        if (cfg.rf_freq - WIDEBAND_CENTRE_HZ).abs() > 1.0 {
+            bail!(
+                "--wideband-b1i-l1 requires --freq {:.0} Hz (got {:.0})",
+                WIDEBAND_CENTRE_HZ,
+                cfg.rf_freq
+            );
+        }
+        if cfg.sample_rate < WIDEBAND_MIN_FS {
+            bail!(
+                "--wideband-b1i-l1 requires --fs >= {:.0} Hz (got {:.0})",
+                WIDEBAND_MIN_FS,
+                cfg.sample_rate
+            );
+        }
+        for channel in &mut channels {
+            channel.baseband_offset_hz = channel.carrier_hz - cfg.rf_freq;
+        }
     }
 
     let samples_per_ms = spm_f.round() as u64;
@@ -1204,6 +1243,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             gal_simple_clock: false,
             galileo_max_satellites: 0,
             beidou: false,
+            wideband_b1i_l1: false,
             beidou_b3i: false,
             beidou_b2i: false,
             beidou_b2a: false,
@@ -1668,6 +1708,17 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
         correlation_peak(&channels, total, fs, 10_000, "gnss_synth_glo_iq_test.bin");
     }
 
+    #[test]
+    fn wideband_offsets_are_symmetric_around_centre() {
+        let b1i = gnss_core::beidou::B1I_CARRIER - WIDEBAND_CENTRE_HZ;
+        let l1 = gnss_core::rinex::F_L1 - WIDEBAND_CENTRE_HZ;
+        assert!((b1i + WIDEBAND_OFFSET_HZ).abs() < 1.0, "b1i offset {b1i}");
+        assert!((l1 - WIDEBAND_OFFSET_HZ).abs() < 1.0, "l1 offset {l1}");
+        const {
+            assert!(WIDEBAND_MIN_FS >= 2.0 * WIDEBAND_OFFSET_HZ);
+        }
+    }
+
     fn base_cfg(nav: RinexNav, start: GpsTime, start_utc: &str, out_dir: PathBuf) -> SimConfig {
         SimConfig {
             nav,
@@ -1697,6 +1748,7 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
             gal_simple_clock: false,
             galileo_max_satellites: 0,
             beidou: false,
+            wideband_b1i_l1: false,
             beidou_b3i: false,
             beidou_b2i: false,
             beidou_b2a: false,

@@ -308,6 +308,21 @@ SIGNAL_PROFILES: dict[str, dict] = {
         "modulation": "BPSK(1) + CBOC",
         "note": "单 B210 1575.42 MHz 同频合路：GPS L1 C/A + Galileo E1 + QZSS L1 C/A",
     },
+    "Multi Wideband (BDS+GPS+GAL)": {
+        "fs": 25_000_000.0,
+        "cn0": 45.0,
+        "gain": 85.0,
+        "atten_db": 0.0,
+        "duration_s": 120.0,
+        "loop": True,
+        "route_hold_s": 120.0,
+        "max_sat": 8,
+        "gal_max_sat": 6,
+        "bds_max_sat": 8,
+        "mcr_hz": 50_000_000,
+        "modulation": "BPSK(1) + BPSK(1) + CBOC (wideband)",
+        "note": "单 B210 56 MHz 宽带合播：B1I 1561.098 MHz (-7.161 MHz) + GPS L1/GAL E1 1575.42 MHz (+7.161 MHz)，中心 1568.259 MHz，25 Msps / MCR 50 MHz",
+    },
 }
 
 
@@ -404,6 +419,7 @@ _SIGNAL_CARRIER: dict[str, float] = {
     "QZSS L1 C/A": 1_575_420_000.0,
     "Multi L1 (GPS+GAL)": 1_575_420_000.0,
     "Multi L1 (GPS+GAL+QZSS)": 1_575_420_000.0,
+    "Multi Wideband (BDS+GPS+GAL)": 1_568_259_000.0,
 }
 
 

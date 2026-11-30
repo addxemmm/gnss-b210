@@ -68,6 +68,21 @@ def test_b1i_profile_is_not_marked_b3i() -> None:
 def test_mcr_uses_integer_multiples() -> None:
     assert _mcr_for_rate(20_460_000.0) == 40_920_000
     assert _mcr_for_rate(4_092_000.0) == 40_920_000
+
+
+def test_wideband_profile_and_cli_flags() -> None:
+    profile = _signal_defaults("Multi Wideband (BDS+GPS+GAL)")
+    assert profile["wideband"] is True
+    assert profile["galileo"] is True
+    assert profile["beidou"] is True
+    assert profile["carrier"] == 1_568_259_000.0
+    assert profile["min_fs"] == 20_460_000.0
+    assert SIGNAL_RF["Multi Wideband (BDS+GPS+GAL)"] == (1_568_259_000.0, 20_460_000.0)
+    assert _mcr_for_rate(25_000_000.0) == 50_000_000
+    flags = jobs._SIGNAL_FLAGS["Multi Wideband (BDS+GPS+GAL)"]
+    assert flags["wideband_b1i_l1"] is True
+    assert flags["beidou"] is True and flags["galileo"] is True
+
     assert _mcr_for_rate(2_500_000.0) == 40_000_000
     assert _mcr_for_rate(5_000_000.0) == 40_000_000
 
