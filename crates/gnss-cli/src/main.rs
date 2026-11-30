@@ -597,12 +597,6 @@ fn main() -> Result<()> {
             );
         }
     }
-    if args.retime_to.is_some() && !args.retime {
-        bail!("--retime-to requires --retime");
-    }
-    if args.with_gps && (!args.qzss || args.no_gps) {
-        bail!("--with-gps requires --qzss without --no-gps");
-    }
     Ok(())
 }
 
