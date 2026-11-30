@@ -101,6 +101,9 @@ export default function SignalPickerCard({
       'GPS',
     [implementedSignals, signal, signalGroups],
   )
+  // Tiles pick the constellation; the select below must only offer that
+  // constellation's signals (never the full cross-system list).
+  const activeGroup = signalGroups.find((g) => g.system === activeSystem) ?? null
   const liveSystem = useMemo(
     () =>
       implementedSignals.find((s) => `${s.system} ${s.signal}` === runningSignal)?.system ?? null,
@@ -224,29 +227,21 @@ export default function SignalPickerCard({
             .toLowerCase()
             .includes(input.trim().toLowerCase())
         }
-        options={signalGroups.map((g) => ({
-          label: (
-            <span className="constellation-group">
-              <span className={`signal-dot ${g.dot}`} />
-              <span>{g.label}</span>
-            </span>
-          ),
-          options: g.signals.map((s) => {
-            const key = `${s.system} ${s.signal}`
-            const p = profiles[key]
-            return {
-              value: key,
-              label: (
-                <Space size={6}>
-                  <b>{s.signal}</b>
-                  <span className="constellation-option-meta mono-num">
-                    {p ? `${fmtRateMsps(p.fs)} · ${p.gain} dB` : `${s.freq_mhz} MHz`}
-                  </span>
-                </Space>
-              ),
-            }
-          }),
-        }))}
+        options={(activeGroup?.signals ?? []).map((s) => {
+          const key = `${s.system} ${s.signal}`
+          const p = profiles[key]
+          return {
+            value: key,
+            label: (
+              <Space size={6}>
+                <b>{s.signal}</b>
+                <span className="constellation-option-meta mono-num">
+                  {p ? `${fmtRateMsps(p.fs)} · ${p.gain} dB` : `${s.freq_mhz} MHz`}
+                </span>
+              </Space>
+            ),
+          }
+        })}
       />
 
       <div className="signal-summary">

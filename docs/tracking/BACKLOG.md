@@ -45,7 +45,7 @@
 | **`M4-2a`** · 回环校准工具与安全锁 | ✅ **PASS（离线+单测）** | `python/loopback_cal.py`（8 频段 dry-run、`--confirm-attenuated-loopback` 硬件锁、纯 Python FFT/ppm 测算）+ 3 mock/offline 单测 |
 | **`M7-2`** · 增益抽检 + UB482 动态 3/3 + Multi L1 带 E1 | ✅ **动态完成（真发）** | `gain=45/50/65/75/80` 零观测→**85 dB 稳定**（B1I 900 s `89.75 dB`）；GPS/B1I/GLO 城市动态 P95 `3.40/6.31/6.16 m`（3D `14.98/7.44/7.21 m`，速度 `0.85/0.72/0.84 m/s`）；900 s 高速 GPS `18.1 km/1.53 m`、B1I `18.1 km/2.86 m`，`uf=0`；Multi L1 `used=15`、GAL `GAGSV 3` 星、缓存 `GALEPHEMA=4` |
 | **`M8-2`** · UB482 动态隧道遮挡 | ✅ **UB482 PASS（真发）** | GPS L1 `outage 210–230 s`：丢锁 **21** 历元、`reacq_s=2.0 s`、post P95 `2.20 m` / 3D `8.73 m`、`uf=0`；Mi 10 GPS 受 HAL 限制，双机轮次留待 B1I/GAL |
-| **`UI-1`** · 任务台信号真值联动 | ✅ **PASS（web 19 单测）** | `lib/signalScope.ts` 分离「正在发射 / 下次发射」；状态栏 + 信号卡 + 发射坞以 `QuickSession.signal+mode` 为准；星座瓦片「发射中」标记 + 分组全量下拉一步直达；刷新/跨页启动不再误显示默认 `GPS L1 C/A` |
+| **`UI-1`** · 任务台信号真值联动 | ✅ **PASS（web 19 单测）** | `lib/signalScope.ts` 分离「正在发射 / 下次发射」；状态栏 + 信号卡 + 发射坞以 `QuickSession.signal+mode` 为准；星座瓦片「发射中」标记 + 信号下拉仅列当前星座信号（与瓦片严格联动）；刷新/跨页启动不再误显示默认 `GPS L1 C/A` |
 
 ---
 
