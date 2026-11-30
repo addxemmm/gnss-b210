@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-30` · 基线提交：`f196e82` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-30` · 基线提交：`e33c87a` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,8 +17,9 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M7-2 · P1] UB482 动态 3/3 已完成；剩余副频交接与 GAL-only 动态**：动态 3/3、900 s 高速 GPS/B1I、Multi L1 带 E1 均 PASS；剩余 B1I→B3I/B2I 与 L1→L2C 交接补测，以及 GAL-only 动态路线对照。
-- **[M8-2 · P2] 双机遮挡重捕：UB482 已完成，Mi 10 用 B1I/GAL 轮补双机报告**：UB482 GPS 210–230 s 遮挡已 PASS（reacp 2.0 s）；Mi 10 GPS 受 HAL 限制，改用 B1I 或 Multi L1 遮挡轮生成 dual_rx_report.py 双机对比；可选 B1I+L1+E1 宽带合播探索。
+- **[M8-3 · P1] 宽带 B1I+GPS+GAL 真机锁定排查（代码与离线 IQ 已就绪）**：复查 B210 20.46/25 Msps TX underflow 与 1568.259 MHz 双群频谱；用已知单星基带或环回确认 B210 输出，再复测 UB482 三星座锁定。
+- **[M7-2 · P2] UB482 动态与副频收口（动态 3/3 已完成）**：副频 B3I/B2I/L2C 在 gain 85 下均 0 观测，判定单 B210/UB482 组合不可用；剩余仅 GAL-only 动态对照。
+- **[M8-2 · P2] 双机遮挡报告已产出；如需 GPS 手机定位仍受商业 HAL 限制**：B1I/Multi L1 遮挡轮已生成 dual_rx_report 双机对比；Mi 10 GPS 始终 used=0，属 HAL 限制。
 - **[M4-2b · P2] B210 TX→RX 全频段传导回环物理校准（需确认 ≥40 dB 衰减 + DC Block）**：待用户亲手确认物理衰减回环后，运行 python/loopback_cal.py --execute --confirm-attenuated-loopback 生成 cal/b210_2548123.json。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
@@ -61,7 +62,10 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
-| 2026-11-30 | Wave 5 · UB482 动态真机验收（M7-2 / M8-2） | 45→89.75 dB 增益扫频 + 城市/高速/合播/遮挡 | ✅ GPS/B1I/GLO 城市动态 3/3 PASS（P95 3.40/6.31/6.16 m，3D P95 14.98/7.44/7.21 m，速度 RMSE 0.85/0.72/0.84 m/s，位移 1243 m）；✅ 900 s 高速 GPS 18.1 km（P95 1.53 m）+ B1I 18.1 km（gain 89.75，P95 2.86 m），全部 uf=0；✅ Multi L1 合播 UB482 used=15/GAL GAGSV 3 星/缓存 GALEPHEMA=4（P95 2.27 m、3D 4.97 m）；✅ GPS 遮挡 210–230 s 丢锁 21 历元、reacp 2.0 s、post P95 2.20 m；⚠️ 45–80 dB 零观测，稳定增益须 85 dB（B1I 长跑 89.75 dB） |
+| 2026-11-30 | Wave 6 · UB482 收口：遮挡/900s/爬坡/副频 | 真发 + truth 评分 | ✅ B1I 与 Multi L1 隧道 210–230 s：丢锁 21 历元、reacq 2.0 s（P95 7.05/1.78 m）；✅ 爬坡 200 m @30/50 m/s：Up P95 9.38/8.20 m、速度 RMSE 0.17/0.33 m/s、uf=0；🟡 GLO 900 s 位置 PASS（790 历元/P95 2.96 m）但 uf=4；⛔ B3I/B2I/L2C 副频仍 0 观测；⛔ Nairobi QZSS 无健康星，合播仅 10 s 定位 |
+| 2026-11-30 | M8-3 · 单 B210 宽带 B1I+GPS+GAL 合播（代码/离线） | Rust + backend + 25/20.46 Msps | ✅ gnss-sim `--wideband-b1i-l1`：1568.259 MHz 中心、±7.161 MHz 双群、120 s 22 星、clipped 0、双峰裕度 17.5 dB；backend 新增 `Multi Wideband (BDS+GPS+GAL)`（25 Msps/MCR 50）；🟡 真机 25 Msps uf=8、20.46 Msps uf=3，UB482/Mi 10 均未锁定，按止损保留 |
+| 2026-11-30 | 工具 · 串口分块 / 旁路 / 爬坡 / 增益预设 | python + web + backend | ✅ `--serial-chunk-s`、`phone_sidecar.py`、`--climb-m` 平滑三维爬升、RfTunePanel 45/85/89.75 dB 预设、handover `--gain`、truth `p95_up_m`/速度滞后诊断；Python 91 / Web 19 / Rust 273 / Backend 317 全绿 |
+| 2026-11-30 | Wave 5 · UB482 动态真机验收（M7-2 / M8-2） | 45→89.75 dB 增益扫频 + 城市/高速/合播/遮挡 | ✅ GPS/B1I/GLO 城市动态 3/3 PASS（P95 3.40/6.31/6.16 m，3D P95 14.98/7.44/7.21 m，速度 RMSE 0.85/0.72/0.84 m/s，位移 1243 m）；✅ 900 s 高速 GPS 18.1 km（P95 1.53 m）+ B1I 18.1 km（gain 89.75，P95 2.86 m），全部 uf=0；✅ Multi L1 合播 UB482 used=15/GAL GAGSV 3 星/缓存 GALEPHEMA=4（P95 2.27 m、3D 4.97 m）；✅ GPS 遮挡 210–230 s 丢锁 21 历元、reacq 2.0 s、post P95 2.20 m；⚠️ 45–80 dB 零观测，稳定增益须 85 dB（B1I 长跑 89.75 dB） |
 | 2026-11-30 | UB482 动态真值/回放/遮挡评分工具 | python + pytest | ✅ receiver_probe.py ub482 新增 GGA+RMC 逐历元融合（RMC 日期锚定/跨日）、--truth/--replay/--min-displacement-m/--min-matched/--expect-outage，输出 P50/P95/3D/位移/速度 RMSE/reacq_s；dual_rx_report.py 优先读取 ub482.truth 动态指标；新增 7 例离线/回放/遮挡单测（python 78 passed） |
 | 2026-11-30 | UI · 任务台信号真值联动与定向切换 | web + Vitest | ✅ 新增 lib/signalScope.ts：状态栏/信号卡/发射坞一律以 QuickSession.signal+mode 为准，修复「实际发 BeiDou B1I、全屏仍显示 GPS L1 C/A」；running 时按 session.id 同步一次选择器，星座瓦片叠加绿色「发射中」标记，信号下拉严格只列当前星座的信号（可搜索），会话结束后显示「最近任务」并可一键载入；npm test 19 passed + build OK |
 | 2026-11-30 | Track A (M7-1 / M8-1 / M4-2a) 全栈交付与离线实测 | NO_TX 全栈 + GNSS-SDR | ✅ M7-1（1575.42 MHz GPS+GAL 双链 PASS：3714 PVT/33.5 m & 3708 PVT/30.7 m，clipped=0）；✅ M8-1（--outage 90:105 停滞期 0 定位、出窗口重捕 4732 历元/31.4 m + dual_rx_report.py）；✅ M4-2a（loopback_cal.py 硬件衰减确认锁 + 纯 Python FFT/ppm）；Rust 272 / Backend 289 / Python 71 / Web 14 全绿 |

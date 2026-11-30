@@ -17,3 +17,4 @@
   - `highway_cruise_900s.json`：≥900 s 跨分块持续流路线模板（M2-1）
   - `ub482_dynamic_urban.json`：UB482 主频动态 3/3 验收路线（GPS L1 / B1I / GLO G1，`loop=true`）
   - `ub482_dynamic_tunnel.json`：UB482 动态隧道遮挡 20 s + 热重捕评分模板（`--expect-outage 210:230`）
+  - `multiband_wideband.json`：单 B210 宽带 `B1I + GPS L1 + GAL E1`（1568.259 MHz / 25 Msps，20.46 Msps 回退）

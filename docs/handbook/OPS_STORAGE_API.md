@@ -70,6 +70,7 @@ GNSS_ROOT/
 - `outage_windows` 跨块映射：`_clip_outage_windows(windows, chunk_offset_s, chunk_s)` 自动将场景级 `[start_s, end_s)` 遮挡窗口平移裁剪到各分块相对时间并下发 `--outage`。
 - `truth.csv` 跨全部 chunk 连续拼接（首块写表头，后续块仅追加数据行，详见 [`SIGNAL_ENGINE_GUIDE.md`](SIGNAL_ENGINE_GUIDE.md) 第 4 章）；`manifest.json` / `rf.sigmf-meta` 为最后一块覆盖值。
 - `run.json` 新增 `stream_storage` 字段，与 `/quick/status` 的 `stream_storage` 一致；若回落磁盘，`generate.log` 必含 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/`。
+- **高采样率/宽带分块（2026-11-30）**：`chunk_s = max(10, min(300, 3e9/(4*fs)))`；20.46 Msps → 30 s/块，25 Msps → 30 s/块（约 3 GB/块），`LIVE_MAX_AHEAD=3` 时 `/dev/shm` 需 ≥13 GB。25 Msps 在现 USB3 链路实测 `underflows=8`，回退 20.46 Msps 仍 3，宽带真发前必须先做 `/dev/shm` 与 USB 稳定性检查。
 
 ### 3.3 场景、路线、运动、星历与存储清理
 - `/scenes/*`、`/routes/plan`（OSRM / 手动）、`/routes/*`

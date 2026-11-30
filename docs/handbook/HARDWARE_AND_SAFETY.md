@@ -75,6 +75,8 @@
 - **GPS 带起 GAL E1**：`Multi L1 (GPS+GAL)` 合播下，UB482 GGA `used=15`（GPS 12 + GAL 3）、`HDOP 0.6`，`$GAGSV` 出现 PRN 3/5/36，停发后 `#GALEPHEMA` 缓存 4 条；对比纯 GPS L1 的 `used=11 / HDOP 0.8 / P95 3.40 m`，合播提升到 `P95 2.27 m / 3D 4.97 m`。
 - **动态精度基线**：城市走停 450 s，GPS/B1I/GLO 的 P95 分别为 3.40 / 6.31 / 6.16 m，3D P95 14.98 / 7.44 / 7.21 m；900 s 25 m/s 高速 GPS 18.1 km P95 1.53 m、B1I 18.1 km P95 2.86 m（gain 89.75）。均要求 `loop=true` + `stream_storage=shm` + `underflows=0`。
 - **隧道遮挡热重捕**：GPS L1 `outage 210–230 s` 实测丢锁 21 个 1 Hz 历元，出窗 **`reacq_s=2.0 s`**，post-outage P95 2.20 m / 3D 8.73 m。
+- **Wave 6 补充（2026-11-30）**：B1I 与 `Multi L1` 遮挡同样 `reacq_s=2.0 s`（P95 7.05 / 1.78 m）；200 m 平滑爬坡 30/50 m/s 的 Up P95 9.38/8.20 m，说明高程跟踪正常；10 Msps GLO 900 s 仍出现少量 underflow（13/4），位置可用但 uf 门禁未过；`B1I→B3I/B2I`、`L1→L2C` 在 gain 85 下副频仍 0 观测。
+- **宽带三星座（M8-3）**：`--wideband-b1i-l1` 以 1568.259 MHz 为中心，B1I 在 -7.161 MHz、GPS/GAL 在 +7.161 MHz；25 Msps 真发出现 `underflows=8`、20.46 Msps 出现 3，UB482 与 Mi 10 均未锁定。离线 120 s IQ 为 22 星、`clipped=0`、双峰裕度 17.5 dB，因此问题在**高采样率 TX/射频链路**而非调制器；再次实测前先排查 USB3 与 20–25 Msps 流稳定性。
 
 ### 4.2 安全串口操作注意
 - **严禁执行 `CONFIG SIGNALGROUP`、`freset` 或随意 `saveconfig`**：桌面复核 Unicore 官方命令手册确认，`CONFIG SIGNALGROUP` 属于 **Nebulas-IV（UM980/UM982）** 频组指令（且全频组均包含 B3I），在 UB482（Nebulas-II R3.00）上无只读查询且修改会**自动保存并可能重启**，无法回滚，故已**永久禁用**；`freset` 亦会抹除网络/串口配置。全程仅使用 `versiona/config/mask/mode/loglist/antennaa/bestposa` 等只读指令。

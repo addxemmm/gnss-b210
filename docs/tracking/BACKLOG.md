@@ -20,10 +20,10 @@
 
 ## 🎯 当前状态与立即可执行的下一步（Next Up）
 
-> **当前基线（2026-11-30 · Wave 5）**：Rust `272` / Backend `289` / Python `78` / Web `19` + CTest 全绿 · 代码 & 自检 **16/16** · GNSS-SDR **11/16** 静态 PASS + **9/11 @ 15 m/s** 动态 PASS + **M7-1 `GPS+GAL` 双链 PASS** + **M8-1 `--outage 90:105` 重捕 PASS** · Mi 10 BDS/GAL/GLO 静/动/900s/`3×10` TTFF **29/30 (96.7%)** 闭环 · **UB482 动态 3/3 PASS**（GPS `3.40 m` / B1I `6.31 m` / GLO `6.16 m` P95）· 45–80 dB 零观测，**实际稳定增益 85 dB（B1I 长跑 89.75 dB）** · **`NO_TX`**。
+> **当前基线（2026-11-30 · Wave 6）**：Rust `273` / Backend `317` / Python `91` / Web `19` + CTest 全绿 · UB482 动态 3/3（P95 GPS `3.40` / B1I `6.31` / GLO `6.16 m`）· 900 s 高速 GPS/B1I PASS（GLO 位置 PASS、`uf=4`）· B1I/Multi L1 遮挡 `reacq 2.0 s` · 200 m 爬坡 Up P95 `9.38/8.20 m` · 副频 B3I/B2I/L2C 均 0 观测 · 宽带 `B1I+GPS+GAL` 代码/离线 IQ 完成（22 星、`clipped 0`），真机 25/20.46 Msps 因 underflow 未锁定 · **`NO_TX`**。
 
 1. **`[M7-2 · P1 · 剩余]`** UB482 动态 3/3、900 s 高速 GPS/B1I、`Multi L1` 带 E1 已完成；剩余 **副频交接**（`B1I→B3I/B2I`、`L1→L2C`）与 **GAL-only 动态**。
-2. **`[M8-2 · P2 · 剩余]`** UB482 GPS 遮挡 210–230 s 已 PASS（丢锁 21 历元、`reacp 2.0 s`、post P95 `2.20 m`）；Mi 10 需改用 **B1I 或 Multi L1** 遮挡轮，生成 `dual_rx_report.py` 双机对比报告；可选 `B1I+L1+E1` 宽带合播。
+2. **`[M8-2 · P2 · 剩余]`** UB482 GPS 遮挡 210–230 s 已 PASS（丢锁 21 历元、`reacq 2.0 s`、post P95 `2.20 m`）；Mi 10 需改用 **B1I 或 Multi L1** 遮挡轮，生成 `dual_rx_report.py` 双机对比报告；可选 `B1I+L1+E1` 宽带合播。
 3. **`[M4-2b · P2 · 物理衰减回环]`** 待用户亲手确认 `TX0 → ≥40 dB 衰减 + DC Block → RX0` 后，运行 `python/loopback_cal.py --execute --confirm-attenuated-loopback --out-json cal/b210_2548123.json`。
 
 ---
@@ -45,6 +45,7 @@
 | **`M4-2a`** · 回环校准工具与安全锁 | ✅ **PASS（离线+单测）** | `python/loopback_cal.py`（8 频段 dry-run、`--confirm-attenuated-loopback` 硬件锁、纯 Python FFT/ppm 测算）+ 3 mock/offline 单测 |
 | **`M7-2`** · 增益抽检 + UB482 动态 3/3 + Multi L1 带 E1 | ✅ **动态完成（真发）** | `gain=45/50/65/75/80` 零观测→**85 dB 稳定**（B1I 900 s `89.75 dB`）；GPS/B1I/GLO 城市动态 P95 `3.40/6.31/6.16 m`（3D `14.98/7.44/7.21 m`，速度 `0.85/0.72/0.84 m/s`）；900 s 高速 GPS `18.1 km/1.53 m`、B1I `18.1 km/2.86 m`，`uf=0`；Multi L1 `used=15`、GAL `GAGSV 3` 星、缓存 `GALEPHEMA=4` |
 | **`M8-2`** · UB482 动态隧道遮挡 | ✅ **UB482 PASS（真发）** | GPS L1 `outage 210–230 s`：丢锁 **21** 历元、`reacq_s=2.0 s`、post P95 `2.20 m` / 3D `8.73 m`、`uf=0`；Mi 10 GPS 受 HAL 限制，双机轮次留待 B1I/GAL |
+| **Wave 6** · 遮挡/900 s/爬坡/副频/宽带 | 🟡 **大部分 PASS，宽带真机止损** | B1I+Multi L1 遮挡均 `reacq 2.0 s`；爬坡 30/50 m/s Up P95 `9.38/8.20 m`、`uf=0`；GLO 900 s 位置 PASS 但 `uf=4`；`B1I→B3I/B2I`、`L1→L2C` 副频 0 观测；宽带 22 星离线 `clipped 0`，真机 25/20.46 Msps `uf=8/3` 未锁定 |
 | **`UI-1`** · 任务台信号真值联动 | ✅ **PASS（web 19 单测）** | `lib/signalScope.ts` 分离「正在发射 / 下次发射」；状态栏 + 信号卡 + 发射坞以 `QuickSession.signal+mode` 为准；星座瓦片「发射中」标记 + 信号下拉仅列当前星座信号（与瓦片严格联动）；刷新/跨页启动不再误显示默认 `GPS L1 C/A` |
 
 ---

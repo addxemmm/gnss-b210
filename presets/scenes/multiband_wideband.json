@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "multiband_wideband",
+  "name": "Single-B210 Wideband B1I + GPS L1 + Galileo E1",
+  "mode": "static",
+  "signal": "Multi Wideband (BDS+GPS+GAL)",
+  "fs_hz": 25000000,
+  "mcr_hz": 50000000,
+  "center_freq_hz": 1568259000,
+  "b1i_offset_hz": -7161000,
+  "l1_e1_offset_hz": 7161000,
+  "cn0_dbhz": 45.0,
+  "gain_db": 85.0,
+  "loop": true,
+  "max_sat": 8,
+  "gal_max_sat": 6,
+  "bds_max_sat": 8,
+  "fallback": {
+    "fs_hz": 20460000,
+    "mcr_hz": 40920000
+  },
+  "notes": "M8-3: 1568.259 MHz centre, 22 channels, clipped=0 offline. Real TX at 25 Msps showed underflows=8 and 20.46 Msps showed 3; verify USB3/stream stability before claiming a lock."
+}

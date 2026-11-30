@@ -149,6 +149,34 @@ python python\receiver_probe.py ub482 --replay out\ub482_dyn\tunnel.nmea `
 - B210 经屏蔽箱/≥40 dB 衰减 + DC Block 接 UB482 `ANT1` 时：`gain=45/50/65/75/80 dB` **均 0 观测**；`85 dB` 才稳定跟踪，B1I 900 s 长跑用 `89.75 dB`。
 - 每次换信号/重发前先 `reset`（非破坏性）+ 70 s 预热；若整轮 0 观测，先查 `gain` 与 `reset`，不要改协议。
 - 动态验收统一 `loop=true` 并确认 `/quick/status` 的 `stream_storage == "shm"`、结束后 `tx.log underflows == 0`。
+- 长时串口采集用 `--serial-chunk-s 240`（自动分段重开 Prolific 端口），避免 ~300 s 级阻塞。
+
+### 3.6 Mi 10 轻量旁路（`python/phone_sidecar.py`）
+
+```powershell
+# 不 reboot、不需要 truth.csv；手机离线时返回 connected=false 且退出 0
+python python\phone_sidecar.py --seconds 15 --json-out out\sidecar.json
+python python\phone_sidecar.py --watch --interval 30
+python python\phone_sidecar.py --log out\phone_wave6\b1i_tunnel   # 离线汇总已拉取日志
+```
+
+输出 `rf_effective`、各星座 used/visible、C/N0 中位/最大、已解星历星座。发射轮次中建议在 TX 开始 60 s 后启动 15 s 快照，给手机留出捕获时间。
+
+### 3.7 三维爬坡与宽带合播（Wave 6）
+
+```powershell
+# 200 m 平滑爬坡（smootherstep，零一/二阶导数连续）
+python python\dynamic_trajectory.py --lat -1.2864 --lon 36.8172 --alt 1795 `
+  --duration 420 --static-s 60 --speed 30 --climb-m 200 --out out\climb30.csv
+
+# 单 B210 宽带：B1I + GPS L1 + Galileo E1（1568.259 MHz，25 Msps / MCR 50）
+target/release/gnss-sim --rinex nav.rnx --start 2026-11-30T09:00:00Z --duration 120 `
+  --fs 25000000 --freq 1568259000 --beidou --galileo --with-gps --wideband-b1i-l1 `
+  --bds-max-sat 8 --gal-max-sat 6 --max-sat 8 --retime --out /tmp/wb
+```
+
+- 宽带离线验收：`clipped=0`、双群 FFT 峰（±7.161 MHz）峰-噪裕度 >15 dB；真机若 25 Msps `underflows>0`，回退 `20.46 Msps / MCR 40.92`。
+- 爬坡轮评分额外看 `truth.p95_up_m`；速度 RMSE 采用接收机 1 Hz 区间的 truth 均值，`truth.speed_lag_median_s` 用于诊断走停切换的 RMC 滞后。
 
 ---
 

@@ -4,6 +4,62 @@
 
 ---
 
+## -0.4 2026-11-30 Wave 6 · UB482 遮挡/900 s/爬坡/副频 + 宽带三星座（`NO_TX` 收尾）
+
+全程 `gain=85 dB`（B1I 长跑 89.75 dB）、`loop=true`、`stream_storage=shm`；每轮前 `reset` + 70 s 预热；每轮结束 `quick/stop` 并确认 `NO_TX`。评分命令同 Wave 5，遮挡轮追加 `--expect-outage 210:230`。
+
+### -0.4.1 隧道遮挡重捕（210–230 s）
+
+| 信号 | `underflows` | matched | 位移 | P50 | P95 h | P95 3D | 速度 RMSE | 丢锁/gap | `reacq_s` | 结论 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **BeiDou B1I** | **0** | 363 | 1243 m | 1.47 | **7.05 m** | 11.22 m | 0.94 m/s | 21 历元 | **2.0 s** | ✅ |
+| **Multi L1 (GPS+GAL)** | **0** | 399 | 1243 m | 1.01 | **1.78 m** | 10.09 m | 0.78 m/s | 21 历元 | **2.0 s** | ✅ |
+
+- 双机报告：`out/ub482_wave6/dual_{b1i,ml1}_tunnel.md`；Mi 10 旁路 C/N0 max 45.3 / 45.6 dB-Hz（BDS 9 星、GPS 12+GAL 4），但 `used=0`（旁路 15 s 太短/未出定位，仅作 RF 印证）。
+
+### -0.4.2 900 s 高速 GLO G1（10 Msps / 25 m/s）
+
+| 轮次 | `underflows` | matched | 位移 | P95 h | P95 3D | 速度 RMSE | 结论 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| r1 | **13** | 528 | 18 123 m | 4.03 m | 4.54 m | 0.19 m/s | 🟡 位置 PASS、uf 不达标 |
+| r2 | **4** | 790 | 18 123 m | **2.96 m** | 8.23 m | 0.15 m/s | 🟡 位置 PASS、uf 不达标 |
+
+- 两次 10 Msps 长跑均在 70 s 分块流中出现少量 underflow（r1 13、r2 4），按 uf=0 门禁**未通过**；UB482 位置/速度精度正常。Mi 10 旁路在该轮未收到 GLO（仅环境 GPS，C/N0 28–31），不阻断。
+- 至此 UB482 主频 900 s：GPS ✅（uf0）、B1I ✅（uf0）、GLO 🟡（位置 PASS/uf>0）。
+
+### -0.4.3 三维爬坡 + 高动态（`--climb-m 200`，平滑 5 阶）
+
+| 轮次 | 速度 | `underflows` | matched | 位移 | P95 h | P95 3D | **Up P95** | 速度 RMSE | 结论 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| climb30 | 30 m/s | **0** | 400 | 7 988 m | 1.34 m | 9.46 m | **9.38 m** | 0.17 m/s | ✅ |
+| climb50 | 50 m/s | **0** | 350 | 9 218 m | 1.56 m | 8.33 m | **8.20 m** | 0.33 m/s | ✅ |
+
+- Up 误差保持 ~8–9 m（未随 200 m 爬升发散），证明高程跟踪正常；`dynamic_trajectory.py --climb-m` 使用零一/二阶导数的 smootherstep，单测验证无加速度跳变。
+
+### -0.4.4 UB482 副频交接（gain 85，主频稳定后）
+
+| 配对 | 主频观测 | gap | 副频观测 | 结论 |
+|---|---:|---:|---:|---|
+| `b1i-b3i` | 20 历元 / 9 星 | 8.85 s | **0** | ⛔ B3I 不可用 |
+| `b1i-b2i` | 20 历元 / 5 星 | 20.71 s | **0** | ⛔ B2I 不可用 |
+| `l1-l2c` | 21 历元 / 12 星 | 30.92 s | **0** | ⛔ L2C 不可用 |
+
+- `ub482_handover.py` 新增 `--gain`（默认 85）；三次均只用只读 `OBSVMA`，未改配置。
+
+### -0.4.5 `Multi L1 (GPS+GAL+QZSS)` 动态（Nairobi）
+
+- 带 `qzss_ignore_health=true` 才能生成；UB482 仅 **11 个定位历元**（P95 2.46 m / 3D 10.64 m，HDOP 0），全程 **无 `$GQGSV`、无 `#GPSEPHEMA` PRN34/35**。
+- 不带 `ignore-health` 时生成器直接失败：`no healthy QZSS satellites above 5.0 deg elevation at the start time`。
+- 结论：Nairobi/该星历下 QZSS 不可见且不健康，加入 QZSS 会破坏持续 PVT；UB482 未同步跟踪 QZSS。
+
+### -0.4.6 宽带 `B1I + GPS L1 + GAL E1`（M8-3）
+
+- **离线生成（NO_TX）**：`--wideband-b1i-l1`、中心 `1568.259 MHz`、`fs=25 Msps`、120 s，22 星（8 BDS + 8 GPS + 6 GAL），`clipped=0`；FFT 双峰位于 `-7.03 / +6.35 MHz`（搜索窗内），峰-噪裕度 **17.5 dB**。
+- **真机**：25 Msps 一轮 `underflows=8`；回退 20.46 Msps/40.92 MHz 一轮 `underflows=3`。两轮 UB482 均 `GGA quality=0 / visible=0`，Mi 10 旁路 0 星；按 2 次止损停止。
+- **离线解调旁证**：5 Msps 频移+IIR 抽取文件在 GNSS-SDR 上仍 0 捕获（频谱与 Python 相关峰存在但 GNSS-SDR 未解），该离线链路判定为**未闭环**；不据此声称 PASS。
+- 结论：Rust/Backend/Web 能力已落地，真机锁定受 20–25 Msps TX underflow / 射频链路阻塞，留待 M8-3 继续排查。
+
+---
 ## -0.5 2026-11-30 Wave 5 · UB482 动态 3/3 · 900 s 高速 · Multi L1 带 E1 · 隧道遮挡（真发，`NO_TX` 收尾）
 
 全程 `loop=true`、`stream_storage=shm`，每轮 `POST /api/v1/quick/stop` 后确认 `pgrep -a gnss-tx` 为空；FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`。UB482 `COM5 @ 115200` 接 `ANT1`，B210 TX 经屏蔽箱/≥40 dB 衰减链 + DC Block。评分统一使用
