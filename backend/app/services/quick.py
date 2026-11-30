@@ -830,6 +830,8 @@ def _generate_live_chunk(
         cmd += ["--beidou-b3i"]
     if params.get("no_gps"):
         cmd += ["--no-gps"]
+    if params.get("wideband_b1i_l1"):
+        cmd += ["--wideband-b1i-l1"]
     if params.get("retime"):
         cmd += ["--retime", "--retime-to", str(params["start"])]
     for lo, hi in _clip_outage_windows(
