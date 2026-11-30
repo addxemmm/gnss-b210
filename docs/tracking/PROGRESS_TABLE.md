@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-30` · 基线提交：`f7adad9` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-30` · 基线提交：`41e4102` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -61,6 +61,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-11-30 | UI · 任务台信号真值联动与定向切换 | web + Vitest | ✅ 新增 lib/signalScope.ts：状态栏/信号卡/发射坞一律以 QuickSession.signal+mode 为准，修复「实际发 BeiDou B1I、全屏仍显示 GPS L1 C/A」；running 时按 session.id 同步一次选择器，星座瓦片叠加绿色「发射中」标记，下拉改为按星座分组的全量信号列表（可搜索、一步直达），会话结束后显示「最近任务」并可一键载入；npm test 19 passed + build OK |
 | 2026-11-30 | Track A (M7-1 / M8-1 / M4-2a) 全栈交付与离线实测 | NO_TX 全栈 + GNSS-SDR | ✅ M7-1（1575.42 MHz GPS+GAL 双链 PASS：3714 PVT/33.5 m & 3708 PVT/30.7 m，clipped=0）；✅ M8-1（--outage 90:105 停滞期 0 定位、出窗口重捕 4732 历元/31.4 m + dual_rx_report.py）；✅ M4-2a（loopback_cal.py 硬件衰减确认锁 + 纯 Python FFT/ppm）；Rust 272 / Backend 289 / Python 71 / Web 14 全绿 |
 | 2026-11-29 | M4-1b · 平滑轨迹重跑 5 信号 | GNSS-SDR 离线动态 | ✅ BDS B1I（1232 m / 78.4 m）、GAL E5A（1843 / 22.2）、GPS L2C（1868 / 40.8）PASS；GPS L5/BDS B3I 15 m/s 仍 FAIL，8 m/s 对比末点 26.2/21.6 m、偏差 <25 m；严格 15 m/s 9/11，未放宽门禁 |
 | 2026-11-29 | M5-2 · HackrfSink 条件编译 | C++ / CMake / CTest | ✅ sc16→sc8 纯函数 + 5 边界断言；HackrfSink 仅在 GNSS_TX_ENABLE_HACKRF=ON 且有 libhackrf 时编译；默认 UHD 构建与 --driver uhd 零回归；无库时 --driver hackrf 明确提示 |

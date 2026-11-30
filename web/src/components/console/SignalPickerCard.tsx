@@ -10,6 +10,13 @@ const { Text } = Typography
 export type SignalPickerCardProps = {
   mode: SceneMode
   signal: string
+  /** A session is on the air right now. */
+  running?: boolean
+  /** Signal actually being transmitted, when `running`. */
+  runningSignal?: string | null
+  runningMode?: SceneMode | null
+  /** Signal of the last finished session (undefined/null when none). */
+  lastSignal?: string | null
   caps: GnssCapabilities | null
   profiles: Record<string, SignalProfile>
   activeProfile?: SignalProfile
@@ -24,6 +31,7 @@ export type SignalPickerCardProps = {
   defaultEph?: EphemerisMeta | null
   profileApplied: string | null
   onChangeSignal: (sig: string) => void
+  onSyncSignal?: (sig: string) => void
   onApplyProfile: (sig: string) => void
   onOpenDefaults: () => void
   onOpenSettings: () => void
@@ -33,6 +41,9 @@ export type SignalPickerCardProps = {
 export default function SignalPickerCard({
   mode,
   signal,
+  running = false,
+  runningSignal = null,
+  lastSignal = null,
   caps,
   profiles,
   activeProfile,
@@ -47,6 +58,7 @@ export default function SignalPickerCard({
   defaultEph,
   profileApplied,
   onChangeSignal,
+  onSyncSignal,
   onApplyProfile,
   onOpenDefaults,
   onOpenSettings,
@@ -89,7 +101,11 @@ export default function SignalPickerCard({
       'GPS',
     [implementedSignals, signal, signalGroups],
   )
-  const activeGroup = signalGroups.find((g) => g.system === activeSystem)
+  const liveSystem = useMemo(
+    () =>
+      implementedSignals.find((s) => `${s.system} ${s.signal}` === runningSignal)?.system ?? null,
+    [implementedSignals, runningSignal],
+  )
 
   const capabilitiesTooltip = useMemo(() => {
     if (!caps || caps.signals.length === 0) {
@@ -123,25 +139,59 @@ export default function SignalPickerCard({
           <ExperimentOutlined style={{ color: '#2563eb' }} />
           <Text strong>{mode === 'static' ? '静态定位模拟' : '路径运动模拟'}</Text>
         </Space>
-        <Tooltip title={capabilitiesTooltip}>
-          <Tag
-            color={signalImplemented || !caps ? 'blue' : 'orange'}
-            style={{ marginInlineEnd: 0, cursor: 'help' }}
-          >
-            {signal}
+        {running ? (
+          <Tag color="success" className="signal-live-tag">
+            <span className="live-dot" />
+            {runningSignal ?? signal}
           </Tag>
-        </Tooltip>
+        ) : (
+          <Tooltip title={capabilitiesTooltip}>
+            <Tag
+              color={signalImplemented || !caps ? 'blue' : 'orange'}
+              style={{ marginInlineEnd: 0, cursor: 'help' }}
+            >
+              {signal}
+            </Tag>
+          </Tooltip>
+        )}
       </Space>
+
+      {running ? (
+        <div className="signal-scope-hint live">
+          <span className="scope-live">
+            <span className="live-dot" />
+            正在发射
+          </span>
+          <span className="scope-signal mono-num">{runningSignal ?? signal}</span>
+          <span className="scope-note">下方为下次发射配置</span>
+        </div>
+      ) : lastSignal && lastSignal !== signal ? (
+        <div className="signal-scope-hint">
+          <span>
+            最近任务 <b className="mono-num">{lastSignal}</b>
+          </span>
+          <Button
+            type="link"
+            size="small"
+            className="scope-link"
+            onClick={() => onSyncSignal?.(lastSignal)}
+          >
+            载入该信号
+          </Button>
+        </div>
+      ) : null}
 
       <div className="constellation-picker">
         {signalGroups.map((g) => {
           const active = g.system === activeSystem
+          const live = running && liveSystem === g.system
           const current = active ? signal.slice(g.system.length + 1) : ''
           return (
             <button
               key={g.system}
               type="button"
-              className={`constellation-tile ${active ? 'active' : ''}`}
+              aria-pressed={active}
+              className={`constellation-tile ${active ? 'active' : ''} ${live ? 'live' : ''}`}
               onClick={() => {
                 if (!active && g.signals[0]) {
                   onChangeSignal(`${g.system} ${g.signals[0].signal}`)
@@ -149,6 +199,7 @@ export default function SignalPickerCard({
               }}
               title={active ? signal : `切换到 ${g.label}`}
             >
+              {live && <span className="tile-live-badge">发射中</span>}
               <span className="constellation-head">
                 <span className={`signal-dot ${g.dot}`} />
                 <span className="constellation-name">{g.label}</span>
@@ -167,21 +218,35 @@ export default function SignalPickerCard({
         style={{ width: '100%', marginTop: 6 }}
         value={signal}
         onChange={onChangeSignal}
-        options={(activeGroup?.signals ?? []).map((s) => {
-          const key = `${s.system} ${s.signal}`
-          const p = profiles[key]
-          return {
-            value: key,
-            label: (
-              <Space size={6}>
-                <b>{s.signal}</b>
-                <span className="constellation-option-meta mono-num">
-                  {p ? `${fmtRateMsps(p.fs)} · ${p.gain} dB` : `${s.freq_mhz} MHz`}
-                </span>
-              </Space>
-            ),
-          }
-        })}
+        showSearch
+        filterOption={(input, option) =>
+          String((option as { value?: unknown } | undefined)?.value ?? '')
+            .toLowerCase()
+            .includes(input.trim().toLowerCase())
+        }
+        options={signalGroups.map((g) => ({
+          label: (
+            <span className="constellation-group">
+              <span className={`signal-dot ${g.dot}`} />
+              <span>{g.label}</span>
+            </span>
+          ),
+          options: g.signals.map((s) => {
+            const key = `${s.system} ${s.signal}`
+            const p = profiles[key]
+            return {
+              value: key,
+              label: (
+                <Space size={6}>
+                  <b>{s.signal}</b>
+                  <span className="constellation-option-meta mono-num">
+                    {p ? `${fmtRateMsps(p.fs)} · ${p.gain} dB` : `${s.freq_mhz} MHz`}
+                  </span>
+                </Space>
+              ),
+            }
+          }),
+        }))}
       />
 
       <div className="signal-summary">

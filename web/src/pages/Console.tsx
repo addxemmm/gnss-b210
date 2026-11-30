@@ -53,6 +53,7 @@ import {
 } from '../lib/api'
 import { capabilityIssues, parseOutageWindows } from '../lib/deviceCapabilities'
 import { fmtRateMsps, QUICK_STATE_META, toLocalInput, isoFromLocal } from '../lib/format'
+import { describeSignalScope, isTxActive } from '../lib/signalScope'
 import ConsoleMap, {
   type QueueSegment,
   type RoutePlan,
@@ -193,9 +194,11 @@ export default function Console() {
   const point = staticPoint ?? DEFAULT_POINT
   const session: QuickSession | null = status?.session ?? null
   const sessionState = session?.state
-  const running = ['queued', 'generating', 'starting_tx', 'transmitting'].includes(
-    sessionState ?? '',
+  const signalScope = useMemo(
+    () => describeSignalScope(session, signal, mode),
+    [session, signal, mode],
   )
+  const running = signalScope.active
   const clock = useClock(true)
 
   const currentSegment = useMemo<QueueSegment | null>(() => {
@@ -346,6 +349,17 @@ export default function Console() {
     if (autoSignalProfile) applyProfile(value, true)
   }
 
+  // A page reload (or a task started from another page) must not keep showing the
+  // saved default signal while a different one is on the air. Follow the session
+  // once per session id; later manual changes stay untouched (queued next launch).
+  const syncedSession = useRef<string | null>(null)
+  useEffect(() => {
+    if (!running || !session?.signal) return
+    if (syncedSession.current === session.id) return
+    syncedSession.current = session.id
+    if (session.signal !== signal) setSignal(session.signal)
+  }, [running, session?.id, session?.signal, signal])
+
   useEffect(() => {
     if (!autoSignalProfile || !activeProfile || lastProfileSignal.current === signal) return
     lastProfileSignal.current = signal
@@ -406,7 +420,10 @@ export default function Console() {
 
   useEffect(() => {
     const configured = status?.defaults?.defaults?.signal
-    if (configured) setSignal(configured)
+    // A live session owns the picker (see the session-sync effect above): the
+    // saved default must not snap the card back to GPS mid-transmission.
+    if (!configured || isTxActive(sessionState)) return
+    setSignal(configured)
   }, [status?.defaults?.defaults?.signal])
 
   useEffect(() => {
@@ -786,7 +803,7 @@ export default function Console() {
             }
             text={
               <span className="status-label">
-                {mode === 'static' ? '静态定位' : '路径运动'} · {signal}
+                {signalScope.label}
               </span>
             }
           />
@@ -858,6 +875,10 @@ export default function Console() {
         <SignalPickerCard
           mode={mode}
           signal={signal}
+          running={signalScope.active}
+          runningSignal={signalScope.liveSignal}
+          runningMode={signalScope.liveMode}
+          lastSignal={signalScope.lastSignal}
           caps={caps}
           profiles={profiles}
           activeProfile={activeProfile}
@@ -872,6 +893,7 @@ export default function Console() {
           defaultEph={defaultEph}
           profileApplied={profileApplied}
           onChangeSignal={changeSignal}
+          onSyncSignal={changeSignal}
           onApplyProfile={(sig) => applyProfile(sig, true)}
           onOpenDefaults={openDefaults}
           onOpenSettings={() => setPage('settings')}

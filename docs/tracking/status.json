@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-30",
-  "git_baseline": "f7adad9",
+  "git_baseline": "41e4102",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -12,7 +12,7 @@
     "rust": 272,
     "backend": 289,
     "python": 71,
-    "web": 14
+    "web": 19
   },
   "signals": [
     {
@@ -579,6 +579,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-30",
+      "item": "UI · 任务台信号真值联动与定向切换",
+      "mode": "web + Vitest",
+      "result": "✅ 新增 lib/signalScope.ts：状态栏/信号卡/发射坞一律以 QuickSession.signal+mode 为准，修复「实际发 BeiDou B1I、全屏仍显示 GPS L1 C/A」；running 时按 session.id 同步一次选择器，星座瓦片叠加绿色「发射中」标记，下拉改为按星座分组的全量信号列表（可搜索、一步直达），会话结束后显示「最近任务」并可一键载入；npm test 19 passed + build OK"
+    },
     {
       "date": "2026-11-30",
       "item": "Track A (M7-1 / M8-1 / M4-2a) 全栈交付与离线实测",

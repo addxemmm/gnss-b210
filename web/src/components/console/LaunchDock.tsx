@@ -165,6 +165,11 @@ export default function LaunchDock({
               <Space>
                 {sessionState === 'transmitting' && <span className="live-dot" />}
                 <Text strong>{st.text}</Text>
+                {session?.signal ? (
+                  <Tag color="green" style={{ marginInlineEnd: 0 }}>
+                    {session.signal}
+                  </Tag>
+                ) : null}
                 {isLive && session?.stream_storage === 'shm' ? (
                   <Tag color="green" style={{ marginInlineEnd: 0 }}>
                     SHM tmpfs
@@ -276,6 +281,7 @@ export default function LaunchDock({
                     ? `持续任务 · 共 ${session.chunks_generated ?? 0} 段`
                     : `任务 ${session.job_id}`}{' '}
                   · 模式 {session.mode === 'static' ? '静态定位' : '路径运动'}
+                  {session.signal ? ` · ${session.signal}` : ''}
                   {session.artifacts?.length ? ` · ${session.artifacts.length} 个产物` : ''}
                   {!session.live && genElapsed > 0 ? ` · 生成 ${genElapsed.toFixed(0)} s` : ''}
                 </Text>
