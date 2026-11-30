@@ -111,6 +111,45 @@ python python/receiver_probe.py ub482 --seconds 30 `
   - `#ANTENNAA` 显示 `OFF,OFF,OFF,0` 时若使用无源传导线属正常，应观察 `#OBSVMA` 是否出现伪距观测及 `$G*GSV` C/N0；
   - 若 `#GLOEPHEMA` / `#GALEPHEMA` 已更新至本次仿真 `toe` 但 `OBSVMA=0`，说明射频与解调门限未同步成测距观测，应保留完整 `--save` 原日志以便协议层对比分析。
 
+### 3.3 UB482 动态真值评分（离线回放 / 实时采集）
+
+`receiver_probe.py ub482` 会把同一秒 `$G*GGA`（经纬高/质量/星数）与 `$G*RMC`（日期/航速 knots→m/s/航向）融合为逐历元 `fix_samples`；RMC 缺日期时用 `truth.csv` 首历元日期锚定并处理跨日。
+
+```powershell
+# 停发后，从服务器拉 runs/live_<id>/truth.csv，再离线评分（推荐，零射频）
+python python\receiver_probe.py ub482 `
+  --replay out\ub482_dyn\gps.nmea --truth out\ub482_dyn\gps_truth.csv `
+  --min-displacement-m 800 --min-matched 200 `
+  --truth-tolerance-m 30 --truth-speed-tolerance-mps 1.5 `
+  --json-out out\ub482_dyn\gps.json
+
+# 实时串口采集（必须 reset + 预热；增益按 3.5 实测门限）
+python python\receiver_probe.py ub482 --serial COM5 --seconds 120 --cold-reset `
+  --truth runs\live_xxx\truth.csv --json-out out\ub482_dyn\live.json
+```
+
+- `--json-out` 的 `truth` 字段：`matched`、`displacement_m`、`p50_horizontal_m`、`p95_horizontal_m`、`max_horizontal_m`、`last_horizontal_m`、`p95_3d_m`、`last_3d_m`、`speed_rmse_mps`、`max_speed_error_mps`、`outage_gap_epochs`、`reacq_s`，以及逐门禁 `gates`。
+- 门禁：`matched ≥ --min-matched`、`displacement_m ≥ --min-displacement-m`、`P95 h ≤ 15 m`（`--p95-tolerance-m`）、`P95 3D ≤ 30 m`（`--p95-3d-tolerance-m`）、`speed RMSE ≤ --truth-speed-tolerance-mps`。
+- 速度比较使用 truth 在接收机当前 1 Hz 观测区间内的均值（`speed_window_mps`），避免 RMC 1 s 平滑在走停切换处产生虚假大误差。
+- `dual_rx_report.py` 会优先读取 `ub482.truth` 的 P95/3D/位移/速度 RMSE 生成动态对比表。
+
+### 3.4 隧道遮挡与热重捕（`--expect-outage`）
+
+```powershell
+python python\receiver_probe.py ub482 --replay out\ub482_dyn\tunnel.nmea `
+  --truth out\ub482_dyn\tunnel_truth.csv --expect-outage 210:230 `
+  --min-displacement-m 800 --min-matched 200 --json-out out\ub482_dyn\tunnel.json
+```
+
+- `outage_gap_epochs` 为跨遮挡窗的最大连续缺失 1 Hz 历元数；`reacq_s` 为窗口结束到首个有效定位的秒数（目标 ≤ 15 s）；`outage_fix_epochs` 统计窗内残留定位（应为 0 或窗口边界单历元）。
+- 发射侧必须 `outage_windows: [{"start_s": 210, "end_s": 230}]` + `loop=true`；结束后检查 `tx.log underflows=0`。
+
+### 3.5 增益链路门限（2026-11-30 实测）
+
+- B210 经屏蔽箱/≥40 dB 衰减 + DC Block 接 UB482 `ANT1` 时：`gain=45/50/65/75/80 dB` **均 0 观测**；`85 dB` 才稳定跟踪，B1I 900 s 长跑用 `89.75 dB`。
+- 每次换信号/重发前先 `reset`（非破坏性）+ 70 s 预热；若整轮 0 观测，先查 `gain` 与 `reset`，不要改协议。
+- 动态验收统一 `loop=true` 并确认 `/quick/status` 的 `stream_storage == "shm"`、结束后 `tx.log underflows == 0`。
+
 ---
 
 ## 4. 高级离线验证、双机对表与 B210 回环校准（`M7-1` / `M8-1` / `M4-2a`）
@@ -119,12 +158,12 @@ python python/receiver_probe.py ub482 --seconds 30 `
    - 使用 `gnss-sim --galileo --with-gps --fs 5000000 --retime ...` 合成同一份 1575.42 MHz 复合 IQ，随后分别跑 `scripts/validate_iq.sh <iq> --signal GPS_L1CA --fs 5000000` 与 `--signal GAL_E1 --fs 5000000`，要求双接收链均输出 PVT 且 3D 误差 ≤100 m（验证完删除 `/tmp` 下 IQ）。
 2. **`M8-1` 隧道遮挡与重捕获离线验证**：
    - 使用 `gnss-sim --duration 180 --fs 5000000 --outage 90:105 ...` 合成含遮挡段 IQ，跑 `scripts/validate_iq.sh` 检查 `[0, 90) s` 首次定位、`[90, 105) s` 期间零 PVT、以及 `>105 s` 热重捕获恢复定位。
-3. **`M8-1` 双接收机横向对比报告（`python/dual_rx_report.py`）**：
+3. **`M8-1`/`M8-2` 双接收机横向对比报告（`python/dual_rx_report.py`）**：
    ```powershell
-   python python/dual_rx_report.py --phone out\phone.json --ub482 out\ub482.json `
-     --truth-lat 31.2304 --truth-lon 121.4737 --truth-alt 10 `
+   python python/dual_rx_report.py --phone out\phone_dyn\glo.json --ub482 out\ub482_dyn\glo.json `
      --out-json out\dual_rx.json --out-md out\dual_rx.md
    ```
+   UB482 报告含 `truth` 时自动输出动态表（matched / 位移 / P50 / P95 / P95 3D / 速度 RMSE / reacq）。
 4. **`M4-2a` B210 TX→RX 回环校准（`python/loopback_cal.py`）**：
    - 默认运行仅输出 8 频段 `dry_run` 计划或用 `--input-iq <file.iq>` 离线测算单音功率 (`dBFS`)、SNR 与时钟频偏 (`ppm`)；
    - **硬件实操安全门禁**：仅当用户亲手确认 **`TX0 → ≥40 dB 固定衰减 + DC Block → RX0`** 物理链路且通过 FPGA MD5 (`f8a3511c7a2a5d13ed07a494b49c874e`) 校验时，才允许传 `--execute --confirm-attenuated-loopback`。

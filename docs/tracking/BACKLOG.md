@@ -20,10 +20,10 @@
 
 ## 🎯 当前状态与立即可执行的下一步（Next Up）
 
-> **当前基线（2026-11-30 · `41e4102`+）**：Rust `272` / Backend `289` / Python `71` / Web `19` + CTest 全绿 · 代码 & 自检 **16/16** · GNSS-SDR **11/16** 静态 PASS + **9/11 @ 15 m/s** 动态 PASS + **M7-1 `GPS+GAL` 双链 PASS**（GPS `33.5 m` / GAL `30.7 m`）+ **M8-1 `--outage 90:105` 重捕 PASS**（post-outage `4732` 历元、`31.4 m`）· Mi 10 BDS/GAL/GLO 静/动/900s/`3×10` TTFF **29/30 (96.7%)** 闭环 · UB482 **3/16** 主频 PASS · **Track A (`M7-1`、`M8-1`、`M4-2a`) 已全部完成（`NO_TX`）** · 任务台信号真值/定向切换 UI 已修复。
+> **当前基线（2026-11-30 · Wave 5）**：Rust `272` / Backend `289` / Python `78` / Web `19` + CTest 全绿 · 代码 & 自检 **16/16** · GNSS-SDR **11/16** 静态 PASS + **9/11 @ 15 m/s** 动态 PASS + **M7-1 `GPS+GAL` 双链 PASS** + **M8-1 `--outage 90:105` 重捕 PASS** · Mi 10 BDS/GAL/GLO 静/动/900s/`3×10` TTFF **29/30 (96.7%)** 闭环 · **UB482 动态 3/3 PASS**（GPS `3.40 m` / B1I `6.31 m` / GLO `6.16 m` P95）· 45–80 dB 零观测，**实际稳定增益 85 dB（B1I 长跑 89.75 dB）** · **`NO_TX`**。
 
-1. **`[M7-2 · P1 · 屏蔽箱双机验收]`** 抽检 `45 dB` 新默认增益链路 C/N0；补齐 **UB482 动态路线验收**（GPS L1 / BDS B1I / GLO G1，对表 `truth.csv`）；验证 **`Multi L1 (GPS+GAL)` 合播**在 Mi 10 与 UB482 上的表现，并补测 UB482 `B1I→B3I/B2I` 与 `L1→L2C` 交接。
-2. **`[M8-2 · P2 · 屏蔽箱/宽带探索]`** 用 `--outage 120:150` 实测 Mi 10 + UB482 遮挡后热重捕并用 `python/dual_rx_report.py` 生成双机对比报告；可选探索 `1568.259 MHz` / `25–30 Msps` 数字搬移 `B1I+L1+E1` 宽带同发。
+1. **`[M7-2 · P1 · 剩余]`** UB482 动态 3/3、900 s 高速 GPS/B1I、`Multi L1` 带 E1 已完成；剩余 **副频交接**（`B1I→B3I/B2I`、`L1→L2C`）与 **GAL-only 动态**。
+2. **`[M8-2 · P2 · 剩余]`** UB482 GPS 遮挡 210–230 s 已 PASS（丢锁 21 历元、`reacp 2.0 s`、post P95 `2.20 m`）；Mi 10 需改用 **B1I 或 Multi L1** 遮挡轮，生成 `dual_rx_report.py` 双机对比报告；可选 `B1I+L1+E1` 宽带合播。
 3. **`[M4-2b · P2 · 物理衰减回环]`** 待用户亲手确认 `TX0 → ≥40 dB 衰减 + DC Block → RX0` 后，运行 `python/loopback_cal.py --execute --confirm-attenuated-loopback --out-json cal/b210_2548123.json`。
 
 ---
@@ -43,6 +43,8 @@
 | **`M7-1`** · 同频多星座合播 (`1575.42 MHz`) | ✅ **PASS（离线双链）** | Rust/CLI/Backend/Web 全链路（`Multi L1 (GPS+GAL)` & `Multi L1 (GPS+GAL+QZSS)`）；120 s 复合 IQ 过 GNSS-SDR `GPS_L1CA` (`33.5 m`) & `GAL_E1` (`30.7 m`) 双链 |
 | **`M8-1`** · 遮挡重捕 + 双机对比报告 | ✅ **PASS（离线实测）** | `--outage`（noise 连续 + 分块自动平移裁剪）+ Web 遮挡输入 + `dual_rx_report.py`；180 s `--outage 90:105` 验证停滞期 0 定位、出窗口重捕 `4732` 历元 (`31.4 m`) |
 | **`M4-2a`** · 回环校准工具与安全锁 | ✅ **PASS（离线+单测）** | `python/loopback_cal.py`（8 频段 dry-run、`--confirm-attenuated-loopback` 硬件锁、纯 Python FFT/ppm 测算）+ 3 mock/offline 单测 |
+| **`M7-2`** · 增益抽检 + UB482 动态 3/3 + Multi L1 带 E1 | ✅ **动态完成（真发）** | `gain=45/50/65/75/80` 零观测→**85 dB 稳定**（B1I 900 s `89.75 dB`）；GPS/B1I/GLO 城市动态 P95 `3.40/6.31/6.16 m`（3D `14.98/7.44/7.21 m`，速度 `0.85/0.72/0.84 m/s`）；900 s 高速 GPS `18.1 km/1.53 m`、B1I `18.1 km/2.86 m`，`uf=0`；Multi L1 `used=15`、GAL `GAGSV 3` 星、缓存 `GALEPHEMA=4` |
+| **`M8-2`** · UB482 动态隧道遮挡 | ✅ **UB482 PASS（真发）** | GPS L1 `outage 210–230 s`：丢锁 **21** 历元、`reacq_s=2.0 s`、post P95 `2.20 m` / 3D `8.73 m`、`uf=0`；Mi 10 GPS 受 HAL 限制，双机轮次留待 B1I/GAL |
 | **`UI-1`** · 任务台信号真值联动 | ✅ **PASS（web 19 单测）** | `lib/signalScope.ts` 分离「正在发射 / 下次发射」；状态栏 + 信号卡 + 发射坞以 `QuickSession.signal+mode` 为准；星座瓦片「发射中」标记 + 分组全量下拉一步直达；刷新/跨页启动不再误显示默认 `GPS L1 C/A` |
 
 ---

@@ -46,7 +46,7 @@
 | 一键工具 | `python/phone_validate.py` + `python/receiver_probe.py phone` |
 | 支持的独立信号 (4/16) | **GPS L1 C/A**、**Galileo E1**、**BeiDou B1I**、**GLONASS G1**（静/动全部 PASS） |
 | 不支持 / 受限 | G2 (1246)、B2I (1207)、L2C、E5b、B3I、L1C、B1C、B2b 手机无接收能力；QZSS 单系统 `eph=0`（GPS+QZSS 诊断出 3 used 不计入）；L5/E5a/B2a 单发未捕获（需双 SDR 主频辅助） |
-| **强制操作规程** | 1) 开启飞行模式 + 清 aiding；2) **切换星座前必须 `adb -s e03e3272 reboot`** 防止引擎卡在旧状态；3) 默认发射增益已由 85–89.75 dB 下调至 `gain=45 dB`，在屏蔽箱+≥40 dB 衰减链下首次运行需先抽检实收 C/N0 ≥ 42 dB-Hz |
+| **强制操作规程** | 1) 开启飞行模式 + 清 aiding；2) **切换星座前必须 `adb -s e03e3272 reboot`** 防止引擎卡在旧状态；3) ⚠️ 2026-11-30 实测 `gain=45 dB` 在现屏蔽箱/≥40 dB 链路下 UB482 与 Mi 10 均无可用信号，**实际稳定增益为 85 dB（B1I 长跑 89.75 dB）**，`45 dB` 默认值待回退或重新标定 |
 | **长批 USB 稳定性** | 2026-11-29 自动 30 轮冷启动中，约 8 次 `adb reboot` 后 Windows 端 `adb devices`/PnP 会消失（手机仍运行）。需人工重插数据线/重启手机；`ttff_runner.py` 连续 3 次 infra error 会中止，不可误判为 TTFF 失败 |
 
 ---
@@ -67,6 +67,14 @@
   - **暂未形成观测（已按止损暂停调参）**：Galileo E1（`5/20.46 Msps` 可解 `#GALEPHEMA` 但 55–85 s 预热 `OBSVMA=0`）、QZSS L1（#GPSEPHEMA 中解码 PRN 34/35 即 QZSS 194/195，120 s 预热仍 `OBSVMA=0`）、BeiDou B3I（20.46 Msps 85 s 仍 `OBSVMA=0`）。
   - **副频单发边界 (`M3-6`)**：B2I / G2 / E5b / L1 热身→L2C 单发 120 s 均输出 `OBSVMA=0`；下一步仅允许用主→副频短间隙交接工具或跨接收机对比，不再对 UB482 盲调。
 - **NVM 缓存与 `reset` 机制**：板卡断电重上电或执行 `reset` 时会重载保存在 NVM Flash 中的星历（实测 `GPS=17, QZS=2` 会随之恢复），`reset` 是**热/硬件重启而非彻底清零星历**。
+
+### 4.1b 2026-11-30 动态实测新增规律（增益 / reset / 合播）
+
+- **`gain=45 dB` 新默认在现链路不可用**：B210 经屏蔽箱/≥40 dB 衰减 + DC Block 接 `ANT1` 时，`gain=45/50/65/75/80 dB` 的 B1I 静态 80–150 s 均 **0 观测**（`OBSVMA=0`、GSV 0 星）；`gain=85 dB` 才出现 6–7 星跟踪（C/N0 34–37），`reset` + 70 s 预热后稳定 `SOL_COMPUTED`（C/N0 max 42.0 / avg 38.4）。**结论：本链路 UB482 动态至少 85 dB，B1I 900 s 长跑用 89.75 dB；45 dB 默认需重新标定链路或回退**。
+- **连续两轮之间必须 `reset`**：不做 `reset` 直接换信号重发时，UB482 可能整轮 0 观测（GPS 900 s、B1I 静态均复现）。`reset` 为非破坏性热重启，**仍严禁 `freset`/`saveconfig`/`CONFIG SIGNALGROUP`**。
+- **GPS 带起 GAL E1**：`Multi L1 (GPS+GAL)` 合播下，UB482 GGA `used=15`（GPS 12 + GAL 3）、`HDOP 0.6`，`$GAGSV` 出现 PRN 3/5/36，停发后 `#GALEPHEMA` 缓存 4 条；对比纯 GPS L1 的 `used=11 / HDOP 0.8 / P95 3.40 m`，合播提升到 `P95 2.27 m / 3D 4.97 m`。
+- **动态精度基线**：城市走停 450 s，GPS/B1I/GLO 的 P95 分别为 3.40 / 6.31 / 6.16 m，3D P95 14.98 / 7.44 / 7.21 m；900 s 25 m/s 高速 GPS 18.1 km P95 1.53 m、B1I 18.1 km P95 2.86 m（gain 89.75）。均要求 `loop=true` + `stream_storage=shm` + `underflows=0`。
+- **隧道遮挡热重捕**：GPS L1 `outage 210–230 s` 实测丢锁 21 个 1 Hz 历元，出窗 **`reacq_s=2.0 s`**，post-outage P95 2.20 m / 3D 8.73 m。
 
 ### 4.2 安全串口操作注意
 - **严禁执行 `CONFIG SIGNALGROUP`、`freset` 或随意 `saveconfig`**：桌面复核 Unicore 官方命令手册确认，`CONFIG SIGNALGROUP` 属于 **Nebulas-IV（UM980/UM982）** 频组指令（且全频组均包含 B3I），在 UB482（Nebulas-II R3.00）上无只读查询且修改会**自动保存并可能重启**，无法回滚，故已**永久禁用**；`freset` 亦会抹除网络/串口配置。全程仅使用 `versiona/config/mask/mode/loglist/antennaa/bestposa` 等只读指令。

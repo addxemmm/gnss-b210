@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-30",
-  "git_baseline": "41e4102",
+  "git_baseline": "f196e82",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -11,7 +11,7 @@
   "test_counts": {
     "rust": 272,
     "backend": 289,
-    "python": 71,
+    "python": 78,
     "web": 19
   },
   "signals": [
@@ -34,8 +34,8 @@
       "ub482": {
         "static": "pass",
         "static_note": "5.2 m (8 星)",
-        "dynamic": "partial",
-        "dynamic_note": "待测"
+        "dynamic": "pass",
+        "dynamic_note": "城市走停 450 s：380 历元 / 位移 1243 m / P95 3.40 m / 3D P95 14.98 m / 速度 RMSE 0.85 m/s；900 s 高速 849 历元 / 18.1 km / P95 1.53 m / 3D 7.71 m"
       },
       "phone": {
         "static": "pass",
@@ -158,8 +158,8 @@
       "ub482": {
         "static": "fail",
         "static_note": "5/20M 解星历 / OBS=0",
-        "dynamic": "na",
-        "dynamic_note": "待静态"
+        "dynamic": "partial",
+        "dynamic_note": "仅 Multi L1 合播带起：GAGSV 3 星、合路 used=15、缓存 GALEPHEMA=4；未做 GAL-only 动态"
       },
       "phone": {
         "static": "pass",
@@ -167,8 +167,8 @@
         "dynamic": "pass",
         "dynamic_note": "600s 1.0m · 走停 3.8m · 900s 2.2m"
       },
-      "summary": "Mi 10 全通过；GNSS-SDR 静/动 PASS；M3-5 Part B 审计未见 ICD 位级违规，UB482 解星历但 OBS=0",
-      "next_action": "M7-1/M7-2: 测 GPS L1+GAL E1 同频合播在 Mi 10 与 UB482 表现（验证 GPS 辅助能否带起 UB482 E1 观测）"
+      "summary": "Mi 10 全通过；GNSS-SDR 静/动 PASS；M3-5 Part B 审计未见 ICD 位级违规；2026-11-30 Multi L1 合播让 UB482 首次稳定跟踪 GAL E1（GAGSV 3 星 + 4 条 GALEPHEMA），GPS+GAL 合路 used=15、HDOP 0.6",
+      "next_action": "M7-2: 补 GAL-only 动态与 GPS+GAL 合路 P95 对照报告"
     },
     {
       "index": 6,
@@ -251,8 +251,8 @@
       "ub482": {
         "static": "pass",
         "static_note": "4.2 m (6 星)",
-        "dynamic": "partial",
-        "dynamic_note": "待测"
+        "dynamic": "pass",
+        "dynamic_note": "城市走停 450 s：388 历元 / 1243 m / P95 6.31 m / 3D 7.44 m / 速度 0.72 m/s；900 s 高速（gain 89.75）847 历元 / 18.1 km / P95 2.86 m / 3D 9.71 m / uf=0"
       },
       "phone": {
         "static": "pass",
@@ -437,8 +437,8 @@
       "ub482": {
         "static": "pass",
         "static_note": "8/8 SOL_COMPUTED · GST 3.54 m（预热 55 s）",
-        "dynamic": "partial",
-        "dynamic_note": "待测"
+        "dynamic": "pass",
+        "dynamic_note": "城市走停 480 s：397 历元 / 1243 m / P95 6.16 m / 3D 7.21 m / 速度 0.84 m/s / uf=0"
       },
       "phone": {
         "static": "pass",
@@ -527,7 +527,7 @@
       "title": "Mi 10 优先：完成小米 10 支持的 4 信号全场景验收（900 s 持续流 / 高动态 / TTFF）",
       "status": "partial",
       "acceptance": "BDS/GAL/GLO 三信号在 600 s / 走停转弯 / 900 s / 3×10 TTFF 全场景 PASS；GPS L1 完成历史 600 s 基线并以商业 HAL 限制结项",
-      "note": "BDS/GAL/GLO 已闭环：900 s 803/811/849 历元、走停 11.5/3.8/2.5 m、TTFF 3×10 29/30=96.7% (BDS 10/10 61.2 s, GAL 9/10 89.6 s, GLO 10/10 58.8 s)；GPS L1 150 s 短采见 12 星 eph/alm=true 但 el=0，定性商业 HAL 限制（M2 实质结项，待 45 dB 增益链路抽检）"
+      "note": "BDS/GAL/GLO 已闭环：900 s 803/811/849 历元、走停 11.5/3.8/2.5 m、TTFF 3×10 29/30=96.7% (BDS 10/10 61.2 s, GAL 9/10 89.6 s, GLO 10/10 58.8 s)；GPS L1 150 s 短采见 12 星 eph/alm=true 但 el=0，定性商业 HAL 限制；2026-11-30 增益抽检确认 45 dB 在现链路不足，Mi 10/UB482 均需 ≥85 dB"
     },
     {
       "id": "M3",
@@ -567,7 +567,7 @@
       "title": "现有 3 设备深度演进：1575.42 同频多星座合播 / UB482 动态与交接 / 45 dB 链路校验",
       "status": "partial",
       "acceptance": "单 B210 同频合播 GPS+GAL(+QZSS) 落地并过 GNSS-SDR/双机；UB482 完成主频动态与 B1I→B3I/L1→L2C 交接及 GPS+GAL 带 E1 实验",
-      "note": "M7-1 全栈与 GNSS-SDR 双链离线验证已 PASS（GPS 33.5 m / GAL 30.7 m）；剩余 M7-2 为屏蔽箱双机实测"
+      "note": "2026-11-30 M7-2：45 dB 增益在现屏蔽箱链路上对 UB482/Mi 10 均不足（45–80 dB 零观测），稳定增益 85 dB（B1I 长跑 89.75 dB）；UB482 城市动态 3/3 PASS（GPS 3.40 m / B1I 6.31 m / GLO 6.16 m P95），900 s 高速 GPS/B1I 与 Multi L1 带起 E1 均完成；剩余 B1I→B3I/B2I 与 L1→L2C 交接"
     },
     {
       "id": "M8",
@@ -575,10 +575,22 @@
       "title": "进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 回环校准",
       "status": "partial",
       "acceptance": "gnss-sim 支持 --outage 隧道遮挡；dual_rx_report.py 产出 Mi 10 + UB482 双机对比报告；验证 B1I+L1+E1 宽带同发与回环校准",
-      "note": "M8-1（--outage 90:105 重捕 PASS + dual_rx_report.py）与 M4-2a（loopback_cal.py + 8 频段 dry-run/FFT）均已完成并过单测；待屏蔽箱/回环真机收尾"
+      "note": "M8-1（--outage 90:105 重捕 PASS + dual_rx_report.py）与 M4-2a（loopback_cal.py + 8 频段 dry-run/FFT）均已完成并过单测；2026-11-30 M8-2 完成 UB482 GPS 动态遮挡 210–230 s 实测（21 历元丢锁、reacq 2.0 s、post P95 2.20 m）；Mi 10 GPS 受商业 HAL 限制未出定位，双机对比留待 B1I 遮挡轮"
     }
   ],
   "changelog": [
+    {
+      "date": "2026-11-30",
+      "item": "Wave 5 · UB482 动态真机验收（M7-2 / M8-2）",
+      "mode": "45→89.75 dB 增益扫频 + 城市/高速/合播/遮挡",
+      "result": "✅ GPS/B1I/GLO 城市动态 3/3 PASS（P95 3.40/6.31/6.16 m，3D P95 14.98/7.44/7.21 m，速度 RMSE 0.85/0.72/0.84 m/s，位移 1243 m）；✅ 900 s 高速 GPS 18.1 km（P95 1.53 m）+ B1I 18.1 km（gain 89.75，P95 2.86 m），全部 uf=0；✅ Multi L1 合播 UB482 used=15/GAL GAGSV 3 星/缓存 GALEPHEMA=4（P95 2.27 m、3D 4.97 m）；✅ GPS 遮挡 210–230 s 丢锁 21 历元、reacp 2.0 s、post P95 2.20 m；⚠️ 45–80 dB 零观测，稳定增益须 85 dB（B1I 长跑 89.75 dB）"
+    },
+    {
+      "date": "2026-11-30",
+      "item": "UB482 动态真值/回放/遮挡评分工具",
+      "mode": "python + pytest",
+      "result": "✅ receiver_probe.py ub482 新增 GGA+RMC 逐历元融合（RMC 日期锚定/跨日）、--truth/--replay/--min-displacement-m/--min-matched/--expect-outage，输出 P50/P95/3D/位移/速度 RMSE/reacq_s；dual_rx_report.py 优先读取 ub482.truth 动态指标；新增 7 例离线/回放/遮挡单测（python 78 passed）"
+    },
     {
       "date": "2026-11-30",
       "item": "UI · 任务台信号真值联动与定向切换",
@@ -848,14 +860,14 @@
     {
       "id": "M7-2",
       "priority": "P1",
-      "title": "屏蔽箱双机验收：45 dB 增益抽检 + UB482 动态路线 3/3 + Multi L1 合播 & 副频交接",
-      "detail": "抽检 default gain=45 dB 下 Mi 10/UB482 C/N0 裕度；补 UB482 GPS/B1I/G1 动态；实测 Multi L1 (GPS+GAL) 能否带起 UB482 E1；补测 B1I→B3I/B2I 与 L1→L2C 交接。"
+      "title": "UB482 动态 3/3 已完成；剩余副频交接与 GAL-only 动态",
+      "detail": "动态 3/3、900 s 高速 GPS/B1I、Multi L1 带 E1 均 PASS；剩余 B1I→B3I/B2I 与 L1→L2C 交接补测，以及 GAL-only 动态路线对照。"
     },
     {
       "id": "M8-2",
       "priority": "P2",
-      "title": "双机遮挡重捕实测（--outage + dual_rx_report.py）与 B1I+L1+E1 宽带合播探索",
-      "detail": "在屏蔽箱内用 --outage 120:150 实测 Mi 10 + UB482 热重捕并产出对比报告；可选尝试 1568.259 MHz / 25–30 Msps 数字搬移同发。"
+      "title": "双机遮挡重捕：UB482 已完成，Mi 10 用 B1I/GAL 轮补双机报告",
+      "detail": "UB482 GPS 210–230 s 遮挡已 PASS（reacp 2.0 s）；Mi 10 GPS 受 HAL 限制，改用 B1I 或 Multi L1 遮挡轮生成 dual_rx_report.py 双机对比；可选 B1I+L1+E1 宽带合播探索。"
     },
     {
       "id": "M4-2b",

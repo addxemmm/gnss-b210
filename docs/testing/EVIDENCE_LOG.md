@@ -4,6 +4,71 @@
 
 ---
 
+## -0.5 2026-11-30 Wave 5 · UB482 动态 3/3 · 900 s 高速 · Multi L1 带 E1 · 隧道遮挡（真发，`NO_TX` 收尾）
+
+全程 `loop=true`、`stream_storage=shm`，每轮 `POST /api/v1/quick/stop` 后确认 `pgrep -a gnss-tx` 为空；FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`。UB482 `COM5 @ 115200` 接 `ANT1`，B210 TX 经屏蔽箱/≥40 dB 衰减链 + DC Block。评分统一使用
+`python python/receiver_probe.py ub482 --replay <nmea> --truth <truth.csv> --min-displacement-m 800 --min-matched 200 --truth-tolerance-m 30 --truth-speed-tolerance-mps 1.5`。
+
+### -0.5.1 增益链路抽检（先于全部动态轮）
+
+| `gain` (dB) | 信号 / 时长 | UB482 `#OBSVMA` / GGA | 结论 |
+|---:|---|---|---|
+| **45 / 50** | B1I 静态 80–95 s | 0 / quality 0，GSV 0 星 | ❌ 新默认 45 dB 在本链路完全无观测 |
+| **65** | B1I 静态 90 s | 0 / quality 0 | ❌ |
+| **75 / 80** | B1I 静态 90–150 s | 0 / quality 0 | ❌ |
+| **85** | B1I 静态（未 reset）90 s | `OBSVMA=7`、C/N0 34–37、BDS eph=3 | 🟡 仅临界跟踪，下一轮易失锁 |
+| **85 + `reset` + 70 s 预热** | B1I 静态 150 s | `SOL_COMPUTED`、used 8、C/N0 max 42.0 / avg 38.4、GST 4.71 m | ✅ 稳定门限 |
+| **89.75** | B1I 900 s 高速 | used 9、C/N0 max 43 / avg 38.4、`underflows=0` | ✅ 长跑稳定 |
+
+- **根因与规律**：`gain=45` 相对历史 85/89.75 **低约 40 dB**。按 45/50/65/75/80 全部零观测、85 才刚过解调门限判断，当前屏蔽箱 + 衰减链的额外插损约 40 dB；**45 dB 默认值在本物理链路不可用**，UB482 动态与 B1I 长跑应使用 **85 dB**，B1I 900 s 建议 **89.75 dB**。
+- 另：UB482 连续两轮之间若不做 `reset`，第二轮可能整轮 0 观测（GPS 900 s 与 B1I 静态均复现）；**换信号/重发前必须 `reset` + 70 s 预热**，该 `reset` 为非破坏性重启，未触碰 `freset`/`saveconfig`/`CONFIG SIGNALGROUP`。
+
+### -0.5.2 UB482 城市走停动态 3/3（`urban_stop_and_go`, `loop=true`）
+
+| 信号 | `fs` / 采样 | `underflows` | matched | 位移 | P50 h | **P95 h** | **P95 3D** | 速度 RMSE | C/N0 max/avg | 结论 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| **GPS L1 C/A** | 2.5 Msps / 450 s | **0** | **380** | **1243.0 m** | 2.50 | **3.40 m** | **14.98 m** | **0.85 m/s** | 43.0 / 42.1 | ✅ PASS |
+| **BeiDou B1I** | 4.092 Msps / 450 s | **0** | **388** | **1243.0 m** | 3.54 | **6.31 m** | **7.44 m** | **0.72 m/s** | 43.0 / 39.6 | ✅ PASS |
+| **GLONASS G1** | 10.0 Msps / 480 s | **0** | **397** | **1243.0 m** | 3.60 | **6.16 m** | **7.21 m** | **0.84 m/s** | 49.0 / 47.4 | ✅ PASS |
+
+- 每轮切换星座前均 `reset`；原始 `.nmea` 保存在 `out/ub482_dyn/`（不入库），`truth.csv` 从 `runs/live_<id>/` 拉取。
+- GLONASS 首轮 480 s 仅 190 历元（125 s 动态段失锁）→ 第 2 轮 540 s 达 352 历元但 `underflows=1` → 第 3 轮 480 s `underflows=0`、397 历元，按门禁采用第 3 轮。
+
+### -0.5.3 900 s 高速跨块（`highway_cruise_900s`, 25 m/s）
+
+| 信号 | 参数 | `underflows` | matched | 位移 | P95 h | P95 3D | 速度 RMSE | chunk 边界 ±10 s | 结论 |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|
+| **GPS L1 C/A** | 2.5 Msps，300 s×3 | **0** | **849** | **18 123.3 m** | **1.53 m** | **7.71 m** | **0.15 m/s** | 300/600/900 s：21/21/12 历元，used 11–12，max_h ≤1.45 m | ✅ PASS |
+| **BeiDou B1I** | 4.092 Msps，180 s×5，gain 89.75 | **0** | **847** | **18 123.3 m** | **2.86 m** | **9.71 m** | **0.16 m/s** | 180/360/540/720/900 s：各 21 历元（末窗 10），used 恒 9，max_h ≤3.34 m | ✅ PASS |
+| BeiDou B1I（对照） | gain 85，900 s | 5 | 476 | 17 441.6 m | 7.64 m | **37.85 m** | 0.29 m/s | 360 s 仅 5 历元、缺口 | ❌ 3D P95 与 uf 不达标 |
+
+- 25 m/s 下相邻 1 Hz 历元位移本身约 25 m，属正常运动；以“与 truth 重合度”判定无跳变（窗口内 max_h ≤1.45 m / ≤3.34 m）。
+- 900 s 采集改为 4×240 s 串口分块追加（Windows Prolific 长连偶发 300 s 级阻塞），分块后 900 s 覆盖完整。
+
+### -0.5.4 `Multi L1 (GPS+GAL)` 合播动态（5.0 Msps / 40 MHz）
+
+| 接收机 | 结果 |
+|---|---|
+| **UB482** | `underflows=0`；matched 411、位移 1243 m、**P95 2.27 m / 3D 4.97 m**、速度 0.90 m/s；GGA **used=15**、HDOP **0.6**；`$GAGSV` 3 星（PRN 3/5/36）、`#OBSVMA` max 17；停发后 `#GALEPHEMA` 缓存 **4** 条。对比纯 GPS L1（P95 3.40 / 3D 14.98 / used 11 / HDOP 0.8）明显提升 → GPS 锁定后 **UB482 可同步跟踪 Galileo E1** |
+| **Mi 10** | GAL 7/7 used、1728 帧、truth 匹配 298 历元、末次水平 **0.8 m** / 3D 10.8 m、C/N0 max 43.5；GPS 12 星但 used=0（已知商业 HAL 限制） |
+
+### -0.5.5 动态隧道遮挡与热重捕（GPS L1，`outage_windows 210–230 s`）
+
+- `underflows=0`、matched 381、位移 1243 m；`--expect-outage 210:230` → 遮挡期 **fix epochs=1（窗口起点残留）**、**gap=21 历元**、**热重捕 `reacq_s=2.0 s`**（目标 ≤15 s）。
+- 分段统计：遮挡前 161 历元 P95 h **2.00 m** / 3D 4.37 m；出遮挡后 219 历元 P95 h **2.20 m** / 3D 8.73 m；全过程 P95 2.00 m / 3D 6.68 m、速度 RMSE 0.76 m/s → ✅ PASS。
+- Mi 10 同轮 GPS 仍 `used=0`（HAL 限制），双机遮挡对比留待 B1I/GAL 轮。
+
+### -0.5.6 Mi 10 旁路监测（GNSScope，屏蔽箱同步接收）
+
+| 轮次 | 手机结果 | 与 UB482 对照 |
+|---|---|---|
+| **GLO G1 城市动态（r3）** | 7/7 FDMA used、440 历元、C/N0 max **51.2**、末次水平 6.2 m / 3D 15.4 m | UB482 397 历元 P95 6.16 m；双机同轮均锁定 GLO |
+| **B1I 900 s 高速（r2）** | BDS 8/9 used、6394 帧、truth 匹配 **839** 历元、末次水平 8.6 m / 3D 32.3 m | UB482 847 历元 P95 2.86 m；B1I 双机均全程可用 |
+| **Multi L1 城市动态** | GAL 7/7 used、1728 帧、末次水平 **0.8 m** / 3D 10.8 m；GPS used=0 | 证明合播中 GAL E1 真实存在；UB482 同步带起 3 星 GAL |
+| **GPS 城市 / 900 s / 遮挡** | 12 星、C/N0 44.7–45.3、eph>0，但 `used=0`、无 Fix | 复现商业 HAL 限制，非射频问题 |
+
+---
+
 ## -1. 2026-11-30 Wave 4 · `M7-1` / `M8-1` / `M4-2a` 纯软件离线验证与全栈门禁（`NO_TX`）
 
 在无任何射频发射（全程确认服务器 `pgrep -a gnss-tx` 为空、`NO_TX`）且 Mi 10 断开的条件下，完成 Track A 三项纯软件与离线 GNSS-SDR 验证：
