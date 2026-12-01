@@ -2011,6 +2011,21 @@ fn build_galileo_almanac(nav: &RinexNav, start: GpsTime) -> Vec<GalileoAlmanac> 
         .collect()
 }
 
+/// Re-run the per-millisecond planner after changing the complex-baseband
+/// offset.  `build_*_channels` always plans with a zero offset, so wideband
+/// mode must rebuild `MsStep.phase0/dphase` once the capture centre is known.
+pub(crate) fn replan_with_baseband_offset(
+    channel: &mut Channel,
+    baseband_offset_hz: f64,
+    start: GpsTime,
+    path: &RxPath,
+    n_ms: usize,
+) {
+    channel.baseband_offset_hz = baseband_offset_hz;
+    channel.steps.clear();
+    plan_channel(channel, start, path, n_ms);
+}
+
 fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usize) {
     let start_abs = start.absolute();
     let mut prev: Option<(f64, f64)> = None; // (pseudorange delay, tx time)

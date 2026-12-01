@@ -20,7 +20,8 @@ use crate::plan::{
     build_beidou_b2i_channels, build_beidou_channels, build_channels, build_galileo_channels,
     build_galileo_e5a_channels, build_galileo_e5b_channels, build_glonass_channels,
     build_glonass_g2_channels, build_gps_l1c_channels, build_gps_l2c_channels,
-    build_gps_l5_channels, build_qzss_channels, select_channels, truth_rows,
+    build_gps_l5_channels, build_qzss_channels, replan_with_baseband_offset, select_channels,
+    truth_rows,
 };
 pub use crate::synth::OutageWindow;
 use crate::trajectory::RxPath;
@@ -137,6 +138,56 @@ pub struct SatelliteSummary {
 }
 
 /// Run the complete generation pipeline.
+/// `(constellation, signal)` labels written to SIGMF/metadata.
+///
+/// Wideband must be decided before the single-system branches: `cfg.beidou`
+/// is also true for the composite and would otherwise mislabel it as B1I.
+fn metadata_labels(cfg: &SimConfig, has_gps: bool) -> (&'static str, &'static str) {
+    if cfg.wideband_b1i_l1 {
+        ("BDS+GPS+Galileo", "B1I+L1 C/A+E1")
+    } else if cfg.beidou_b2b {
+        ("BeiDou", "B2b")
+    } else if cfg.beidou_b2i {
+        ("BeiDou", "B2I")
+    } else if cfg.beidou_b2a {
+        ("BeiDou", "B2a")
+    } else if cfg.beidou_b1c {
+        ("BeiDou", "B1C")
+    } else if cfg.beidou_b3i {
+        ("BeiDou", "B3I")
+    } else if cfg.beidou {
+        ("BeiDou", "B1I")
+    } else if cfg.gps_l5 {
+        ("GPS", "L5")
+    } else if cfg.gps_l2c {
+        ("GPS", "L2C")
+    } else if cfg.gps_l1c {
+        ("GPS", "L1C")
+    } else if cfg.glonass_g2 {
+        ("GLONASS", "G2 C/A")
+    } else if cfg.glonass {
+        ("GLONASS", "G1 C/A")
+    } else if cfg.galileo && cfg.qzss && has_gps {
+        ("GPS+Galileo+QZSS", "L1 C/A+E1")
+    } else if cfg.galileo && cfg.qzss {
+        ("Galileo+QZSS", "E1+L1 C/A")
+    } else if cfg.galileo && has_gps {
+        ("GPS+Galileo", "L1 C/A+E1")
+    } else if cfg.qzss && cfg.with_gps {
+        ("GPS+QZSS", "L1 C/A")
+    } else if cfg.qzss {
+        ("QZSS", "L1 C/A")
+    } else if cfg.galileo_e5a {
+        ("Galileo", "E5a")
+    } else if cfg.galileo_e5b {
+        ("Galileo", "E5b")
+    } else if cfg.galileo {
+        ("Galileo", "E1")
+    } else {
+        ("GPS", "L1 C/A")
+    }
+}
+
 pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSummary> {
     if cfg.duration <= 0.0 || !cfg.duration.is_finite() {
         bail!("--duration must be a positive number of seconds");
@@ -638,7 +689,14 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             );
         }
         for channel in &mut channels {
-            channel.baseband_offset_hz = channel.carrier_hz - cfg.rf_freq;
+            let n_ms = channel.steps.len();
+            replan_with_baseband_offset(
+                channel,
+                channel.carrier_hz - cfg.rf_freq,
+                cfg.start,
+                &cfg.rx,
+                n_ms,
+            );
         }
     }
 
@@ -675,47 +733,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
 
     let utc_start = gnss_core::time::format_utc(&cfg.start, cfg.leap_seconds);
     let has_gps = channels.iter().any(|c| c.system.as_str() == "GPS");
-    let (constellation, signal_label) = if cfg.beidou_b2b {
-        ("BeiDou", "B2b")
-    } else if cfg.beidou_b2i {
-        ("BeiDou", "B2I")
-    } else if cfg.beidou_b2a {
-        ("BeiDou", "B2a")
-    } else if cfg.beidou_b1c {
-        ("BeiDou", "B1C")
-    } else if cfg.beidou_b3i {
-        ("BeiDou", "B3I")
-    } else if cfg.beidou {
-        ("BeiDou", "B1I")
-    } else if cfg.gps_l5 {
-        ("GPS", "L5")
-    } else if cfg.gps_l2c {
-        ("GPS", "L2C")
-    } else if cfg.gps_l1c {
-        ("GPS", "L1C")
-    } else if cfg.glonass_g2 {
-        ("GLONASS", "G2 C/A")
-    } else if cfg.glonass {
-        ("GLONASS", "G1 C/A")
-    } else if cfg.galileo && cfg.qzss && has_gps {
-        ("GPS+Galileo+QZSS", "L1 C/A+E1")
-    } else if cfg.galileo && cfg.qzss {
-        ("Galileo+QZSS", "E1+L1 C/A")
-    } else if cfg.galileo && has_gps {
-        ("GPS+Galileo", "L1 C/A+E1")
-    } else if cfg.qzss && cfg.with_gps {
-        ("GPS+QZSS", "L1 C/A")
-    } else if cfg.qzss {
-        ("QZSS", "L1 C/A")
-    } else if cfg.galileo_e5a {
-        ("Galileo", "E5a")
-    } else if cfg.galileo_e5b {
-        ("Galileo", "E5b")
-    } else if cfg.galileo {
-        ("Galileo", "E1")
-    } else {
-        ("GPS", "L1 C/A")
-    };
+    let (constellation, signal_label) = metadata_labels(cfg, has_gps);
     let sigmf_path = cfg.out_dir.join("rf.sigmf-meta");
     let sigmf = output::sigmf_value(&output::SigMfParams {
         sample_rate: cfg.sample_rate,
@@ -1486,6 +1504,174 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             acc.norm(),
             expected
         );
+        std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn wideband_offsets_land_in_ms_steps() {
+        use crate::plan::{build_beidou_channels, build_channels, replan_with_baseband_offset};
+
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 20_460_000.0;
+        let bds = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let bstart = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let mut b1i = build_beidou_channels(&bds, bstart, &path, 0.04, fs, -90.0, 1, 45.0, false);
+        let (gnav, setup) = sample_setup();
+        let gstart = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let mut gps = build_channels(vec![setup], &gnav, gstart, &path, 0.04, fs, 18).unwrap();
+        assert!(!b1i.is_empty() && !gps.is_empty());
+
+        for (channel, offset, start) in [
+            (&mut b1i[0], -7_161_000.0, bstart),
+            (&mut gps[0], 7_161_000.0, gstart),
+        ] {
+            let n_ms = channel.steps.len();
+            replan_with_baseband_offset(channel, offset, start, &path, n_ms);
+            assert!((channel.baseband_offset_hz - offset).abs() < 1.0);
+            let estimated_hz = channel.steps[0].dphase / (std::f64::consts::TAU * 1.0e-3);
+            assert!(
+                (estimated_hz - offset).abs() < 6_000.0,
+                "offset {offset} estimated {estimated_hz}"
+            );
+        }
+    }
+
+    #[test]
+    fn wideband_metadata_labels_composite() {
+        let (nav, _) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let mut cfg = base_cfg(
+            nav,
+            start,
+            "2022-01-01T00:00:00Z",
+            std::env::temp_dir().join("gnss_synth_meta_label"),
+        );
+        cfg.wideband_b1i_l1 = true;
+        cfg.beidou = true;
+        cfg.galileo = true;
+        cfg.with_gps = true;
+        assert_eq!(
+            metadata_labels(&cfg, true),
+            ("BDS+GPS+Galileo", "B1I+L1 C/A+E1")
+        );
+        cfg.wideband_b1i_l1 = false;
+        assert_eq!(metadata_labels(&cfg, true), ("BeiDou", "B1I"));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn correlation_at(
+        bytes: &[u8],
+        channel: &Channel,
+        spm: usize,
+        fs: f64,
+        external_shift_hz: f64,
+        doppler_hz: f64,
+        code_shift: i64,
+        blocks: usize,
+    ) -> f64 {
+        let mut total = 0.0;
+        for ms in 0..blocks {
+            let st = &channel.steps[ms];
+            let mut re = 0.0;
+            let mut im = 0.0;
+            for s in 0..spm {
+                let sample_index = ms * spm + s;
+                let o = sample_index * 4;
+                let i = i16::from_le_bytes([bytes[o], bytes[o + 1]]) as f64;
+                let q = i16::from_le_bytes([bytes[o + 2], bytes[o + 3]]) as f64;
+                let t = sample_index as f64 / fs;
+                let phase = std::f64::consts::TAU * (external_shift_hz + doppler_hz) * t;
+                let (sp, cp) = phase.sin_cos();
+                let dr = i * cp + q * sp;
+                let di = q * cp - i * sp;
+                let frac = s as f64 / spm as f64;
+                let idx = ((st.code0 + st.code_span * frac).floor() as i64 + code_shift)
+                    .rem_euclid(channel.code_len as i64) as usize;
+                let code = channel.code[idx] as f64;
+                re += dr * code;
+                im += di * code;
+            }
+            total += (re * re + im * im).sqrt();
+        }
+        total
+    }
+
+    fn correlation_z(
+        bytes: &[u8],
+        channel: &Channel,
+        spm: usize,
+        fs: f64,
+        external_shift_hz: f64,
+    ) -> f64 {
+        let mut best_peak = 0.0;
+        let mut best_dop = 0.0;
+        for dop in (-6_000..=6_000).step_by(750) {
+            let peak = correlation_at(
+                bytes,
+                channel,
+                spm,
+                fs,
+                external_shift_hz,
+                dop as f64,
+                0,
+                10,
+            );
+            if peak > best_peak {
+                best_peak = peak;
+                best_dop = dop as f64;
+            }
+        }
+        let mut noise = Vec::new();
+        for k in 1..=8 {
+            noise.push(correlation_at(
+                bytes,
+                channel,
+                spm,
+                fs,
+                external_shift_hz,
+                best_dop,
+                k * 97,
+                10,
+            ));
+        }
+        let mean = noise.iter().sum::<f64>() / noise.len() as f64;
+        let var = noise.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / noise.len() as f64;
+        (best_peak - mean) / var.sqrt().max(1e-9)
+    }
+
+    #[test]
+    fn wideband_iq_correlation_peaks_at_group_offsets() {
+        use crate::plan::{build_beidou_channels, build_channels, replan_with_baseband_offset};
+
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 20_460_000.0;
+        let spm = (fs / 1000.0) as usize;
+        let bds = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let bstart = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let mut b1i = build_beidou_channels(&bds, bstart, &path, 0.01, fs, -90.0, 1, 45.0, false);
+        let (gnav, setup) = sample_setup();
+        let gstart = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let mut gps = build_channels(vec![setup], &gnav, gstart, &path, 0.01, fs, 18).unwrap();
+        let n_ms = b1i[0].steps.len();
+        replan_with_baseband_offset(&mut b1i[0], -7_161_000.0, bstart, &path, n_ms);
+        let n_ms_gps = gps[0].steps.len();
+        replan_with_baseband_offset(&mut gps[0], 7_161_000.0, gstart, &path, n_ms_gps);
+        let mut channels = b1i;
+        channels.extend(gps);
+
+        let file = std::env::temp_dir().join("gnss_synth_wideband_corr.iq");
+        let total = (0.01 * fs).round() as u64;
+        crate::synth::generate_iq(&file, &channels, total, fs, 7, 3000.0, |_| {}).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+
+        let b1i_z = correlation_z(&bytes, &channels[0], spm, fs, -7_161_000.0);
+        let gps_z = correlation_z(&bytes, &channels[1], spm, fs, 7_161_000.0);
+        let b1i_zero = correlation_z(&bytes, &channels[0], spm, fs, 0.0);
+        let gps_zero = correlation_z(&bytes, &channels[1], spm, fs, 0.0);
+        assert!(b1i_z > 5.0, "B1I z after +7.161 MHz = {b1i_z}");
+        assert!(gps_z > 5.0, "GPS z after -7.161 MHz = {gps_z}");
+        assert!(b1i_zero < 3.5, "B1I z at 0 Hz = {b1i_zero}");
+        assert!(gps_zero < 3.5, "GPS z at 0 Hz = {gps_zero}");
         std::fs::remove_file(&file).ok();
     }
 
