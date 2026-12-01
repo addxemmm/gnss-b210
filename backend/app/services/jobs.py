@@ -498,6 +498,7 @@ def start_job(job_id: str) -> dict[str, Any]:
 
     env = os.environ.copy()
     env.setdefault("GNSS_ROOT", str(settings.root))
+    env.setdefault("GNSS_SYNTH_THREADS", "4")
     proc = subprocess.Popen(
         cmd,
         cwd=str(settings.root / "app"),

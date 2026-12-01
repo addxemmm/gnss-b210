@@ -343,10 +343,15 @@ pub fn generate_iq_with_outages(
         File::create(path).with_context(|| format!("cannot create IQ file {}", path.display()))?;
     let mut out = BufWriter::with_capacity(8 << 20, file);
 
+    let env_cap = std::env::var("GNSS_SYNTH_THREADS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(MAX_WORKERS);
     let workers = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4)
-        .clamp(1, MAX_WORKERS);
+        .clamp(1, MAX_WORKERS.min(env_cap));
     let n_blocks = n_ms.div_ceil(BLOCK_MS);
 
     let mut written = 0u64;

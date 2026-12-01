@@ -27,6 +27,12 @@ add_executable(hackrf_convert_test tests/test_hackrf_convert.cpp)
 target_include_directories(hackrf_convert_test PRIVATE src)
 add_test(NAME hackrf_convert COMMAND hackrf_convert_test)
 
+add_executable(follow_dir_test tests/test_follow_dir.cpp src/iq_file.cpp)
+target_include_directories(follow_dir_test PRIVATE src)
+target_link_libraries(follow_dir_test PRIVATE Threads::Threads)
+target_compile_options(follow_dir_test PRIVATE -Wall -Wextra)
+add_test(NAME follow_dir COMMAND follow_dir_test)
+
 if(GNSS_TX_ENABLE_HACKRF)
   find_package(PkgConfig QUIET)
   if(PkgConfig_FOUND)

@@ -119,6 +119,10 @@ FollowDir::FollowDir(std::string dir, const std::atomic<bool>& stop)
 }
 
 FollowDir::~FollowDir() {
+    if (next_in_.is_open()) {
+        next_in_.close();
+        next_in_.clear();
+    }
     if (in_.is_open()) {
         in_.close();
         in_.clear();
@@ -166,6 +170,20 @@ std::size_t FollowDir::read(std::complex<std::int16_t>* dst, std::size_t max_sam
             current_ = path.string();
         }
 
+        // Warm the next chunk handle while this one is still draining, so the
+        // chunk boundary is a stream swap instead of an open() stall.
+        if (!next_in_.is_open()) {
+            const std::filesystem::path next_path =
+                std::filesystem::path(dir_) / chunk_name(next_seq_ + 1);
+            std::error_code next_ec;
+            if (std::filesystem::exists(next_path, next_ec) && !next_ec) {
+                next_in_.open(next_path, std::ios::binary);
+                if (next_in_) {
+                    next_path_ = next_path.string();
+                }
+            }
+        }
+
         in_.read(reinterpret_cast<char*>(dst), static_cast<std::streamsize>(bytes));
         const std::streamsize got = in_.gcount();
         if (got > 0) {
@@ -205,6 +223,13 @@ std::size_t FollowDir::read(std::complex<std::int16_t>* dst, std::size_t max_sam
             });
         }
         ++next_seq_;
+        if (next_in_.is_open()) {
+            in_ = std::move(next_in_);
+            next_in_.clear();
+            current_ = next_path_;
+            next_path_.clear();
+            continue;
+        }
     }
     return 0;
 }

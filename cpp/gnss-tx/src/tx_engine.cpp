@@ -154,6 +154,10 @@ void UhdB210Sink::configure() {
 
     uhd::stream_args_t stream_args("sc16", "sc16");
     stream_args.channels = std::vector<std::size_t>{opts_.channel};
+    // Larger USB3 frames reduce per-send overhead.  B210 accepts these values;
+    // they are also what keeps 10–25 Msps streams fed without gaps.
+    stream_args.args["send_frame_size"] = "8192";
+    stream_args.args["num_send_frames"] = "256";
     tx_stream_ = usrp_->get_tx_stream(stream_args);
     max_samps_ = tx_stream_->get_max_num_samps();
 

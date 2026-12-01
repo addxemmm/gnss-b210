@@ -70,8 +70,15 @@ def test_mcr_uses_integer_multiples() -> None:
     assert _mcr_for_rate(4_092_000.0) == 40_920_000
 
 
-def test_wideband_profile_and_cli_flags() -> None:
-    profile = _signal_defaults("Multi Wideband (BDS+GPS+GAL)")
+def test_link_modes_expose_shield_box_and_near_field() -> None:
+    from app.services.defaults import LINK_MODES
+
+    assert LINK_MODES["shield_box"]["gain_db"] == 85.0
+    assert LINK_MODES["shield_box"]["b1i_long_run_gain_db"] == 89.75
+    assert LINK_MODES["near_field"]["gain_db"] == 45.0
+
+
+def test_wideband_profile_and_cli_flags() -> None:    profile = _signal_defaults("Multi Wideband (BDS+GPS+GAL)")
     assert profile["wideband"] is True
     assert profile["galileo"] is True
     assert profile["beidou"] is True

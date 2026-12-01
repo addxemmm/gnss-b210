@@ -425,6 +425,23 @@ _SIGNAL_CARRIER: dict[str, float] = {
 
 EDITABLE = set(DEFAULT_DOC)
 
+# RF link modes exposed by /api/v1/quick/status.  The code default (45 dB) is a
+# safe near-field baseline; the shielded bench with >=40 dB attenuation needs
+# 85 dB (B1I 900 s: 89.75 dB) in the current physical chain.
+LINK_MODES = {
+    "near_field": {
+        "gain_db": 45.0,
+        "atten_db": 45.0,
+        "note": "无衰减/近场安全基线，防止接收机前端饱和",
+    },
+    "shield_box": {
+        "gain_db": 85.0,
+        "b1i_long_run_gain_db": 89.75,
+        "atten_db": 0.0,
+        "note": "屏蔽箱 + >=40 dB 传导衰减 + DC Block 实测稳定档",
+    },
+}
+
 
 def defaults_path() -> Path:
     return store().config / "defaults.json"
@@ -530,5 +547,6 @@ def resolved() -> dict:
         "ephemeris": meta,
         "start": resolve_start(meta),
         "signal_profiles": load_signal_profiles(),
+        "link_modes": LINK_MODES,
         "available_ephemeris": [_ensure_span(item) for item in eph_service.list_ephemeris()],
     }

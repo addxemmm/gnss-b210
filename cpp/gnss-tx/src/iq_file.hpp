@@ -70,7 +70,9 @@ private:
     std::string dir_;
     const std::atomic<bool>& stop_;
     std::ifstream in_;
+    std::ifstream next_in_;
     std::string current_;
+    std::string next_path_;
     std::uint64_t next_seq_ = 1;
     std::vector<std::thread> unlink_threads_;
 };
