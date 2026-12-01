@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-11-30` · 基线提交：`4b96645` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-11-30` · 基线提交：`8890a51` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,7 +17,7 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M8-3b · P0] 修复宽带 B1I+GPS+GAL 基带搬移 Bug 并过离线三链 + 真机验证**：修复 crates/gnss-synth/src/lib.rs:641（在 plan_channel 之前写入 baseband_offset_hz）及 :678 meta 标签；先过 Rust 单测与 GNSS-SDR ±7.161 MHz 下变频三链 PVT，再上真机。
+- **[M8-3b · P0] 宽带 L1 组合链 PVT 仍未闭环（频偏规划已修）**：B1I 复混频已 PASS；GPS/GAL 文件仍出现 8 星跟踪但 PVT 错误/无解。下一步用单 GPS 与 GPS+GAL 复合对照，排查另一群混叠、GAL 共存与抽取滤波器；离线 3/3 前严禁真发。
 - **[M9-1 · P1] 10–25 Msps TX 零欠载调优与增益预设治理**：排查 cpp/gnss-tx UHD 缓冲/FollowDir 切块/gnss-sim CPU 抢占，消除 GLO 900 s uf=4 与宽带 20.46/25 Msps uf>0，并明确区分 45 dB 安全基线与 85/89.75 dB 屏蔽箱预设。
 - **[M9-2 · P1] 东京 Multi L1 QZSS 合播、GAL-only 对照与 Web 爬坡/宽带 UX**：改用东京 (35.6762, 139.6503) 实测 GPS+GAL+QZSS；可选补 UB482 GAL-only 动态对照；Web 控制台接入 climb_m 与 Multi Wideband 提示。
 - **[M4-2b · P2] B210 TX→RX 全频段传导回环物理校准（需确认 ≥40 dB 衰减 + DC Block）**：待用户亲手确认物理衰减回环后，运行 python/loopback_cal.py --execute --confirm-attenuated-loopback 生成 cal/b210_2548123.json。
@@ -63,6 +63,8 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-12-01 | M8-3b · 宽带频偏规划修复 + 三链离线（部分） | Rust 修复/单测 + GNSS-SDR | ✅ 根因修复：宽带通道改为 `replan_with_baseband_offset()` 重跑每毫秒规划，`MsStep.dphase` 真实包含 ±7.161 MHz；SIGMF/meta 改为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`；新增 dphase / 短 IQ 相关峰 / meta 3 项确定性单测；✅ BDS_B1I 复混频 10.23/4.092 Msps 均 PASS（8 星、3D 11.6/11.7 m）；⛔ GPS_L1CA（4.092：3D 7276.9 m；10.23：4878.3 m）与 GAL_E1（0 PVT）仍未闭环，按止损未开真发 |
+| 2026-12-01 | M8-3b · 宽带频偏规划修复 + 三链离线（部分） | Rust 修复/单测 + GNSS-SDR | ✅ 根因修复：宽带通道在 `build_*_channels` 后改为 `replan_with_baseband_offset()` 重跑每毫秒规划，`MsStep.dphase` 真实包含 ±7.161 MHz；SIGMF/meta 改为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`；新增 dphase/短 IQ 相关峰/meta 3 项确定性单测；✅ BDS_B1I 复混频 10.23/4.092 Msps 均 PASS（8 星、3D 11.6/11.7 m）；⛔ GPS_L1CA（4.092：3D 7276.9 m；10.23：4878.3 m）与 GAL_E1（0 PVT）仍未闭环，按止损未开真发 |
 | 2026-11-30 | Wave 6 复盘、文档同步与 M8-3 宽带根因定位 | 只读审校 + 文档/计划 | ✅ 定位 M8-3 零捕获根因：`crates/gnss-synth/src/lib.rs:641` 在 `plan_channel()` 之后赋值 `baseband_offset_hz`，导致 22 星均按 0 Hz (1568.259 MHz) 合成（FFT 旁瓣来自 GAL CBOC(6,1)），且 `lib.rs:678` 误标 meta；✅ 重写 BACKLOG/status/手册同步 Wave 6 结论并立项 Wave 7（M8-3b → M9-1 → M9-2 → M4-2b） |
 | 2026-11-30 | Wave 6 · UB482 收口：遮挡/900s/爬坡/副频 | 真发 + truth 评分 | ✅ B1I 与 Multi L1 隧道 210–230 s：丢锁 21 历元、reacq 2.0 s（P95 7.05/1.78 m）；✅ 爬坡 200 m @30/50 m/s：Up P95 9.38/8.20 m、速度 RMSE 0.17/0.33 m/s、uf=0；🟡 GLO 900 s 位置 PASS（790 历元/P95 2.96 m）但 uf=4；⛔ B3I/B2I/L2C 副频仍 0 观测；⛔ Nairobi QZSS 无健康星，合播仅 10 s 定位 |
 | 2026-11-30 | M8-3 · 单 B210 宽带 B1I+GPS+GAL 合播（代码/离线） | Rust + backend + 25/20.46 Msps | ✅ gnss-sim `--wideband-b1i-l1`：1568.259 MHz 中心、±7.161 MHz 双群、120 s 22 星、clipped 0、双峰裕度 17.5 dB；backend 新增 `Multi Wideband (BDS+GPS+GAL)`（25 Msps/MCR 50）；🟡 真机 25 Msps uf=8、20.46 Msps uf=3，UB482/Mi 10 均未锁定，按止损保留 |

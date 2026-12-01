@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-11-30",
-  "git_baseline": "4b96645",
+  "git_baseline": "8890a51",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -9,7 +9,7 @@
     "phone": "Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)"
   },
   "test_counts": {
-    "rust": 273,
+    "rust": 276,
     "backend": 317,
     "python": 91,
     "web": 19
@@ -575,7 +575,7 @@
       "title": "进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 回环校准",
       "status": "partial",
       "acceptance": "gnss-sim 支持 --outage 隧道遮挡；dual_rx_report.py 产出 Mi 10 + UB482 双机对比报告；验证 B1I+L1+E1 宽带同发与回环校准",
-      "note": "M8-1/M8-2/M4-2a 已完成（UB482 GPS/B1I/Multi L1 遮挡均 reacq 2.0 s，200 m 3D 爬坡 30/50 m/s Up P95 9.38/8.20 m）；M8-3 宽带代码复盘定位关键 Bug：`crates/gnss-synth/src/lib.rs:641` 在 `plan_channel` 之后才赋 `baseband_offset_hz`，导致全星实际合成在 0 Hz/1568.259 MHz 且 `meta.json` 误标，转 M8-3b 闭环"
+      "note": "M8-1/M8-2/M4-2a 已完成；M8-3b 已修复宽带频偏规划顺序与元数据标签并加 3 项确定性单测，B1I 复混频链 PASS（3D 11.6 m），但 GPS/GAL 组合链仍无有效 PVT，按止损未做真发；M9-1 高采样率 underflow 调优待 M8-3b 离线闭环后执行"
     },
     {
       "id": "M9",
@@ -587,6 +587,18 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-01",
+      "item": "M8-3b · 宽带频偏规划修复 + 三链离线（部分）",
+      "mode": "Rust 修复/单测 + GNSS-SDR",
+      "result": "✅ 根因修复：宽带通道改为 `replan_with_baseband_offset()` 重跑每毫秒规划，`MsStep.dphase` 真实包含 ±7.161 MHz；SIGMF/meta 改为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`；新增 dphase / 短 IQ 相关峰 / meta 3 项确定性单测；✅ BDS_B1I 复混频 10.23/4.092 Msps 均 PASS（8 星、3D 11.6/11.7 m）；⛔ GPS_L1CA（4.092：3D 7276.9 m；10.23：4878.3 m）与 GAL_E1（0 PVT）仍未闭环，按止损未开真发"
+    },
+    {
+      "date": "2026-12-01",
+      "item": "M8-3b · 宽带频偏规划修复 + 三链离线（部分）",
+      "mode": "Rust 修复/单测 + GNSS-SDR",
+      "result": "✅ 根因修复：宽带通道在 `build_*_channels` 后改为 `replan_with_baseband_offset()` 重跑每毫秒规划，`MsStep.dphase` 真实包含 ±7.161 MHz；SIGMF/meta 改为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`；新增 dphase/短 IQ 相关峰/meta 3 项确定性单测；✅ BDS_B1I 复混频 10.23/4.092 Msps 均 PASS（8 星、3D 11.6/11.7 m）；⛔ GPS_L1CA（4.092：3D 7276.9 m；10.23：4878.3 m）与 GAL_E1（0 PVT）仍未闭环，按止损未开真发"
+    },
     {
       "date": "2026-11-30",
       "item": "Wave 6 复盘、文档同步与 M8-3 宽带根因定位",
@@ -892,8 +904,8 @@
     {
       "id": "M8-3b",
       "priority": "P0",
-      "title": "修复宽带 B1I+GPS+GAL 基带搬移 Bug 并过离线三链 + 真机验证",
-      "detail": "修复 crates/gnss-synth/src/lib.rs:641（在 plan_channel 之前写入 baseband_offset_hz）及 :678 meta 标签；先过 Rust 单测与 GNSS-SDR ±7.161 MHz 下变频三链 PVT，再上真机。"
+      "title": "宽带 L1 组合链 PVT 仍未闭环（频偏规划已修）",
+      "detail": "B1I 复混频已 PASS；GPS/GAL 文件仍出现 8 星跟踪但 PVT 错误/无解。下一步用单 GPS 与 GPS+GAL 复合对照，排查另一群混叠、GAL 共存与抽取滤波器；离线 3/3 前严禁真发。"
     },
     {
       "id": "M9-1",

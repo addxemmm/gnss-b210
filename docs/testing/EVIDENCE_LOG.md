@@ -4,6 +4,30 @@
 
 ---
 
+## -0.3 2026-12-01 Wave 7 · M8-3b 宽带频偏规划修复与离线三链（部分，`NO_TX`）
+
+### -0.3.1 根因与修复
+
+- 旧实现：`build_*_channels()` 已执行 `plan_channel()`，之后才写 `channel.baseband_offset_hz = carrier - rf_freq`；`synth.rs` 不读该字段，故所有通道 `MsStep` 仍按 0 Hz 规划。
+- 修复：新增 `plan.rs::replan_with_baseband_offset()`（设 offset → `steps.clear()` → 复用 `plan_channel()` 重跑），`lib.rs` 宽带分支逐通道重规划；无复制规划逻辑。
+- 元数据：新增 `metadata_labels()`，宽带优先返回 `("BDS+GPS+Galileo", "B1I+L1 C/A+E1")`，不再落入 `cfg.beidou` 的 `BeiDou/B1I` 分支。
+- Rust 测试：`wideband_offsets_land_in_ms_steps`（B1I `-7.161 MHz`、GPS `+7.161 MHz` 写入 `dphase`）、`wideband_iq_correlation_peaks_at_group_offsets`（短 IQ 复混频 z-score：B1I/GPS > 5，0 Hz < 3.5）、`wideband_metadata_labels_composite`。`cargo fmt/clippy/test` 全绿（Rust `276`）。
+
+### -0.3.2 离线 GNSS-SDR 三链（120 s 宽带 IQ，`fs=20.46 Msps`，`clipped=0`）
+
+| 链路 | 复混频/抽取 | 捕获/跟踪 | PVT | 3D 误差 | 结论 |
+|---|---|---|---:|---:|---|
+| **BDS_B1I** | `+7.161 MHz`，FIR ÷5 → 4.092 Msps | 8 / 8 | 3926 | **11.7 m** | ✅ PASS |
+| **BDS_B1I** | `+7.161 MHz`，FIR ÷2 → 10.23 Msps | 8 / 8 | 2991 | **11.6 m** | ✅ PASS |
+| **GPS_L1CA** | `-7.161 MHz`，÷5 → 4.092 Msps | 8 / 8 | 10 | 7276.9 m | ⛔ |
+| **GPS_L1CA** | `-7.161 MHz`，÷2 → 10.23 Msps | 8 / 8 | 6 | 4878.3 m | ⛔ |
+| **GAL_E1** | `-7.161 MHz`，÷2 → 10.23 Msps | 6 / 6 | 0 | — | ⛔ |
+
+- 频谱/元数据：`core:constellation=BDS+GPS+Galileo`、`signal=B1I+L1 C/A+E1`，`clipped 0`。
+- 对照实验：**单 GPS 原生 20.46 Msps** PASS（3D 3.4 m）；原生 10.23 PASS（7.2 m）；单 GPS `+7.161 → -7.161` 复混频往返 PASS（3.8 m）；但“单 GPS 20.46→10.23 无滤波抽取”0 PVT。说明 B1I 链路与频偏规划正确，L1 组合链问题位于 **L1 文件（GPS+GAL 共存/另一群混叠）与抽取链**，不是本次 offset 注入。
+- 按止损**未开启任何真发**；`/tmp` 大 IQ 已删除，`NO_TX`。
+
+---
 ## -0.4 2026-11-30 Wave 6 · UB482 遮挡/900 s/爬坡/副频 + 宽带三星座（`NO_TX` 收尾）
 
 全程 `gain=85 dB`（B1I 长跑 89.75 dB）、`loop=true`、`stream_storage=shm`；每轮前 `reset` + 70 s 预热；每轮结束 `quick/stop` 并确认 `NO_TX`。评分命令同 Wave 5，遮挡轮追加 `--expect-outage 210:230`。

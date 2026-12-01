@@ -20,12 +20,13 @@
 
 ## 🎯 当前状态与立即可执行的下一步（Next Up · Wave 7）
 
-> **当前基线（2026-11-30 · Wave 6 收口 `4b96645`）**：Rust `273` / Backend `317` / Python `91` / Web `19` + CTest 全绿 · 服务器 `NO_TX` / `doctor: OK` / `/dev/shm 16G`。
+> **当前基线（2026-12-01 · Wave 7 M8-3b 部分）**：Rust `276` / Backend `317` / Python `91` / Web `19` + CTest 全绿 · 服务器 `NO_TX` / `/dev/shm 16G`。
 > - **UB482 主动态与进阶实测**：GPS L1 / BDS B1I / GLO G1 城市走停 **3/3 PASS**；GPS & B1I 900 s 高速 (`18.1 km`) **PASS** (`uf=0`)；`Multi L1 (GPS+GAL)` 带起 GAL E1 (`GAGSV 3`、`used=15`)；GPS / B1I / Multi L1 210–230 s 隧道遮挡 **3/3 PASS** (`reacq_s=2.0 s`)；200 m 平滑三维爬坡 30/50 m/s **PASS** (`Up P95 9.38/8.20 m`, `uf=0`)；`B1I→B3I/B2I`、`L1→L2C` 在 `gain=85` 下副频仍 **0 观测**，单 B210/UB482 副频能力正式判不可用。
 > - **Wave 6 遗留缺口（已精确诊断根因）**：
 >   1. **`M8-3` 宽带 `B1I + GPS L1 + GAL E1` 0 捕获（代码逻辑 Bug 已定位！）**：复盘确认 `crates/gnss-synth/src/lib.rs:641` 在 `plan_channel()` **之后** 才赋值 `channel.baseband_offset_hz = channel.carrier_hz - cfg.rf_freq`，导致 `MsStep.dphase/phase0` 全部按 `0 Hz`（实际射频 `1568.259 MHz`）规划，Wave 6 FFT 看到的 `-7.03 / +6.35 MHz` 能量群只是 Galileo E1 CBOC(6,1) 自身旁瓣而非搬移后的 ±7.161 MHz 双群！另 `lib.rs:678` 把宽带 `meta.json` 误标为 `BeiDou B1I`。
 >   2. **高采样率 TX Underflow（`10–25 Msps`）**：GLO 900 s (`10 Msps`) 位置 PASS 但 r1/r2 出现 `uf=13/4`；宽带 `25 / 20.46 Msps` 出现 `uf=8/3`。
 >   3. **Nairobi QZSS 不可见误测**：Wave 6 用内罗毕测 `GPS+GAL+QZSS` 时无健康可见 QZSS，应改用东京 (`35.6762, 139.6503, 40`)。
+> - **Wave 7 M8-3b 进展（2026-12-01）**：✅ 频偏规划顺序已修为 `replan_with_baseband_offset()`（复用 `plan_channel`，无复制逻辑），`MsStep.dphase` 已含 ±7.161 MHz；✅ 元数据改为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`；✅ 新增 3 项确定性单测；✅ BDS_B1I 复混频链 PASS（10.23/4.092 Msps，3D 11.6/11.7 m）；⛔ GPS_L1CA 与 GAL_E1 组合链仍无有效 PVT（GPS 8 星跟踪但 3D 4.9–7.3 km；GAL 6 星跟踪 0 PVT），按止损未开真发，M9-1 暂缓。
 
 **Wave 7 推荐执行顺序（先离线修核心 Bug，再上真机验证）**：
 1. **`[M8-3b · P0]`** 修复 `crates/gnss-synth/src/lib.rs` 宽带 `baseband_offset_hz` 规划顺序与 `meta.json` 标签，补 Rust FFT/相位斜率单测，先用离线 GNSS-SDR ±7.161 MHz 下变频**三链全部出 PVT** 后，再结合 `M9-1` 做 UB482 + Mi 10 旁路实测。
@@ -85,6 +86,7 @@
   - **离线三链闭环**：GNSS-SDR 在 `BDS_B1I`、`GPS_L1CA`、`GAL_E1` **3/3 出 PVT**（3D 误差 ≤ `100 m`）；
   - **真机**：`underflows=0` 下 UB482 同时解出 BDS B1I + GPS L1（+ 可观测 GAL E1），Mi 10 旁路同时见 BDS + GPS + GAL。
 - **止损**：若离线 GNSS-SDR 三链任意一链复混频后仍 0 捕获，立即停止并用 Python 对复混频文件做直接 PRN 相关排查下变频/FIR 抽取参数，**严禁直接开 RF TX**。
+- **2026-12-01 进展**：频偏规划与 meta 已修复；`cargo fmt/clippy/test` 全绿（Rust `276`）。BDS_B1I 链在 `10.23 Msps` 与 `4.092 Msps` 复混频后均 PASS（8 星，3D `11.6/11.7 m`）；GPS_L1CA 仍出现 8 星跟踪但 PVT 错误（`3D 4878/7277 m`），GAL_E1 6 星跟踪但 0 PVT。已按止损**未开真发**，下一步排查 L1 群与 GAL/B1I 混叠或抽取链。
 
 ---
 
