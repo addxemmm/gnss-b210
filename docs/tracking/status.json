@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-12-01",
-  "git_baseline": "7178ddb",
+  "git_baseline": "99036b9",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
