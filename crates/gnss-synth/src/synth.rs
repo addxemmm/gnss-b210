@@ -352,7 +352,7 @@ pub fn generate_iq_with_outages(
     // for UHD while still generating 20.46 Msps faster than real time.
     let live_cap = if path.starts_with("/dev/shm") {
         std::thread::available_parallelism()
-            .map(|n| n.get().saturating_sub(4).max(4))
+            .map(|n| n.get().saturating_sub(2).min(12).max(4))
             .unwrap_or(4)
     } else {
         MAX_WORKERS
