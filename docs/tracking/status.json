@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-12-01",
-  "git_baseline": "9592a98",
+  "git_baseline": "7178ddb",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -10,9 +10,9 @@
   },
   "test_counts": {
     "rust": 276,
-    "backend": 317,
+    "backend": 233,
     "python": 91,
-    "web": 19
+    "web": 53
   },
   "signals": [
     {
@@ -589,12 +589,18 @@
       "id": "M10",
       "priority": "P1",
       "title": "Web 控制台界面美化、人机交互与全功能调优（场景模板 / 链路增益 / 实时遥测 / 地图轨迹回显）",
-      "status": "partial",
+      "status": "pass",
       "acceptance": "M10-1 场景模板 + 链路增益模式 + climb_m + QZSS/25M 闭环；M10-2 /dev/shm + 实时 uf 遥测 + 日志抽屉 + 地图光标；M10-3 1080p 布局优化与 Console.tsx 拆解，Vitest/build 全绿",
-      "note": "2026-12-01 立项，详见 docs/tracking/BACKLOG.md M10-1 / M10-2 / M10-3"
+      "note": "2026-12-01 交付（7178ddb）：8 个一键场景、localStorage 链路模式（85/89.75 vs 45）、climb_m 透传与摘要、QZSS 东京坐标 + 25 Msps 默认档、/quick/status 增补 shm_free_gb/underflows/tx_rate_msps、顶栏 shm 胶囊 + LaunchDock UF、LiveLogDrawer 1.5 s 轮询、地图运动光标；Console.tsx 1241→388 行，Web 53 单测 + build 通过（NO_TX）"
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-01",
+      "item": "M10-1/2/3 · 任务台场景模板、实时遥测与页面拆解",
+      "mode": "web + backend + pytest/Vitest",
+      "result": "✅ 8 个一键场景（内罗毕走停/北京 B1I/东京 QZSS/莫斯科 GLO/900s 高速/遮挡 210:230/200m 爬坡/宽带 B1I+L1+E1）；localStorage 链路模式（屏蔽箱 85/89.75 ↔ 近场 45）切换信号不再回落；climb_m 透传与距离/耗时/高程摘要；QZSS 健康位放宽 + 东京坐标；25 Msps 默认档与宽带 /dev/shm≥13 GB 校验；/quick/status 增补 shm_free_gb、underflows、tx_rate_msps（+5 pytest）；顶栏 shm 胶囊、LaunchDock UF、LiveLogDrawer、地图运动光标；Console 1241→388 行；Vitest 53 passed + build OK"
+    },
     {
       "date": "2026-12-01",
       "item": "M8-3b 深度复盘（--retime 冲突定位）与全协议闭环+UI调优总计划",
@@ -926,12 +932,6 @@
       "priority": "P1",
       "title": "东京 QZSS 合播、GAL-only 对照与 8 频段回环校准",
       "detail": "M9-2 改用东京 (35.6762, 139.6503) 实测 GPS+GAL+QZSS 并终判 GAL-only；M4-2b 在 ≥40 dB 衰减回环确认后完成 8 频段物理端口校准。"
-    },
-    {
-      "id": "M10",
-      "priority": "P1",
-      "title": "Web 控制台界面美化、人机交互与全功能调优",
-      "detail": "M10-1 场景模板/链路模式/climb_m/QZSS+25M；M10-2 /dev/shm 与实时 underflows 遥测、日志抽屉与地图运动光标；M10-3 1080p 视觉精修与 Console 拆解。"
     }
   ]
 }

@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-12-01` · 基线提交：`9592a98` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-12-01` · 基线提交：`7178ddb` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -20,7 +20,6 @@
 - **[M8-3c · P0] 修每星座独立 --retime 网格并闭环宽带三链 + 真发**：修复 main.rs:403 / rinex.rs:268 单一 target 对 GPS (16 s) 与 GAL (60 s) 的量化冲突，过 GNSS-SDR 三链 3/3 PVT ≤ 100 m 后再配合 M9-1 真发验证。
 - **[M9-1 · P1] 10–25 Msps 零欠载调优 + GLO 900 s 闭环 + 增益模式**：调优 cpp/gnss-tx UHD 缓冲/FollowDir 预读与 gnss-sim 线程限制，真实复测 GLO 900 s (uf=0) 与 20.46/25 Msps (uf=0)，暴露屏蔽箱/近场链路模式。
 - **[M9-2 / M4-2b · P1] 东京 QZSS 合播、GAL-only 对照与 8 频段回环校准**：M9-2 改用东京 (35.6762, 139.6503) 实测 GPS+GAL+QZSS 并终判 GAL-only；M4-2b 在 ≥40 dB 衰减回环确认后完成 8 频段物理端口校准。
-- **[M10 · P1] Web 控制台界面美化、人机交互与全功能调优**：M10-1 场景模板/链路模式/climb_m/QZSS+25M；M10-2 /dev/shm 与实时 underflows 遥测、日志抽屉与地图运动光标；M10-3 1080p 视觉精修与 Console 拆解。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
 
@@ -58,12 +57,13 @@
 | **M7** | P0 | 现有 3 设备深度演进：1575.42 同频多星座合播 / UB482 动态与交接 / 增益标定 | 单 B210 同频合播 GPS+GAL(+QZSS) 落地并过 GNSS-SDR/双机；UB482 完成主频动态与 B1I→B3I/L1→L2C 交接及 GPS+GAL 带 E1 实验 | ✅ |
 | **M8** | P1 | 进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 回环校准 | gnss-sim 支持 --outage 隧道遮挡；dual_rx_report.py 产出 Mi 10 + UB482 双机对比报告；验证 B1I+L1+E1 宽带同发与回环校准 | 🟡 |
 | **M9** | P1 | Wave 7b–8 协议全闭环：高采样率零欠载 (10–25 Msps) / GLO 900 s / 东京 QZSS 合播 / GAL-only 对照 | M8-3c 宽带三链离线与真发闭环；M9-1 消除 10–25 Msps uf>0 并复测 GLO 900 s uf=0；M9-2 完成东京 GPS+GAL+QZSS 合播与 GAL-only 对照 | 🟡 |
-| **M10** | P1 | Web 控制台界面美化、人机交互与全功能调优（场景模板 / 链路增益 / 实时遥测 / 地图轨迹回显） | M10-1 场景模板 + 链路增益模式 + climb_m + QZSS/25M 闭环；M10-2 /dev/shm + 实时 uf 遥测 + 日志抽屉 + 地图光标；M10-3 1080p 布局优化与 Console.tsx 拆解，Vitest/build 全绿 | 🟡 |
+| **M10** | P1 | Web 控制台界面美化、人机交互与全功能调优（场景模板 / 链路增益 / 实时遥测 / 地图轨迹回显） | M10-1 场景模板 + 链路增益模式 + climb_m + QZSS/25M 闭环；M10-2 /dev/shm + 实时 uf 遥测 + 日志抽屉 + 地图光标；M10-3 1080p 布局优化与 Console.tsx 拆解，Vitest/build 全绿 | ✅ |
 
 ## 5. 验证与变更日志
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-12-01 | M10-1/2/3 · 任务台场景模板、实时遥测与页面拆解 | web + backend + pytest/Vitest | ✅ 8 个一键场景（内罗毕走停/北京 B1I/东京 QZSS/莫斯科 GLO/900s 高速/遮挡 210:230/200m 爬坡/宽带 B1I+L1+E1）；localStorage 链路模式（屏蔽箱 85/89.75 ↔ 近场 45）切换信号不再回落；climb_m 透传与距离/耗时/高程摘要；QZSS 健康位放宽 + 东京坐标；25 Msps 默认档与宽带 /dev/shm≥13 GB 校验；/quick/status 增补 shm_free_gb、underflows、tx_rate_msps（+5 pytest）；顶栏 shm 胶囊、LaunchDock UF、LiveLogDrawer、地图运动光标；Console 1241→388 行；Vitest 53 passed + build OK |
 | 2026-12-01 | M8-3b 深度复盘（--retime 冲突定位）与全协议闭环+UI调优总计划 | 只读诊断 + 文档/任务书 | ✅ 精确定位 GPS 4.9–7.3 km / GAL 0 PVT 根因：`main.rs:403` 与 `rinex.rs:268` 对宽带全文件共用 `8 s @ BDT`（`8k+14` 永不整除 GPS `16 s` 与 GAL `60 s`，分别引入 2 s≈7.7 km 与 ≤30 s≈100 km 量化差；非 240 s 倍数 `Multi L1` 亦受影响）；✅ 发布 `M8-3c → M9-1 → M9-2 → M4-2b → M10` 全技术清单与多 Agent 提示词 |
 | 2026-12-01 | M8-3b · 宽带频偏规划修复 + 三链离线（部分） | Rust 修复/单测 + GNSS-SDR | ✅ 根因修复：宽带通道改为 `replan_with_baseband_offset()` 重跑每毫秒规划，`MsStep.dphase` 真实包含 ±7.161 MHz；SIGMF/meta 改为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`；新增 dphase / 短 IQ 相关峰 / meta 3 项确定性单测；✅ BDS_B1I 复混频 10.23/4.092 Msps 均 PASS（8 星、3D 11.6/11.7 m）；⛔ GPS_L1CA（4.092：3D 7276.9 m；10.23：4878.3 m）与 GAL_E1（0 PVT）仍未闭环，按止损未开真发 |
 | 2026-11-30 | Wave 6 复盘、文档同步与 M8-3 宽带根因定位 | 只读审校 + 文档/计划 | ✅ 定位 M8-3 零捕获根因：`crates/gnss-synth/src/lib.rs:641` 在 `plan_channel()` 之后赋值 `baseband_offset_hz`，导致 22 星均按 0 Hz (1568.259 MHz) 合成（FFT 旁瓣来自 GAL CBOC(6,1)），且 `lib.rs:678` 误标 meta；✅ 重写 BACKLOG/status/手册同步 Wave 6 结论并立项 Wave 7（M8-3b → M9-1 → M9-2 → M4-2b） |

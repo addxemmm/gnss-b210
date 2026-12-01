@@ -20,7 +20,7 @@
 
 ## 🎯 当前状态、设备协议全景矩阵与总计划（Wave 7b → Wave 9）
 
-> **当前基线（2026-12-01 · `9592a98`）**：Rust `276` / Backend `317` / Python `91` / Web `19` + CTest 全绿 · 服务器 `NO_TX` / `/dev/shm 16G`。
+> **当前基线（2026-12-01 · `7178ddb`）**：Rust `276` / Backend `233` / Python `91` / Web `53` + CTest 全绿 · 服务器 `NO_TX` / `/dev/shm 16G`。
 > - **Wave 7a (`8890a51` / `9592a98`) 完成项**：修复宽带 `replan_with_baseband_offset()`（±7.161 MHz 写入 `MsStep.dphase`）与 `metadata_labels()`（`BDS+GPS+Galileo` / `B1I+L1 C/A+E1`）；新增 3 项确定性 Rust 单测；离线复混频 `BDS_B1I` 在 `10.23 / 4.092 Msps` 均 PASS（8 星，3D `11.6 / 11.7 m`）。
 > - **Wave 7a 遗留阻塞的二次复盘根因（100% 定位）**：`GPS_L1CA` 出现 8 星跟踪但 PVT 差 `4.9–7.3 km`、`GAL_E1` 6 星跟踪 `0 PVT` 的直接原因是 [`crates/gnss-cli/src/main.rs`](../../crates/gnss-cli/src/main.rs#L403-L439) 与 [`crates/gnss-core/src/rinex.rs`](../../crates/gnss-core/src/rinex.rs#L268-L362) 中 `--retime` 全文件共用一个 `target`！宽带模式下匹配到 `args.beidou` 选择 `(lsb=8.0, offset=-14.0)`（BDT 网格 `tow = 8k + 14`），导致 **B1I 对齐 0 s 残差 ✅**，而 `8k+14` 永远不可能整除 GPS `16 s`（固定差 `2 s/6 s` → 约 `7.7 km` 轨道误差）或 Galileo `60 s`（最大差 `30 s` → ~100 km 误差 0 PVT）；该单一网格问题同样在非宽带 `Multi L1 (GPS+GAL)` 非 240 s 倍数时刻引入 GPS 隐性误差。
 
@@ -46,7 +46,7 @@
 2. **`[M9-1 · P1 · 真发性能与稳定性闭环]`** 调优 `10–25 Msps` TX 零欠载 (`cpp/gnss-tx` UHD/FollowDir + `gnss-synth` 流式线程上限) → 真实复测 **GLO G1 900 s (`10 Msps`, `uf=0`)** 与 **宽带 `20.46/25 Msps` (`uf=0`)** + 链路模式增益治理（`85/89.75 dB` 屏蔽箱 vs `45 dB` 近场）。
 3. **`[M9-2 · P1 · 当前设备剩余协议真发收官]`** **Tokyo `Multi L1 (GPS+GAL+QZSS)`** 实发闭环 + **UB482 `GAL-only` 动态对照终判**。
 4. **`[M4-2b · P2 · 用户确认接线后执行]`** `TX0 → ≥40 dB 固定衰减 + DC Block → RX0` 运行 8 频段回环校准（覆盖全 1176–1602 MHz 射频端口，收官单 B210 射频物理端口认证）。
-5. **`[M10-1 / M10-2 / M10-3 · P1 · Web 界面美化、人机交互与全功能调优]`** 一键实验场景模板、链路增益模式开关、`climb_m` + 剖面预览、`Multi L1` QZSS 控件修复、`/dev/shm` 与实时 `underflows` 遥测、自动轮询日志抽屉、地图实时轨迹光标、`Console.tsx` 模块拆解与 1080p 视觉精修。
+5. ✅ **`[M10-1 / M10-2 / M10-3 · 已交付 7178ddb]`** 一键实验场景模板、链路增益模式开关、`climb_m` + 剖面预览、`Multi L1` QZSS 控件修复、`/dev/shm` 与实时 `underflows` 遥测、自动轮询日志抽屉、地图实时轨迹光标、`Console.tsx` 模块拆解与 1080p 视觉精修（Web 53 单测 + build 通过）。
 6. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + PocketSDR / UM980。
 
 ---
@@ -68,6 +68,7 @@
 | **`M4-2a`** · 回环校准工具与安全锁 | ✅ **PASS（离线+单测）** | `python/loopback_cal.py`（8 频段 dry-run、`--confirm-attenuated-loopback` 锁、纯 Python FFT/ppm）+ 3 mock/offline 单测 |
 | **`M8-3b`** · 宽带偏移规划 + B1I 验证 (`8890a51`) | 🟡 **B1I PASS / L1 待 `M8-3c`** | `replan_with_baseband_offset()` + `metadata_labels()` + 3 项确定性单测；离线复混频 `BDS_B1I` PASS (`11.6/11.7 m`)；GPS/GAL 定位偏差已锁定为 `--retime` 单网格冲突 |
 | **`UI-1`** · 任务台信号真值联动 | ✅ **PASS（Web 19 单测）** | `lib/signalScope.ts` 分离「正在发射 / 下次发射」；星座瓦片「发射中」标记 + 信号下拉严格过滤；RfTunePanel 增加 `45/85/89.75 dB` 增益预设 |
+| **`M10-1/2/3`** · 任务台工作流、遥测与拆解 | ✅ **PASS（Web 53 单测）** | 8 个一键场景；localStorage 链路模式（85/89.75 ↔ 45）；`climb_m` + 距离/耗时/高程摘要；QZSS 东京坐标 + 25 Msps；`/quick/status` 增补 `shm_free_gb`/`underflows`/`tx_rate_msps`（+5 pytest）；顶栏 shm 胶囊、LaunchDock UF、LiveLogDrawer、地图运动光标；`Console.tsx` 1241→388 行 |
 
 ---
 
@@ -96,6 +97,7 @@
   2. **离线 GNSS-SDR 三链复测（ZERO RF TX）**：生成 120 s `20.46 Msps` 宽带 IQ（`--wideband-b1i-l1 --retime`），复混频 ±7.161 MHz 并经标准抗混叠 FIR 抽取后，`BDS_B1I`、`GPS_L1CA`、`GAL_E1` **3/3 出 PVT 且 3D 误差 ≤ 100 m**（测完删 `/tmp` 大 IQ）。
   3. **真机收发验收（须在 `M9-1` 实现 `20.46 Msps uf=0` 后进行）**：屏蔽箱 `gain=85 dB`、`loop=true`、UB482 `reset + 70 s` 预热 + `phone_sidecar.py` 旁路；**`uf=0`** 下 UB482 同步输出 BDS + GPS（及 GAL），Mi 10 旁路实收三星座 C/N0 抬升。
 - **止损**：若离线 GNSS-SDR GPS/GAL 在网格修复后任意一链仍错误，先用 Python 对抽取后 IQ 直接做单一星座伪距残差自检，**严禁直接真发**。
+- **2026-12-01 闭环**：`retimed_per_system()` 已修；离线 120 s/20.46 Msps 复混频后 `BDS_B1I` 3D `12.6 m`、`GPS_L1CA` `9.4 m`、`GAL_E1` `11.2 m`，**3/3 PASS**；离线门禁已满足，可进入 M9-1 真发。
 
 ---
 
@@ -140,7 +142,9 @@
 
 ---
 
-### `M10` · Web 控制台界面美化、人机交互优化与全功能调优（P1 · 无射频改动，分 3 张子卡）
+### `M10` · Web 控制台界面美化、人机交互优化与全功能调优（✅ 已交付 2026-12-01 · `7178ddb`）
+
+> **交付摘要**：8 个一键场景模板；localStorage 持久化链路模式（屏蔽箱 85/89.75 dB ↔ 近场 45 dB，切信号保持）；`climb_m` 透传与总距离/耗时/高程摘要；QZSS 健康位放宽到 `signal.includes('QZSS')` + 东京一键坐标；25 Msps 默认档与宽带中心/采样率/`/dev/shm` 校验统一收敛到 `deviceCapabilities.ts`；`/quick/status` 增补 `shm_free_gb`、`underflows`、`tx_rate_msps`（仅读 `tx.log` 末 40 行）+ 5 项 pytest；顶栏 `/dev/shm` 胶囊、`LaunchDock` `UF: 0/N`、1.5 s 轮询 `LiveLogDrawer`、地图运动光标与速率/海拔 HUD；`Console.tsx` 1241→388 行（hooks + 4 个子组件），Dashbord 三设备联调卡、Jobs 产物行内预览；Web 53 单测 + build 全绿。
 
 #### `M10-1` · 任务台工作流提效、快捷场景模板与参数闭环
 - **现存痛点**：切换实验场景需要重复手工填写坐标/信号/增益/`climb_m`/遮挡窗；更换信号会调用 `applyProfile` 把增益重置回 `45 dB`（在屏蔽箱链路上误操作即 0 观测）；`RoutePanel.tsx` 缺少后端已支持的 `climb_m`；`RfTunePanel.tsx` 只在 `QZSS L1 C/A` 才显示 `--qzss-ignore-health`，选 `Multi L1 (GPS+GAL+QZSS)` 时找不到该开关；`Console.tsx` 默认弹窗下拉缺 `25 Msps`。
@@ -169,6 +173,7 @@
   3. **`Console.tsx` 瘦身**：抽取场景默认值同步/模板应用/会话管理为干净 custom hooks 或纯 helper，单一页面文件降至 `<= 450` 行且零逻辑重复。
   4. **运维页体验增强**：`Dashboard.tsx` 新增 B210 / UB482 / Mi 10 测试台链接提示与 FPGA 备份/安全检查摘要；`Jobs.tsx` 抽屉直接预览 `manifest.json` / `truth.csv` 关键行而不用先下载。
   5. **测试与构建门禁**：`npm --prefix web test`（含新增 `presets`/`telemetry`/`climb_m`/`qzss` 单测）+ `npm --prefix web run build` 零报错；对应后端新增字段补全 pytest 断言。
+- **交付验证（2026-12-01）**：`npm --prefix web test` **53 passed**（新增 presets / linkMode / climb_m / QZSS / telemetry / geo 共 34 条）；`npm run build` OK；`Console.tsx` **388 行**；后端 `tests/test_quick_telemetry.py` 5 条通过；`/quick/status` 旧字段契约不变（新字段可选）。
 
 ---
 

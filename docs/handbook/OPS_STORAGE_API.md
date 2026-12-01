@@ -57,7 +57,7 @@ GNSS_ROOT/
 ### 3.2 一键任务台（`/quick/*`）与任务队列（`/jobs/*`）
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| `GET` | `/quick/status` | 当前生成/发射会话状态、硬件与门禁状态、`defaults`；持续流会话额外暴露 `stream_storage: "shm" \| "disk"`（磁盘回落可见） |
+| `GET` | `/quick/status` | 当前生成/发射会话状态、硬件与门禁状态、`defaults`；持续流会话额外暴露 `stream_storage: "shm" \| "disk"`（磁盘回落可见）。2026-12-01 起增补 `shm_free_gb` 与活跃会话的 `underflows` / `tx_rate_msps`（仅读取 `tx.log` 末 40 行，O(1) 轻量；均为可选字段，零破坏现有契约） |
 | `POST` | `/quick/start` | 启动静态或逐段路线模拟（支持单系统 16 信号、`Multi L1 (GPS+GAL)` / `Multi L1 (GPS+GAL+QZSS)` 及 `Multi Wideband (BDS+GPS+GAL)`、`loop=true` 持续分块流、`tx_channel=0\|1`、`outage_windows` 遮挡窗口、`climb_m` 三维爬坡、`with_gps` 等） |
 | `POST` | `/quick/stop` | 停止当前生成与 `gnss-tx` 发射，等待目录清理 |
 | `GET` | `/quick/log?lines=60` | 读取最新发射日志 |
@@ -70,7 +70,7 @@ GNSS_ROOT/
 - `outage_windows` 跨块映射：`_clip_outage_windows(windows, chunk_offset_s, chunk_s)` 自动将场景级 `[start_s, end_s)` 遮挡窗口平移裁剪到各分块相对时间并下发 `--outage`。
 - `truth.csv` 跨全部 chunk 连续拼接（首块写表头，后续块仅追加数据行，详见 [`SIGNAL_ENGINE_GUIDE.md`](SIGNAL_ENGINE_GUIDE.md) 第 4 章）；`manifest.json` / `rf.sigmf-meta` 为最后一块覆盖值。
 - `run.json` 新增 `stream_storage` 字段，与 `/quick/status` 的 `stream_storage` 一致；若回落磁盘，`generate.log` 必含 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/`。
-- **高采样率/宽带分块（2026-11-30）**：`chunk_s = max(10, min(300, 3e9/(4*fs)))`；20.46 Msps → 30 s/块，25 Msps → 30 s/块（约 3 GB/块），`LIVE_MAX_AHEAD=3` 时 `/dev/shm` 需 ≥13 GB；所有动态长跑验收须确认 `stream_storage == "shm"` 与 `tx.log` `underflows == 0`（Wave 6 实测 10 Msps 900 s `uf=4`、20.46/25 Msps `uf=3/8` 待 `M9-1` 收零，宽带真发同时受 `M8-3b` 修复阻塞）。
+- **高采样率/宽带分块与零欠载调优（2026-12-01 M9-1）**：`chunk_s = max(10, min(300, 3e9/(4*fs)))`；20.46/25 Msps 均约 30 s/块（~3 GB），`LIVE_MAX_AHEAD=3` 需要 `/dev/shm ≥13 GB`。TX 侧显式 `send_frame_size=8192` / `num_send_frames=256`；`FollowDir` 提前打开 `chunk_N+1` 并在切块时交换 `ifstream`，旧块后台删除；`gnss-synth` 对 `/dev/shm` 输出自动限 4 个生成线程（亦可用 `GNSS_SYNTH_THREADS`），`backend/jobs.py` 也传递同一上限，避免生成线程抢占 UHD 送样。
 
 ### 3.3 场景、路线、运动、星历与存储清理
 - `/scenes/*`、`/routes/plan`（OSRM / 手动）、`/routes/*`

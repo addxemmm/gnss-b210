@@ -68,6 +68,8 @@ def test_b1i_profile_is_not_marked_b3i() -> None:
 def test_mcr_uses_integer_multiples() -> None:
     assert _mcr_for_rate(20_460_000.0) == 40_920_000
     assert _mcr_for_rate(4_092_000.0) == 40_920_000
+    assert _mcr_for_rate(2_500_000.0) == 40_000_000
+    assert _mcr_for_rate(5_000_000.0) == 40_000_000
 
 
 def test_link_modes_expose_shield_box_and_near_field() -> None:
@@ -78,7 +80,8 @@ def test_link_modes_expose_shield_box_and_near_field() -> None:
     assert LINK_MODES["near_field"]["gain_db"] == 45.0
 
 
-def test_wideband_profile_and_cli_flags() -> None:    profile = _signal_defaults("Multi Wideband (BDS+GPS+GAL)")
+def test_wideband_profile_and_cli_flags() -> None:
+    profile = _signal_defaults("Multi Wideband (BDS+GPS+GAL)")
     assert profile["wideband"] is True
     assert profile["galileo"] is True
     assert profile["beidou"] is True
@@ -89,9 +92,6 @@ def test_wideband_profile_and_cli_flags() -> None:    profile = _signal_defaults
     flags = jobs._SIGNAL_FLAGS["Multi Wideband (BDS+GPS+GAL)"]
     assert flags["wideband_b1i_l1"] is True
     assert flags["beidou"] is True and flags["galileo"] is True
-
-    assert _mcr_for_rate(2_500_000.0) == 40_000_000
-    assert _mcr_for_rate(5_000_000.0) == 40_000_000
 
 
 def test_e5a_build_cmd_includes_the_cli_flag(tmp_path: Path, monkeypatch) -> None:

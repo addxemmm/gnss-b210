@@ -8,7 +8,7 @@
 
 | 层 | 选型 | 说明 |
 |---|---|---|
-| **Web 控制台** | React 18 + TS + Vite + Ant Design 5 + Leaflet | 一键任务台、场景/路线/运动分段编辑、存储清理、设置；WGS84 内部 / GCJ-02 显示 |
+| **Web 控制台** | React 18 + TS + Vite + Ant Design 5 + Leaflet | 一键任务台（8 个实验场景模板、链路模式、`climb_m` 剖面、实时 `/dev/shm`/UF 遥测、1.5 s 日志抽屉、地图运动光标）、场景/路线/运动分段编辑、存储清理、设置；WGS84 内部 / GCJ-02 显示 |
 | **控制面后端** | Python 3.12 + FastAPI + uvicorn + Pydantic | REST/WS、Storage v2、持续分块流、TX 审计（`tx_audit.ndjson`）与安全门禁 |
 | **信号核心** | Rust（`gnss-core` / `gnss-synth` / `gnss-cli`） | 16 个单系统信号：GPS L1 C/A/L1C/L2C/L5、Galileo E1/E5a/E5b、BeiDou B1I/B1C/B2I/B2a/B2b/B3I、GLONASS G1/G2、QZSS L1 C/A |
 | **SDR 发射** | C++17 + UHD 4.6.0（`SdrSink`） | `--driver uhd`（`UhdB210Sink`）、定时起流、EOB 收尾、`--follow-dir` 后台删块 |
