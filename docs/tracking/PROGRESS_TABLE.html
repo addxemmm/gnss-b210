@@ -147,7 +147,7 @@
   <header class="hero">
     <div>
       <h1>GNSS-B210 开发 / 适配 / 验证总表</h1>
-      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 2026-11-30</p>
+      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 2026-12-01</p>
       <div class="hero-links">
         <a href="BACKLOG.md">任务卡 BACKLOG</a>
         <a href="../testing/EVIDENCE_LOG.md">实测证据 EVIDENCE_LOG</a>
@@ -160,7 +160,7 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 8890a51</span>
+      <span class="chip">16 信号 · 基线 9592a98</span>
       <span class="chip">单测 Rust 276 / BE 317 / Py 91 / Web 19</span>
     </div>
   </header>
@@ -181,20 +181,20 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M8-3b · P0</span><span>宽带 L1 组合链 PVT 仍未闭环（频偏规划已修）</span></div>
-        <div class="ndet">B1I 复混频已 PASS；GPS/GAL 文件仍出现 8 星跟踪但 PVT 错误/无解。下一步用单 GPS 与 GPS+GAL 复合对照，排查另一群混叠、GAL 共存与抽取滤波器；离线 3/3 前严禁真发。</div>
+        <div class="ntop"><span class="tag part">M8-3c · P0</span><span>修每星座独立 --retime 网格并闭环宽带三链 + 真发</span></div>
+        <div class="ndet">修复 main.rs:403 / rinex.rs:268 单一 target 对 GPS (16 s) 与 GAL (60 s) 的量化冲突，过 GNSS-SDR 三链 3/3 PVT ≤ 100 m 后再配合 M9-1 真发验证。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M9-1 · P1</span><span>10–25 Msps TX 零欠载调优与增益预设治理</span></div>
-        <div class="ndet">排查 cpp/gnss-tx UHD 缓冲/FollowDir 切块/gnss-sim CPU 抢占，消除 GLO 900 s uf=4 与宽带 20.46/25 Msps uf&gt;0，并明确区分 45 dB 安全基线与 85/89.75 dB 屏蔽箱预设。</div>
+        <div class="ntop"><span class="tag part">M9-1 · P1</span><span>10–25 Msps 零欠载调优 + GLO 900 s 闭环 + 增益模式</span></div>
+        <div class="ndet">调优 cpp/gnss-tx UHD 缓冲/FollowDir 预读与 gnss-sim 线程限制，真实复测 GLO 900 s (uf=0) 与 20.46/25 Msps (uf=0)，暴露屏蔽箱/近场链路模式。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M9-2 · P1</span><span>东京 Multi L1 QZSS 合播、GAL-only 对照与 Web 爬坡/宽带 UX</span></div>
-        <div class="ndet">改用东京 (35.6762, 139.6503) 实测 GPS+GAL+QZSS；可选补 UB482 GAL-only 动态对照；Web 控制台接入 climb_m 与 Multi Wideband 提示。</div>
+        <div class="ntop"><span class="tag part">M9-2 / M4-2b · P1</span><span>东京 QZSS 合播、GAL-only 对照与 8 频段回环校准</span></div>
+        <div class="ndet">M9-2 改用东京 (35.6762, 139.6503) 实测 GPS+GAL+QZSS 并终判 GAL-only；M4-2b 在 ≥40 dB 衰减回环确认后完成 8 频段物理端口校准。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M4-2b · P2</span><span>B210 TX→RX 全频段传导回环物理校准（需确认 ≥40 dB 衰减 + DC Block）</span></div>
-        <div class="ndet">待用户亲手确认物理衰减回环后，运行 python/loopback_cal.py --execute --confirm-attenuated-loopback 生成 cal/b210_2548123.json。</div>
+        <div class="ntop"><span class="tag part">M10 · P1</span><span>Web 控制台界面美化、人机交互与全功能调优</span></div>
+        <div class="ndet">M10-1 场景模板/链路模式/climb_m/QZSS+25M；M10-2 /dev/shm 与实时 underflows 遥测、日志抽屉与地图运动光标；M10-3 1080p 视觉精修与 Console 拆解。</div>
       </div>
     </div>
   </section>
@@ -420,7 +420,7 @@
 
   <section class="card">
     <div class="card-head">
-      <h2>分阶段里程碑 (M1–M9)</h2>
+      <h2>分阶段里程碑 (M1–M10)</h2>
       <div class="sub">详细可执行任务卡见 <code>docs/tracking/BACKLOG.md</code>（优先推进 M2 Mi 10，随后 M3 UB482）</div>
     </div>
     <div class="table-scroll">
@@ -484,14 +484,20 @@
           </tr>
           <tr>
             <td class="num"><b>M8</b> · P1</td>
-            <td class="left"><b>进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 回环校准</b><br><span class="next">M8-1/M8-2/M4-2a 已完成；M8-3b 已修复宽带频偏规划顺序与元数据标签并加 3 项确定性单测，B1I 复混频链 PASS（3D 11.6 m），但 GPS/GAL 组合链仍无有效 PVT，按止损未做真发；M9-1 高采样率 underflow 调优待 M8-3b 离线闭环后执行</span></td>
+            <td class="left"><b>进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 回环校准</b><br><span class="next">M8-1/M8-2/M4-2a 已完成；M8-3b (`8890a51`) 修复偏移重规划与 meta，B1I 复混频链 PASS (11.6 m)；已进一步锁定 GPS 4.9–7.3 km / GAL 0 PVT 根因为 `main.rs:403` + `rinex.rs:268` 单一 `--retime` 网格冲突，转 M8-3c 收口</span></td>
             <td class="note">gnss-sim 支持 --outage 隧道遮挡；dual_rx_report.py 产出 Mi 10 + UB482 双机对比报告；验证 B1I+L1+E1 宽带同发与回环校准</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
           <tr>
             <td class="num"><b>M9</b> · P1</td>
-            <td class="left"><b>Wave 7 收口：高采样率零欠载 (10–25 Msps) / 东京 QZSS 合播 / Web 三维爬坡与宽带 UX</b><br><span class="next">2026-11-30 Wave 6 复盘后立项，详见 docs/tracking/BACKLOG.md M8-3b / M9-1 / M9-2</span></td>
-            <td class="note">M8-3b 宽带基带搬移修复并过 GNSS-SDR 三链 PVT 与真机验证；M9-1 消除 10–25 Msps uf&gt;0 并治理增益预设；M9-2 完成东京 GPS+GAL+QZSS 合播与 Web climb_m/宽带 UX</td>
+            <td class="left"><b>Wave 7b–8 协议全闭环：高采样率零欠载 (10–25 Msps) / GLO 900 s / 东京 QZSS 合播 / GAL-only 对照</b><br><span class="next">覆盖单台 B210 + UB482 + Mi 10 支持的全部剩余可真实收发协议；详见 docs/tracking/BACKLOG.md</span></td>
+            <td class="note">M8-3c 宽带三链离线与真发闭环；M9-1 消除 10–25 Msps uf&gt;0 并复测 GLO 900 s uf=0；M9-2 完成东京 GPS+GAL+QZSS 合播与 GAL-only 对照</td>
+            <td><span class="tag part">🟡</span></td>
+          </tr>
+          <tr>
+            <td class="num"><b>M10</b> · P1</td>
+            <td class="left"><b>Web 控制台界面美化、人机交互与全功能调优（场景模板 / 链路增益 / 实时遥测 / 地图轨迹回显）</b><br><span class="next">2026-12-01 立项，详见 docs/tracking/BACKLOG.md M10-1 / M10-2 / M10-3</span></td>
+            <td class="note">M10-1 场景模板 + 链路增益模式 + climb_m + QZSS/25M 闭环；M10-2 /dev/shm + 实时 uf 遥测 + 日志抽屉 + 地图光标；M10-3 1080p 布局优化与 Console.tsx 拆解，Vitest/build 全绿</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
         </tbody>
@@ -523,15 +529,15 @@
         <tbody>
           <tr>
             <td class="num">2026-12-01</td>
-            <td class="left"><b>M8-3b · 宽带频偏规划修复 + 三链离线（部分）</b></td>
-            <td>Rust 修复/单测 + GNSS-SDR</td>
-            <td class="note">✅ 根因修复：宽带通道改为 `replan_with_baseband_offset()` 重跑每毫秒规划，`MsStep.dphase` 真实包含 ±7.161 MHz；SIGMF/meta 改为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`；新增 dphase / 短 IQ 相关峰 / meta 3 项确定性单测；✅ BDS_B1I 复混频 10.23/4.092 Msps 均 PASS（8 星、3D 11.6/11.7 m）；⛔ GPS_L1CA（4.092：3D 7276.9 m；10.23：4878.3 m）与 GAL_E1（0 PVT）仍未闭环，按止损未开真发</td>
+            <td class="left"><b>M8-3b 深度复盘（--retime 冲突定位）与全协议闭环+UI调优总计划</b></td>
+            <td>只读诊断 + 文档/任务书</td>
+            <td class="note">✅ 精确定位 GPS 4.9–7.3 km / GAL 0 PVT 根因：`main.rs:403` 与 `rinex.rs:268` 对宽带全文件共用 `8 s @ BDT`（`8k+14` 永不整除 GPS `16 s` 与 GAL `60 s`，分别引入 2 s≈7.7 km 与 ≤30 s≈100 km 量化差；非 240 s 倍数 `Multi L1` 亦受影响）；✅ 发布 `M8-3c → M9-1 → M9-2 → M4-2b → M10` 全技术清单与多 Agent 提示词</td>
           </tr>
           <tr>
             <td class="num">2026-12-01</td>
             <td class="left"><b>M8-3b · 宽带频偏规划修复 + 三链离线（部分）</b></td>
             <td>Rust 修复/单测 + GNSS-SDR</td>
-            <td class="note">✅ 根因修复：宽带通道在 `build_*_channels` 后改为 `replan_with_baseband_offset()` 重跑每毫秒规划，`MsStep.dphase` 真实包含 ±7.161 MHz；SIGMF/meta 改为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`；新增 dphase/短 IQ 相关峰/meta 3 项确定性单测；✅ BDS_B1I 复混频 10.23/4.092 Msps 均 PASS（8 星、3D 11.6/11.7 m）；⛔ GPS_L1CA（4.092：3D 7276.9 m；10.23：4878.3 m）与 GAL_E1（0 PVT）仍未闭环，按止损未开真发</td>
+            <td class="note">✅ 根因修复：宽带通道改为 `replan_with_baseband_offset()` 重跑每毫秒规划，`MsStep.dphase` 真实包含 ±7.161 MHz；SIGMF/meta 改为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`；新增 dphase / 短 IQ 相关峰 / meta 3 项确定性单测；✅ BDS_B1I 复混频 10.23/4.092 Msps 均 PASS（8 星、3D 11.6/11.7 m）；⛔ GPS_L1CA（4.092：3D 7276.9 m；10.23：4878.3 m）与 GAL_E1（0 PVT）仍未闭环，按止损未开真发</td>
           </tr>
           <tr>
             <td class="num">2026-11-30</td>

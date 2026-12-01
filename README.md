@@ -64,6 +64,6 @@ cd /home/emba/workspace/gnss/app
 - [`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) — **入库通用 AI Agent 协作指南**（含改动→文档同步矩阵、交卷前 6 项自检与安全红线）
 - [`docs/INDEX.md`](docs/INDEX.md) — 完整文档索引与按角色 30 秒阅读路径
 - [`docs/tracking/PROGRESS_TABLE.html`](docs/tracking/PROGRESS_TABLE.html) · [`PROGRESS_TABLE.md`](docs/tracking/PROGRESS_TABLE.md) — **Next Up** 与 16 信号实时进度总表（由 [`docs/tracking/status.json`](docs/tracking/status.json) 自动生成）
-- [`docs/tracking/BACKLOG.md`](docs/tracking/BACKLOG.md) — 分阶段可执行任务卡（Wave 7 执行顺序：**`M8-3b → M9-1 → M9-2 → M4-2b → M6`**）
+- [`docs/tracking/BACKLOG.md`](docs/tracking/BACKLOG.md) — 分阶段可执行任务卡（执行顺序：**`M8-3c → M9-1 → M9-2 → M4-2b → M10 → M6`**）
 - [`docs/handbook/SIGNAL_ENGINE_GUIDE.md`](docs/handbook/SIGNAL_ENGINE_GUIDE.md) — 核心信号数学、电文与排错手册
 - [`docs/handbook/HARDWARE_AND_SAFETY.md`](docs/handbook/HARDWARE_AND_SAFETY.md) — B210 / Mi 10 / UB482 现场实测档案与安全红线

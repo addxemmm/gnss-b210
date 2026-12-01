@@ -25,6 +25,7 @@
 
 - 频谱/元数据：`core:constellation=BDS+GPS+Galileo`、`signal=B1I+L1 C/A+E1`，`clipped 0`。
 - 对照实验：**单 GPS 原生 20.46 Msps** PASS（3D 3.4 m）；原生 10.23 PASS（7.2 m）；单 GPS `+7.161 → -7.161` 复混频往返 PASS（3.8 m）；但“单 GPS 20.46→10.23 无滤波抽取”0 PVT。说明 B1I 链路与频偏规划正确，L1 组合链问题位于 **L1 文件（GPS+GAL 共存/另一群混叠）与抽取链**，不是本次 offset 注入。
+- **代码深度复盘根因（2026-12-01）**：审计 [`crates/gnss-cli/src/main.rs`](../../crates/gnss-cli/src/main.rs#L403-L439) 与 [`crates/gnss-core/src/rinex.rs`](../../crates/gnss-core/src/rinex.rs#L268-L362) 发现 `--retime` **全文件共用单一 `target: GpsTime`**！宽带合播先命中 `args.beidou` 选择 `(lsb=8.0, offset=-14.0)`（BDT 网格 `tow = 8k + 14`），B1I 量化残差为 `0.000 s`（故 B1I 复混频 11.6 m ✅）；但因 `14 % 8 = 6 ≠ 0`，`8k+14` 永远不整除 GPS LNAV `16 s`（固定差 `2 s / 6 s` ≈ **7.7 km** 轨道误差，与实测 GPS `4.9–7.3 km` 完全吻合）或 Galileo I/NAV `60 s`（最多差 `30 s` ≈ **100 km**，导致 6 星跟踪 `0 PVT`）。非宽带 `Multi L1`（`60 s` 网格）在非 240 s 倍数 `--start` 时刻同样会对 GPS 引入 ≤8 s 隐性误差。已转 **`M8-3c`** 改为每星座独立网格对齐。
 - 按止损**未开启任何真发**；`/tmp` 大 IQ 已删除，`NO_TX`。
 
 ---

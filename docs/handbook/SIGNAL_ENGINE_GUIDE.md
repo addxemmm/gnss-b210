@@ -16,7 +16,9 @@
 | BeiDou (D1/B-CNAV) | BDT | **落后 GPS 14 s**：`bdt_abs = gps_abs - 14.0`；周起算点 2006-01-01 | `bdt_gps_week = floor(bdt_abs / 604800)`；`bdt_week = (bdt_gps_week - 1356) mod 8192` |
 | GLONASS | GLOT (UTC+3h) | 需扣除当前闰秒 + 加 3 小时 | 以当前 GLOT 日内秒 `tb` 与日号 `N_T` / 四年周期 `N_4` 表达 |
 
-**关键教训**：计算 BeiDou 升交点经度修正或 D1 `toc/toe` 量化时，**必须先把时刻换算为 `bdt_sow` 再量化与模 `75_600`（`604800 / 8`）**；若直接用 GPS `toe` 会导致约 14 s 的自转偏差（固定 ~6.5 km 东向位置偏移）。
+**关键教训**：
+1. 计算 BeiDou 升交点经度修正或 D1 `toc/toe` 量化时，**必须先把时刻换算为 `bdt_sow` 再量化与模 `75_600`（`604800 / 8`）**；若直接用 GPS `toe` 会导致约 14 s 的自转偏差（固定 ~6.5 km 东向位置偏移）。
+2. **多星座联合 `--retime` 必须按星座分别对齐广播 LSB 网格（`M8-3c`）**：绝不能全文件共用一个 `target`！因为 BDT 8 s 网格满足 `tow ≡ 14 ≡ 6 (mod 8)`，在数学上**永远无法同时整除** GPS LNAV `16 s`（会引入 2 s ≈ 7.7 km 轨道误差）或 Galileo `60 s`（引入 ≤30 s 误差导致 0 PVT）。同样，`Multi L1 (GPS+GAL)` 也须对 GPS 用 `16 s`、对 Galileo 用 `60 s`（两者 `lcm=240 s`），否则非 240 s 倍数的 `--start` 就会隐性偏星。
 
 ### 1.2 伪距与卫星钟差符号铁律
 本平台采用发射时刻几何距离减卫星钟超前修正：
@@ -79,7 +81,7 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 6. **非流式路线时长 0.1 s 对齐（`P0-0` 已修复）**：`mode="route"` 且 `loop=false` 时，轨迹按 10 Hz 采样，末端可能落在 `365.096 s` 这类非 0.1 s 整数倍。`_align_route_duration()` 以 `aligned = ceil(round(metadata.duration_s * 10, 6) - 1e-9) / 10` 向上对齐 `--duration`（先 round 再减 epsilon，避免 `1.4000000000000001` 被抬成 `1.5`），并通过 `trajectory.extend_hold(path, duration + 0.2)` 追加 0.2 s 静止尾段，彻底消除 `gnss-sim` 的 `trajectory ends at 365.096 s but --duration is 365.1 s` 报错；若请求时长本身更长，则保持用户时长并同样补 0.2 s 尾段。回归测试见 `backend/tests/test_quick_stream_truth.py`。
 7. **`1575.42 MHz` 同频多星座合路（`M7-1`）**：`gnss-sim` / `gnss-synth` 支持单 B210 在 `1575.42 MHz` 同频合路发射 `--galileo --with-gps`（`GPS L1 + Galileo E1`）与 `--galileo --qzss --with-gps`（`GPS L1 + Galileo E1 + QZSS L1`），同时仍拒绝跨频段或不兼容组合；`synth.rs` 基于全通道功率自动归一化固定 `scale`，确保 14–20+ 通道合播零溢出削波，`rf.sigmf-meta` 记录 `GPS+Galileo` / `GPS+Galileo+QZSS`。
 8. **隧道/遮挡重捕获窗口（`M8-1`，`--outage START_S:END_S`）**：`gnss-cli` 支持可重复 `--outage`，对应 `OutageWindow { start_s, end_s }` 在闭开区间 `[start_s, end_s)` 内压制所有卫星信号通道输出，同时保持 `scale` 与每毫秒热噪声底连续、以及通道相位/码相位/电文演进不断开；离开遮挡区后可直接检验接收机热重捕获能力，并记入 `manifest.json`。
-9. **单 B210 宽带三星座 `B1I + GPS L1 + GAL E1`（`M8-3` / `M8-3b`，`--wideband-b1i-l1`）**：以 `1568.259 MHz` 为中心，`rf_freq=1568.259e6`，`fs>=20.46 Msps`；`Channel.baseband_offset_hz`（原用于 GLONASS FDMA）设为 `carrier_hz - rf_freq`，B1I `-7.161 MHz`、GPS/GAL `+7.161 MHz`。**关键实现**：必须在 `plan_channel()` 之前生效；宽带分支在通道构建后调用 `replan_with_baseband_offset()`（清空 `steps` 并复用 `plan_channel()` 重跑），禁止只改 `Channel` 字段而不重规划。`metadata_labels()` 将 SIGMF/meta 标为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`。后端信号名为 `Multi Wideband (BDS+GPS+GAL)`（25 Msps / MCR 50 MHz / 8+6+8 星）。
+9. **单 B210 宽带三星座 `B1I + GPS L1 + GAL E1`（`M8-3` / `M8-3b` / `M8-3c`，`--wideband-b1i-l1`）**：以 `1568.259 MHz` 为中心，`rf_freq=1568.259e6`，`fs>=20.46 Msps`；`Channel.baseband_offset_hz` 设为 `carrier_hz - rf_freq`（B1I `-7.161 MHz`、GPS/GAL `+7.161 MHz`）。**两项核心不变量**：①必须在 `plan_channel()` 之前生效（宽带分支调用 `replan_with_baseband_offset()`，且 `metadata_labels()` 标为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`）；②`--retime` 必须按星座各自 LSB 独立对齐（`M8-3c`：GPS `16 s`、GAL `60 s`、BDS D1 `8 s @ BDT`），否则仅先匹配的星座 0 残差而其余星座存在公里级位置偏差。后端信号名为 `Multi Wideband (BDS+GPS+GAL)`。
 
 ---
 
