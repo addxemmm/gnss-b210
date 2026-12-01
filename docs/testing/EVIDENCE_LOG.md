@@ -4,6 +4,37 @@
 
 ---
 
+## -0.2 2026-12-01 Wave 7b · M8-3c 每系统重定时 + 宽带三链 3/3 + M9-1 调优（`NO_TX` 离线段）
+
+### -0.2.1 `--retime` 根因与修复
+
+- 旧实现：整个 `RinexNav` 共用一个 `target`；宽带先命中 `args.beidou` 的 `(8 s, -14 s)`，得到 `tow = 8k + 14`，`14 rem 8 = 6`，永不整除 GPS 16 s / GAL 60 s → GPS 2 s ≈ 7.7 km、GAL ≤30 s 导致 0 PVT。
+- 修复：`gnss-core/src/rinex.rs` 新增 `align_time_to_grid(anchor, lsb_s, bdt_offset_s)` 与 `RinexNav::retimed_per_system(anchor, gps_lsb, bds_lsb)`；GPS/QZSS 16 s（CNAV 300 s）、GAL 60 s、BDS D1 8 s @BDT(-14)（B-CNAV 300 s）、GLO 900 s。`retimed_to(target)` 保留为全系统统一 target。
+- 单测：`per_system_retime_aligns_gps_gal_bds_grids` 用 `2026-12-01T00:00:03Z` 验证 GPS `%16`、GAL `%60`、BDS `(tow-14)%8` 残差 `<1e-9 s`（同时覆盖 300 s 组合）。Rust `277` 全绿。
+
+### -0.2.2 宽带三链离线闭环（120 s、20.46 Msps、`clipped=0`）
+
+| 链路 | 复混频 + FIR ÷2 | 捕获/跟踪 | PVT | 末次 3D | 结论 |
+|---|---|---|---:|---:|---|
+| **BDS_B1I** | `+7.161 MHz` → 10.23 Msps | 8 / 8 | 4090 | **12.6 m** | ✅ PASS |
+| **GPS_L1CA** | `-7.161 MHz` → 10.23 Msps | 8 / 8 | 1928 | **9.4 m** | ✅ PASS |
+| **GAL_E1** | `-7.161 MHz` → 10.23 Msps | 6 / 6 | 2596 | **11.2 m** | ✅ PASS |
+
+- 全部 3D ≤100 m；`/tmp` 大 IQ 已删除。
+- **结论**：4.9–7.3 km 偏差确认为 `--retime` 共用 target 所致，非频偏/抽取链问题。
+
+### -0.2.3 M9-1 零欠载调优与真发
+
+- 代码：`cpp/gnss-tx` 设置 UHD `send_frame_size=2040`（B210 `max_num_samps`）/`num_send_frames=512`；`FollowDir` 提前打开下一 chunk 并在切块时交换 `ifstream`，旧块后台删除；`gnss-synth` 对 `/dev/shm` 输出使用 `available-2`（上限 12）生成线程，离线上限 20，`GNSS_SYNTH_THREADS` 可覆盖；后端新增 `LINK_MODES`（near_field 45 dB / shield_box 85 dB、B1I 89.75 dB）。CTest `follow_dir` PASS。
+- **GLO G1 900 s（10 Msps，25 m/s，gain 85，shm）**：`underflows=0`，UB482 **900/900** 历元，位移 18 123 m，P50 4.50 m，**P95 6.67 m / 3D 10.31 m**，速度 RMSE **0.14 m/s** → ✅ PASS。Mi 10 旁路仍只看到环境 GPS（无 GLO，`rf_effective=false`）。
+- **宽带 B1I+GPS+GAL 20.46 Msps（240 s，gain 85，shm）**：
+  - 第 1 轮 4 线程生成 41.7 s/30 s chunk → `uf=15`；第 2 轮 20 线程+8192 frame → `uf=44`；第 3 轮 12 线程+2040 frame → **`uf=8`**（改善但未到 0）。
+  - Mi 10 旁路：BDS 6 + GPS 8 + GAL 1，C/N0 中位 40.3 / max 46.6 dB-Hz（`rf_effective=true`）。
+  - UB482：`OBSVMA_max=5`，但 `GGA quality=0`、无 PVT（`epochs=0`），未同步解出三星座。
+- 按 2 次止损：宽带真发不再重试；M9-1 的 GLO 900 s 目标已达成，宽带 20.46 仍有 underflow 且 UB482 未锁定，保留为后续硬件/前端排查。
+
+---
+
 ## -0.3 2026-12-01 Wave 7 · M8-3b 宽带频偏规划修复与离线三链（部分，`NO_TX`）
 
 ### -0.3.1 根因与修复

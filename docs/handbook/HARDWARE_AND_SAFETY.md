@@ -72,6 +72,7 @@
 
 - **`gain=45 dB` 新默认在现链路不可用**：B210 经屏蔽箱/≥40 dB 衰减 + DC Block 接 `ANT1` 时，`gain=45/50/65/75/80 dB` 的 B1I 静态 80–150 s 均 **0 观测**（`OBSVMA=0`、GSV 0 星）；`gain=85 dB` 才出现 6–7 星跟踪（C/N0 34–37），`reset` + 70 s 预热后稳定 `SOL_COMPUTED`（C/N0 max 42.0 / avg 38.4）。**结论：本链路 UB482 动态至少 85 dB，B1I 900 s 长跑用 89.75 dB；45 dB 默认需重新标定链路或回退**。
 - **连续两轮之间必须 `reset`**：不做 `reset` 直接换信号重发时，UB482 可能整轮 0 观测（GPS 900 s、B1I 静态均复现）。`reset` 为非破坏性热重启，**仍严禁 `freset`/`saveconfig`/`CONFIG SIGNALGROUP`**。
+- **链路模式策略（2026-12-01 M9-1）**：`backend defaults.LINK_MODES` 明确两档——`near_field`（`gain 45 dB`、`atten 45 dB`，无衰减近场防饱和基线）与 `shield_box`（`gain 85 dB`、B1I 900 s `89.75 dB`、`atten 0 dB`，屏蔽箱 + ≥40 dB 传导链）；`/api/v1/quick/status` 的 `defaults.link_modes` 可直接读取。
 - **GPS 带起 GAL E1**：`Multi L1 (GPS+GAL)` 合播下，UB482 GGA `used=15`（GPS 12 + GAL 3）、`HDOP 0.6`，`$GAGSV` 出现 PRN 3/5/36，停发后 `#GALEPHEMA` 缓存 4 条；对比纯 GPS L1 的 `used=11 / HDOP 0.8 / P95 3.40 m`，合播提升到 `P95 2.27 m / 3D 4.97 m`。
 - **动态精度基线**：城市走停 450 s，GPS/B1I/GLO 的 P95 分别为 3.40 / 6.31 / 6.16 m，3D P95 14.98 / 7.44 / 7.21 m；900 s 25 m/s 高速 GPS 18.1 km P95 1.53 m、B1I 18.1 km P95 2.86 m（gain 89.75）。均要求 `loop=true` + `stream_storage=shm` + `underflows=0`。
 - **隧道遮挡热重捕**：GPS L1 `outage 210–230 s` 实测丢锁 21 个 1 Hz 历元，出窗 **`reacq_s=2.0 s`**，post-outage P95 2.20 m / 3D 8.73 m。

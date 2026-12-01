@@ -117,6 +117,7 @@
      - **UB482 GLO G1 900 s 高速 (`10 Msps`, `25 m/s`)**：`stream_storage=shm`，**`underflows=0`**，UB482 `P95 h ≤ 15 m`、`3D ≤ 30 m`、速度 RMSE `≤ 1.5 m/s`；
      - **宽带 `20.46 Msps`（及探索 `25 Msps`）≥180 s 持续流**：确认 **`underflows=0`**；若物理 USB3/主机在 `25 Msps` 下仍边界抖动而 `20.46 Msps / MCR 40.92 MHz` 稳定 `uf=0`，则将后端 `Multi Wideband` 默认流档锁定为 `20.46 Msps / MCR 40.92 MHz`（`MCR 40.92 MHz` 同时完美满足 20.46 Msps 整数分频）。
   4. **增益链路策略治理**：不破坏无衰减近场防饱和默认（`45 dB`），在后端配置/preset 中清晰暴露两种 RF 链路模式（`shield_box` `85 dB / B1I 900s 89.75 dB` vs `near_field` `45 dB`），供 Web 控制台持久化切换。
+- **2026-12-01 进展**：TX 预打开/帧缓冲 + 12 线程生成已落地，CTest 通过；GLO G1 900 s（10 Msps）真发 **`uf=0`**、900/900 历元、P95 6.67 m / 3D 10.31 m / 速度 0.14 m/s → PASS；宽带 20.46 Msps 三轮 `uf=15/44/8`，Mi 10 旁路见 BDS+GPS+GAL（C/N0 40–46.6），但 UB482 仍无 PVT，按止损保留。
 
 ---
 

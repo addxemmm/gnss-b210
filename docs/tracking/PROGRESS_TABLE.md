@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-12-01` · 基线提交：`068ef42` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-12-01` · 基线提交：`ab8cad4` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,8 +17,8 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M8-3c · P0] 修每星座独立 --retime 网格并闭环宽带三链 + 真发**：修复 main.rs:403 / rinex.rs:268 单一 target 对 GPS (16 s) 与 GAL (60 s) 的量化冲突，过 GNSS-SDR 三链 3/3 PVT ≤ 100 m 后再配合 M9-1 真发验证。
-- **[M9-1 · P1] 10–25 Msps 零欠载调优 + GLO 900 s 闭环 + 增益模式**：调优 cpp/gnss-tx UHD 缓冲/FollowDir 预读与 gnss-sim 线程限制，真实复测 GLO 900 s (uf=0) 与 20.46/25 Msps (uf=0)，暴露屏蔽箱/近场链路模式。
+- **[M9-1b · P0] 宽带 20.46 Msps 真发仍 uf=8 且 UB482 无 PVT**：Mi 10 旁路已见 BDS+GPS+GAL，说明 RF 存在；需查 UB482 前端/带宽与 20.46 Msps 生成-发射竞争，先稳定 uf=0 再复测三星座锁定。
+- **[M9-2 · P1] 东京 QZSS 合播与 GAL-only 动态收口**：M9-1 通过后按东京场景验证 Multi L1 (GPS+GAL+QZSS)，并完成 UB482 GAL-only 动态终判。
 - **[M9-2 / M4-2b · P1] 东京 QZSS 合播、GAL-only 对照与 8 频段回环校准**：M9-2 改用东京 (35.6762, 139.6503) 实测 GPS+GAL+QZSS 并终判 GAL-only；M4-2b 在 ≥40 dB 衰减回环确认后完成 8 频段物理端口校准。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
@@ -63,6 +63,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-12-01 | Wave 7b · M8-3c 三链闭环 + M9-1 GLO 900 s uf=0 | Rust retime + GNSS-SDR + 真发 | ✅ 每系统 `retimed_per_system` 修复，离线 B1I/GPS/GAL 3D 12.6/9.4/11.2 m 3/3 PASS；✅ GLO G1 900 s（10 Msps）`uf=0`、900 历元、P95 6.67 m/3D 10.31 m/速度 0.14 m/s；🟡 宽带 20.46 Msps 三轮 `uf=15/44/8`，Mi 10 旁路见 BDS+GPS+GAL，但 UB482 仍无 PVT，按止损保留 |
 | 2026-12-01 | M10-1/2/3 · 任务台场景模板、实时遥测与页面拆解 | web + backend + pytest/Vitest | ✅ 8 个一键场景（内罗毕走停/北京 B1I/东京 QZSS/莫斯科 GLO/900s 高速/遮挡 210:230/200m 爬坡/宽带 B1I+L1+E1）；localStorage 链路模式（屏蔽箱 85/89.75 ↔ 近场 45）切换信号不再回落；climb_m 透传与距离/耗时/高程摘要；QZSS 健康位放宽 + 东京坐标；25 Msps 默认档与宽带 /dev/shm≥13 GB 校验；/quick/status 增补 shm_free_gb、underflows、tx_rate_msps（+5 pytest）；顶栏 shm 胶囊、LaunchDock UF、LiveLogDrawer、地图运动光标；Console 1241→388 行；Vitest 53 passed + build OK |
 | 2026-12-01 | M8-3b 深度复盘（--retime 冲突定位）与全协议闭环+UI调优总计划 | 只读诊断 + 文档/任务书 | ✅ 精确定位 GPS 4.9–7.3 km / GAL 0 PVT 根因：`main.rs:403` 与 `rinex.rs:268` 对宽带全文件共用 `8 s @ BDT`（`8k+14` 永不整除 GPS `16 s` 与 GAL `60 s`，分别引入 2 s≈7.7 km 与 ≤30 s≈100 km 量化差；非 240 s 倍数 `Multi L1` 亦受影响）；✅ 发布 `M8-3c → M9-1 → M9-2 → M4-2b → M10` 全技术清单与多 Agent 提示词 |
 | 2026-12-01 | M8-3b · 宽带频偏规划修复 + 三链离线（部分） | Rust 修复/单测 + GNSS-SDR | ✅ 根因修复：宽带通道改为 `replan_with_baseband_offset()` 重跑每毫秒规划，`MsStep.dphase` 真实包含 ±7.161 MHz；SIGMF/meta 改为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`；新增 dphase / 短 IQ 相关峰 / meta 3 项确定性单测；✅ BDS_B1I 复混频 10.23/4.092 Msps 均 PASS（8 星、3D 11.6/11.7 m）；⛔ GPS_L1CA（4.092：3D 7276.9 m；10.23：4878.3 m）与 GAL_E1（0 PVT）仍未闭环，按止损未开真发 |

@@ -18,7 +18,7 @@
 
 **关键教训**：
 1. 计算 BeiDou 升交点经度修正或 D1 `toc/toe` 量化时，**必须先把时刻换算为 `bdt_sow` 再量化与模 `75_600`（`604800 / 8`）**；若直接用 GPS `toe` 会导致约 14 s 的自转偏差（固定 ~6.5 km 东向位置偏移）。
-2. **多星座联合 `--retime` 必须按星座分别对齐广播 LSB 网格（`M8-3c`）**：绝不能全文件共用一个 `target`！因为 BDT 8 s 网格满足 `tow ≡ 14 ≡ 6 (mod 8)`，在数学上**永远无法同时整除** GPS LNAV `16 s`（会引入 2 s ≈ 7.7 km 轨道误差）或 Galileo `60 s`（引入 ≤30 s 误差导致 0 PVT）。同样，`Multi L1 (GPS+GAL)` 也须对 GPS 用 `16 s`、对 Galileo 用 `60 s`（两者 `lcm=240 s`），否则非 240 s 倍数的 `--start` 就会隐性偏星。
+2. **多星座 `--retime` 必须按各系统独立广播 LSB 对齐（`M8-3c` 已修复）**：旧实现给整个 RINEX 一个 `target`，一旦命中 BDT 8 s 分支就有 `target.tow % 8 == 6 rem 8`，永远无法同时满足 GPS LNAV 16 s（差 2 s ≈ 7.7 km）与 Galileo 60 s（差 ≤30 s，0 PVT）。现由 `RinexNav::retimed_per_system()` 调用公共 `align_time_to_grid()` 分别对齐：GPS/QZSS 16 s（CNAV/L1C 300 s）、GAL 60 s、BDS D1 8 s @ BDT(-14 s)（B-CNAV 300 s）、GLO 900 s；旧的 `retimed_to(target)` 保留并等价于全系统统一 target。
 
 ### 1.2 伪距与卫星钟差符号铁律
 本平台采用发射时刻几何距离减卫星钟超前修正：

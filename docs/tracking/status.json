@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-12-01",
-  "git_baseline": "068ef42",
+  "git_baseline": "ab8cad4",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -9,7 +9,7 @@
     "phone": "Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)"
   },
   "test_counts": {
-    "rust": 276,
+    "rust": 277,
     "backend": 233,
     "python": 91,
     "web": 53
@@ -575,7 +575,7 @@
       "title": "进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 回环校准",
       "status": "partial",
       "acceptance": "gnss-sim 支持 --outage 隧道遮挡；dual_rx_report.py 产出 Mi 10 + UB482 双机对比报告；验证 B1I+L1+E1 宽带同发与回环校准",
-      "note": "M8-1/M8-2/M4-2a 已完成；M8-3b (`8890a51`) 修复偏移重规划与 meta，B1I 复混频链 PASS (11.6 m)；已进一步锁定 GPS 4.9–7.3 km / GAL 0 PVT 根因为 `main.rs:403` + `rinex.rs:268` 单一 `--retime` 网格冲突，转 M8-3c 收口"
+      "note": "M8-3c 已完成每系统重定时并离线三链 3/3 PASS（B1I 12.6 / GPS 9.4 / GAL 11.2 m）；M9-1 已达成 GLO G1 900 s uf=0；宽带 20.46 Msps 仍 uf=8 且 UB482 未锁定，保留为硬件/前端排查项"
     },
     {
       "id": "M9",
@@ -595,6 +595,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-01",
+      "item": "Wave 7b · M8-3c 三链闭环 + M9-1 GLO 900 s uf=0",
+      "mode": "Rust retime + GNSS-SDR + 真发",
+      "result": "✅ 每系统 `retimed_per_system` 修复，离线 B1I/GPS/GAL 3D 12.6/9.4/11.2 m 3/3 PASS；✅ GLO G1 900 s（10 Msps）`uf=0`、900 历元、P95 6.67 m/3D 10.31 m/速度 0.14 m/s；🟡 宽带 20.46 Msps 三轮 `uf=15/44/8`，Mi 10 旁路见 BDS+GPS+GAL，但 UB482 仍无 PVT，按止损保留"
+    },
     {
       "date": "2026-12-01",
       "item": "M10-1/2/3 · 任务台场景模板、实时遥测与页面拆解",
@@ -916,16 +922,16 @@
   ],
   "next_up": [
     {
-      "id": "M8-3c",
+      "id": "M9-1b",
       "priority": "P0",
-      "title": "修每星座独立 --retime 网格并闭环宽带三链 + 真发",
-      "detail": "修复 main.rs:403 / rinex.rs:268 单一 target 对 GPS (16 s) 与 GAL (60 s) 的量化冲突，过 GNSS-SDR 三链 3/3 PVT ≤ 100 m 后再配合 M9-1 真发验证。"
+      "title": "宽带 20.46 Msps 真发仍 uf=8 且 UB482 无 PVT",
+      "detail": "Mi 10 旁路已见 BDS+GPS+GAL，说明 RF 存在；需查 UB482 前端/带宽与 20.46 Msps 生成-发射竞争，先稳定 uf=0 再复测三星座锁定。"
     },
     {
-      "id": "M9-1",
+      "id": "M9-2",
       "priority": "P1",
-      "title": "10–25 Msps 零欠载调优 + GLO 900 s 闭环 + 增益模式",
-      "detail": "调优 cpp/gnss-tx UHD 缓冲/FollowDir 预读与 gnss-sim 线程限制，真实复测 GLO 900 s (uf=0) 与 20.46/25 Msps (uf=0)，暴露屏蔽箱/近场链路模式。"
+      "title": "东京 QZSS 合播与 GAL-only 动态收口",
+      "detail": "M9-1 通过后按东京场景验证 Multi L1 (GPS+GAL+QZSS)，并完成 UB482 GAL-only 动态终判。"
     },
     {
       "id": "M9-2 / M4-2b",
