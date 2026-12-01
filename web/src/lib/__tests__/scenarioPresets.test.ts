@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest'
+import { SCENARIO_PRESETS, scenarioById } from '../presets'
+
+describe('scenario presets', () => {
+  it('exposes the eight requested one-click scenarios', () => {
+    expect(SCENARIO_PRESETS).toHaveLength(8)
+    expect(SCENARIO_PRESETS.map((p) => p.id)).toEqual([
+      'nairobi_stop_go',
+      'beijing_b1i',
+      'tokyo_qzss_multi',
+      'moscow_glo',
+      'highway_900s',
+      'tunnel_outage',
+      'climb_200m',
+      'wideband_b1i_l1_e1',
+    ])
+  })
+
+  it('carries the Tokyo QZSS and wideband RF parameters', () => {
+    const tokyo = scenarioById('tokyo_qzss_multi')
+    expect(tokyo?.point).toEqual({ lat: 35.6762, lon: 139.6503, alt: 40 })
+    expect(tokyo?.signal).toBe('Multi L1 (GPS+GAL+QZSS)')
+    expect(tokyo?.qzss_ignore_health).toBe(true)
+
+    const wide = scenarioById('wideband_b1i_l1_e1')
+    expect(wide?.signal).toBe('Multi Wideband (BDS+GPS+GAL)')
+    expect(wide?.fs).toBe(25_000_000)
+  })
+
+  it('fills climb and outage for the profile scenarios', () => {
+    expect(scenarioById('climb_200m')?.climb_m).toBe(200)
+    expect(scenarioById('tunnel_outage')?.outage).toBe('210:230')
+    expect(scenarioById('highway_900s')?.duration_s).toBe(900)
+    expect(scenarioById('highway_900s')?.speed_mps).toBe(25)
+  })
+
+  it('route scenarios have two waypoints and a static scenario does not', () => {
+    for (const preset of SCENARIO_PRESETS) {
+      if (preset.mode === 'route') {
+        expect(preset.waypoints?.length).toBeGreaterThanOrEqual(2)
+      } else {
+        expect(preset.waypoints).toBeUndefined()
+      }
+    }
+  })
+
+  it('returns undefined for unknown ids', () => {
+    expect(scenarioById('nope')).toBeUndefined()
+  })
+})

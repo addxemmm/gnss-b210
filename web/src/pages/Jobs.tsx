@@ -31,6 +31,7 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
+  EyeOutlined,
   FileOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
@@ -48,6 +49,7 @@ import {
   bulkDeleteJobs,
   deleteJob,
   editJob,
+  getJobArtifact,
   getJobLogs,
   getJobs,
   renameJob,
@@ -95,6 +97,8 @@ export default function Jobs() {
   const [cleaning, setCleaning] = useState(false)
   const [artifactsJob, setArtifactsJob] = useState<Job | null>(null)
   const [artifactsOpen, setArtifactsOpen] = useState(false)
+  const [preview, setPreview] = useState<{ name: string; text: string } | null>(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
   const [editForm] = Form.useForm()
   const [editTarget, setEditTarget] = useState<Job | null>(null)
   const [editOpen, setEditOpen] = useState(false)
@@ -172,6 +176,26 @@ export default function Jobs() {
     setArtifactsJob(job)
     setArtifactsOpen(true)
   }
+
+  const previewArtifact = async (job: Job, name: string) => {
+    setPreviewLoading(true)
+    setPreview({ name, text: '正在读取…' })
+    try {
+      const text = await getJobArtifact(job.id, name)
+      const lines = text.split('\n')
+      const shown = name.toLowerCase().endsWith('.csv')
+        ? [...lines.slice(0, 20), '…', ...lines.slice(-5)].join('\n')
+        : lines.slice(0, 80).join('\n')
+      setPreview({ name, text: shown.trim() || '（空文件）' })
+    } catch (e) {
+      setPreview({ name, text: String(e) })
+    } finally {
+      setPreviewLoading(false)
+    }
+  }
+
+  const canPreview = (name: string) =>
+    /\.(json|csv|txt|log|md|ya?ml|xml)$/i.test(name)
 
   const refreshLogs = async () => {
     if (!active) return
@@ -682,6 +706,18 @@ export default function Jobs() {
               return (
                 <List.Item
                   actions={[
+                    canPreview(name) ? (
+                      <Button
+                        key="preview"
+                        type="link"
+                        size="small"
+                        icon={<EyeOutlined />}
+                        loading={previewLoading && preview?.name === name}
+                        onClick={() => void previewArtifact(artifactsJob, name)}
+                      >
+                        预览
+                      </Button>
+                    ) : null,
                     <Button
                       key="download"
                       type="link"
@@ -693,7 +729,7 @@ export default function Jobs() {
                     >
                       下载
                     </Button>,
-                  ]}
+                  ].filter(Boolean)}
                 >
                   <List.Item.Meta
                     avatar={<FileOutlined style={{ color: '#2563eb' }} />}
@@ -720,6 +756,30 @@ export default function Jobs() {
         ) : (
           <Text type="secondary">该任务还没有产物（可能尚未启动）。</Text>
         )}
+      </Modal>
+
+      <Modal
+        open={Boolean(preview)}
+        title={preview ? `行内预览 · ${preview.name}` : '行内预览'}
+        width={820}
+        onCancel={() => setPreview(null)}
+        footer={
+          <Space>
+            <Button
+              icon={<CopyOutlined />}
+              onClick={() => {
+                if (preview) void navigator.clipboard?.writeText(preview.text)
+              }}
+            >
+              复制
+            </Button>
+            <Button type="primary" onClick={() => setPreview(null)}>
+              关闭
+            </Button>
+          </Space>
+        }
+      >
+        <pre className="log-terminal">{preview?.text}</pre>
       </Modal>
 
       <Modal

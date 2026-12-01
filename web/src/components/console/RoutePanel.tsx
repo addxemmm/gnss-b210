@@ -49,6 +49,9 @@ export type RoutePanelProps = {
   motionAccel: number | null
   motionDecel: number | null
   stopAtEnd: number | null
+  climbM: number | null
+  routeDistance: number
+  routeDuration: number | null
   queue: QueueSegment[]
   currentSegment: QueueSegment | null
   segmentsCount: number
@@ -60,6 +63,7 @@ export type RoutePanelProps = {
   onChangeMotionAccel: (v: number | null) => void
   onChangeMotionDecel: (v: number | null) => void
   onChangeStopAtEnd: (v: number | null) => void
+  onChangeClimb: (v: number | null) => void
   onResetMotionOverrides: () => void
   onAddCurrentToQueue: () => void
   onMoveQueueSegment: (index: number, dir: -1 | 1) => void
@@ -84,6 +88,9 @@ export default function RoutePanel({
   motionAccel,
   motionDecel,
   stopAtEnd,
+  climbM,
+  routeDistance,
+  routeDuration,
   queue,
   currentSegment,
   segmentsCount,
@@ -95,6 +102,7 @@ export default function RoutePanel({
   onChangeMotionAccel,
   onChangeMotionDecel,
   onChangeStopAtEnd,
+  onChangeClimb,
   onResetMotionOverrides,
   onAddCurrentToQueue,
   onMoveQueueSegment,
@@ -279,6 +287,34 @@ export default function RoutePanel({
                     />
                   </Col>
                 </Row>
+                <Row gutter={8}>
+                  <Col span={12}>
+                    <Text type="secondary" style={{ fontSize: 11 }}>
+                      总爬升 m（-5000..5000）
+                    </Text>
+                    <InputNumber
+                      size="small"
+                      className="mono-num"
+                      min={-5000}
+                      max={5000}
+                      step={10}
+                      style={{ width: '100%' }}
+                      value={climbM}
+                      placeholder="0"
+                      onChange={(v) => onChangeClimb(v ?? null)}
+                    />
+                  </Col>
+                  <Col span={12}>
+                    <Text type="secondary" style={{ fontSize: 11 }}>
+                      当前高程摘要
+                    </Text>
+                    <Text className="mono-num" style={{ fontSize: 12 }}>
+                      {climbM && climbM !== 0
+                        ? `${climbM > 0 ? '+' : ''}${climbM} m`
+                        : '平坦'}
+                    </Text>
+                  </Col>
+                </Row>
                 <Button size="small" onClick={onResetMotionOverrides}>
                   按预设重置
                 </Button>
@@ -287,6 +323,26 @@ export default function RoutePanel({
           },
         ]}
       />
+
+      {(hasRoute || (climbM ?? 0) !== 0) && (
+        <div className="route-summary">
+          <span>
+            总距离 <b className="mono-num">{(routeDistance / 1000).toFixed(2)} km</b>
+          </span>
+          <span>
+            预计耗时{' '}
+            <b className="mono-num">
+              {routeDuration ? `${Math.round(routeDuration)} s` : '待规划'}
+            </b>
+          </span>
+          <span>
+            高程{' '}
+            <b className="mono-num">
+              {climbM && climbM !== 0 ? `${climbM > 0 ? '+' : ''}${climbM} m` : '平坦'}
+            </b>
+          </span>
+        </div>
+      )}
 
       <Divider style={{ margin: '6px 0 4px' }} />
 

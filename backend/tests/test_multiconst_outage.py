@@ -19,9 +19,27 @@ def test_capabilities_includes_multi_l1_composites() -> None:
     assert "Multi" in caps["systems"]
     assert "Multi L1 (GPS+GAL)" in caps["implemented"]
     assert "Multi L1 (GPS+GAL+QZSS)" in caps["implemented"]
+    assert "Multi Wideband (BDS+GPS+GAL)" in caps["implemented"]
     multi_rows = [row for row in caps["signals"] if row["system"] == "Multi"]
-    assert len(multi_rows) == 2
-    assert all(row["freq_mhz"] == 1575.42 and row["status"] == "implemented" for row in multi_rows)
+    assert len(multi_rows) == 3
+    l1_rows = [row for row in multi_rows if row["signal"].startswith("L1 ")]
+    assert all(row["freq_mhz"] == 1575.42 and row["status"] == "implemented" for row in l1_rows)
+    wide = next(row for row in multi_rows if row["signal"].startswith("Wideband"))
+    assert wide["freq_mhz"] == 1568.259
+    assert wide["min_fs_msps"] == 20.46
+    assert wide["status"] == "implemented"
+
+
+def test_wideband_profile_and_flags_stay_in_sync() -> None:
+    sig = "Multi Wideband (BDS+GPS+GAL)"
+    assert sig in defaults.SIGNAL_PROFILES
+    assert defaults._SIGNAL_CARRIER[sig] == 1_568_259_000.0
+    assert sig in quick.SIGNAL_RF
+    assert sig in quick_api.SUPPORTED_SIGNALS
+    flags = quick._signal_defaults(sig)
+    assert flags["wideband"] is True
+    assert flags["galileo"] is True
+    assert flags["beidou"] is True
 
 
 def test_multi_l1_profiles_and_flags_stay_in_sync() -> None:

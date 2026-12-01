@@ -50,6 +50,67 @@ export function clampGain(gain: number, cap: SdrDriverSpec | null | undefined): 
   return Math.min(cap.gain_max_db, Math.max(cap.gain_min_db, gain))
 }
 
+/** Sample-rate choices shown in the console defaults modal. */
+export const SAMPLE_RATE_OPTIONS = [
+  { value: 2_046_000, label: '2.046 Msps（GPS L1C/L2C / BeiDou B1C）' },
+  { value: 2_500_000, label: '2.5 Msps（GPS / Galileo / Multi L1 合路）' },
+  { value: 4_092_000, label: '4.092 Msps（BeiDou B1I / B2I）' },
+  { value: 5_000_000, label: '5 Msps（Multi L1 合路）' },
+  { value: 10_000_000, label: '10 Msps（GLONASS G1 / G2）' },
+  { value: 20_460_000, label: '20.46 Msps（L5/E5a/E5b/B3I/B2a/B2b · MCR 40.92 MHz）' },
+  { value: 25_000_000, label: '25 Msps（Multi Wideband B1I+L1+E1 · MCR 50 MHz）' },
+] as const
+
+/** Multi Wideband (B1I + L1 + E1) digital-composite requirements. */
+export const WIDEBAND = {
+  centerMhz: 1568.259,
+  minFsHz: 20_460_000,
+  preferredFsHz: 25_000_000,
+  mcrHz: 50_000_000,
+  minShmGb: 13,
+} as const
+
+export function isWidebandSignal(signal: string): boolean {
+  return signal.startsWith('Multi Wideband')
+}
+
+/**
+ * Signal-specific RF checks that the generic driver bounds cannot express.
+ * Blockers stop the launch; warnings are surfaced but allow a disk fallback.
+ */
+export function widebandChecks(args: {
+  signal: string
+  fsHz: number
+  shmFreeGb?: number | null
+  cap: SdrDriverSpec | null | undefined
+}): { blockers: string[]; warnings: string[] } {
+  const { signal, fsHz, shmFreeGb, cap } = args
+  if (!isWidebandSignal(signal)) return { blockers: [], warnings: [] }
+  const blockers: string[] = []
+  const warnings: string[] = []
+  if (!Number.isFinite(fsHz) || fsHz < WIDEBAND.minFsHz) {
+    blockers.push(
+      `宽带合路 ${signal} 至少需要 ${WIDEBAND.minFsHz / 1e6} Msps（B1I -7.161 MHz + L1/E1 +7.161 MHz）`,
+    )
+  }
+  if (fsHz >= WIDEBAND.preferredFsHz && cap?.supports_mcr && cap.mcr_max_hz != null) {
+    if (cap.mcr_max_hz < WIDEBAND.mcrHz) {
+      blockers.push(
+        `25 Msps 需要 MCR ${WIDEBAND.mcrHz / 1e6} MHz，` +
+          `${cap.name} 上限 ${cap.mcr_max_hz / 1e6} MHz`,
+      )
+    }
+  }
+  if (typeof shmFreeGb === 'number' && shmFreeGb < WIDEBAND.minShmGb) {
+    warnings.push(
+      `/dev/shm 仅 ${shmFreeGb.toFixed(1)} GB（<${WIDEBAND.minShmGb} GB）：` +
+        '高速流将回落到磁盘 tmp/ 并可能触发 underflow',
+    )
+  }
+  return { blockers, warnings }
+}
+
+
 /**
  * Parse comma- or whitespace-separated `start:end` outage windows (in seconds).
  * Empty / whitespace-only strings yield an empty list with no error.

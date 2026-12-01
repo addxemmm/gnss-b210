@@ -3,6 +3,7 @@ import { Button, Card, Space, Select, Tag, Tooltip, Typography } from 'antd'
 import { ExperimentOutlined, SettingOutlined } from '@ant-design/icons'
 import type { EphemerisMeta, GnssCapabilities, GnssSignal, SignalProfile } from '../../lib/api'
 import { CONSTELLATION_META, fmtRateMsps } from '../../lib/format'
+import { signalReadiness } from '../../lib/signalReadiness'
 import type { SceneMode } from './ConsoleMap'
 
 const { Text } = Typography
@@ -230,6 +231,7 @@ export default function SignalPickerCard({
         options={(activeGroup?.signals ?? []).map((s) => {
           const key = `${s.system} ${s.signal}`
           const p = profiles[key]
+          const ready = signalReadiness(key)
           return {
             value: key,
             label: (
@@ -238,6 +240,13 @@ export default function SignalPickerCard({
                 <span className="constellation-option-meta mono-num">
                   {p ? `${fmtRateMsps(p.fs)} · ${p.gain} dB` : `${s.freq_mhz} MHz`}
                 </span>
+                <Tag
+                  color={ready.color}
+                  title={ready.title}
+                  className="signal-ready-tag"
+                >
+                  {ready.label}
+                </Tag>
               </Space>
             ),
           }

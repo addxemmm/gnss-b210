@@ -182,6 +182,16 @@ export async function getJobLogs(id: string, tail = 300): Promise<string> {
   return r.log
 }
 
+/** Fetch a text artifact (manifest.json / truth.csv) for inline preview. */
+export async function getJobArtifact(id: string, name: string, maxBytes = 240_000): Promise<string> {
+  const res = await fetch(`/api/v1/jobs/${id}/artifacts/${encodeURIComponent(name)}`, {
+    cache: 'no-store',
+  })
+  if (!res.ok) throw new Error(`读取 ${name} 失败：HTTP ${res.status}`)
+  const text = await res.text()
+  return text.length > maxBytes ? text.slice(0, maxBytes) : text
+}
+
 export async function deleteJob(id: string): Promise<{ id: string; freed_bytes: number }> {
   return json(await fetch(`/api/v1/jobs/${id}`, { method: 'DELETE' }))
 }
@@ -297,6 +307,7 @@ export type TrajectoryRequest = {
   }>
   profile: Record<string, unknown>
   altitude_m?: number
+  climb_m?: number
   rate_hz?: number
 }
 
@@ -436,6 +447,8 @@ export type QuickSession = {
   ephemeris_id?: string
   sim_start?: string
   age_s?: number
+  underflows?: number
+  tx_rate_msps?: number
   error?: string | null
   job_error?: string | null
 }
@@ -453,6 +466,7 @@ export type QuickStatus = {
   tx_allowed: boolean
   warnings: string[]
   disk_free_gb?: number
+  shm_free_gb?: number
   defaults: QuickDefaultsResolved
 }
 
@@ -490,6 +504,7 @@ export type QuickStartPayload = {
   gal_max_sat?: number
   bds_max_sat?: number
   route_hold_s?: number
+  climb_m?: number
   gain?: number
   atten_db?: number
   tx?: boolean

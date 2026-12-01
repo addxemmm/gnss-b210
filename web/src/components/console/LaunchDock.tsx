@@ -2,6 +2,7 @@ import { Alert, Button, Card, Col, Progress, Row, Segmented, Space, Switch, Tag,
 import { CodeOutlined, PauseCircleOutlined, PlayCircleFilled } from '@ant-design/icons'
 import type { QuickSession } from '../../lib/api'
 import { fmtOffset, fmtOffsetLabel, QUICK_STATE_META } from '../../lib/format'
+import { underflowTone } from '../../lib/telemetry'
 import type { SceneMode } from './ConsoleMap'
 
 const { Text } = Typography
@@ -80,6 +81,16 @@ export default function LaunchDock({
       ? Math.max(0, (new Date(session.tx_started_at).getTime() - genStart) / 1000)
       : genElapsed
   const isLive = !!session?.live
+  const uf = session?.underflows
+  const ufTone = underflowTone(uf)
+  const disabledReason =
+    capabilityIssues?.length
+      ? capabilityIssues[0]
+      : mode === 'route' && !hasRoute
+        ? '路径模式至少需要两个点，或先加入一条路径队列'
+        : startMode === 'custom' && !startIso
+          ? '自定义起始时间无效'
+          : null
 
   return (
     <Card size="small" className="console-card console-launch console-dock" styles={{ body: { padding: 12 } }}>
@@ -170,6 +181,17 @@ export default function LaunchDock({
                     {session.signal}
                   </Tag>
                 ) : null}
+                {sessionState === 'transmitting' ? (
+                  <Tooltip title="UHD TX underflow 计数（来自 tx.log 实时解析）">
+                    <Tag
+                      className="uf-badge mono-num"
+                      color={ufTone === 'ok' ? 'green' : ufTone === 'warn' ? 'red' : 'default'}
+                      style={{ marginInlineEnd: 0 }}
+                    >
+                      UF: {ufTone === 'none' ? '—' : uf}
+                    </Tag>
+                  </Tooltip>
+                ) : null}
                 {isLive && session?.stream_storage === 'shm' ? (
                   <Tag color="green" style={{ marginInlineEnd: 0 }}>
                     SHM tmpfs
@@ -187,6 +209,9 @@ export default function LaunchDock({
                   <Text type="secondary" className="mono-num" style={{ fontSize: 11.5 }}>
                     持续发射 {txElapsed.toFixed(1)} s · 已生成 {session?.chunks_generated ?? 0} 段
                     {session?.tx_channel != null ? ` · CH${session.tx_channel}` : ''}
+                    {session?.tx_rate_msps != null
+                      ? ` · TX ${session.tx_rate_msps.toFixed(3)} Msps`
+                      : ''}
                     {session?.sim_start
                       ? ` · 仿真 ${fmtOffset(session.sim_start, tzOffset)} ${fmtOffsetLabel(tzOffset)}`
                       : ''}
@@ -232,22 +257,22 @@ export default function LaunchDock({
         ) : (
           <Row gutter={8} wrap={false}>
             <Col flex="auto">
-              <Button
-                block
-                type="primary"
-                size="large"
-                className="launch-btn"
-                icon={<PlayCircleFilled />}
-                loading={starting}
-                onClick={onStart}
-                disabled={
-                  Boolean(capabilityIssues?.length) ||
-                  (mode === 'route' && !hasRoute) ||
-                  (startMode === 'custom' && !startIso)
-                }
-              >
-                {effLoop ? '开始持续模拟' : '开始模拟'}
-              </Button>
+              <Tooltip title={disabledReason ?? ''}>
+                <span className="launch-btn-wrap">
+                  <Button
+                    block
+                    type="primary"
+                    size="large"
+                    className="launch-btn"
+                    icon={<PlayCircleFilled />}
+                    loading={starting}
+                    onClick={onStart}
+                    disabled={Boolean(disabledReason)}
+                  >
+                    {effLoop ? '开始持续模拟' : '开始模拟'}
+                  </Button>
+                </span>
+              </Tooltip>
             </Col>
             <Col flex="none">
               <Tooltip title="查看快速模拟实时日志">

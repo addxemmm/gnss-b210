@@ -22,6 +22,7 @@ import {
 import 'leaflet/dist/leaflet.css'
 import { MAP_PROVIDERS, providerById, type MapProviderId } from '../../lib/mapProviders'
 import { fromWgs84, toWgs84, type Crs, type LatLon } from '../../lib/coords'
+import { sampleTrack } from '../../lib/geo'
 import { geocode, type GeoResult } from '../../lib/api'
 
 const { Text } = Typography
@@ -48,6 +49,14 @@ export type QueueSegment = {
   stop_s?: number
 }
 
+export type LiveTrackPoint = {
+  t: number
+  lat: number
+  lon: number
+  alt: number
+  speed_mps: number
+}
+
 const QUEUE_COLORS = ['#1677ff', '#13c2c2', '#722ed1', '#eb2f96', '#fa8c16', '#52c41a']
 
 export type ConsoleMapProps = {
@@ -63,6 +72,10 @@ export type ConsoleMapProps = {
   planning: boolean
   effLoop: boolean
   effDuration: number
+  liveActive?: boolean
+  liveTrack?: LiveTrackPoint[]
+  liveElapsed?: number | null
+  liveHold?: number
   onChangeMode: (mode: SceneMode) => void
   onChangeProvider: (id: MapProviderId) => void
   onSetStaticPoint: (p: { lat: number; lon: number; alt: number }) => void
@@ -132,6 +145,10 @@ export default function ConsoleMap({
   planning,
   effLoop,
   effDuration,
+  liveActive,
+  liveTrack,
+  liveElapsed,
+  liveHold,
   onChangeMode,
   onChangeProvider,
   onSetStaticPoint,
@@ -189,6 +206,33 @@ export default function ConsoleMap({
   }, [displayQueue, displayRoute, displayWaypoints])
 
   const hasRoute = routeDistance > 0 || segmentsCount > 0 || (plan?.geometry.coordinates.length ?? 0) >= 2
+
+  const liveNow = useMemo(() => {
+    if (!liveActive || !liveTrack?.length || liveElapsed == null) return null
+    const time = Math.max(0, liveElapsed - (liveHold ?? 0))
+    const sample = sampleTrack(liveTrack, time)
+    if (!sample) return null
+    const { from, to, ratio } = sample
+    return {
+      time,
+      lat: from.lat + (to.lat - from.lat) * ratio,
+      lon: from.lon + (to.lon - from.lon) * ratio,
+      alt: from.alt + (to.alt - from.alt) * ratio,
+      speed: from.speed_mps + (to.speed_mps - from.speed_mps) * ratio,
+    }
+  }, [liveActive, liveTrack, liveElapsed, liveHold])
+
+  const liveDisplay = liveNow ? fromWgs84(liveNow.lat, liveNow.lon, provider.crs) : null
+
+  const liveTrail = useMemo(() => {
+    if (!liveNow || !liveTrack?.length) return []
+    return liveTrack
+      .filter((p) => p.t <= liveNow.time)
+      .map((p) => {
+        const d = fromWgs84(p.lat, p.lon, provider.crs)
+        return [d.lat, d.lon] as [number, number]
+      })
+  }, [liveNow, liveTrack, provider.crs])
 
   const searchPlace = (value: string) => {
     const term = value.trim()
@@ -299,6 +343,21 @@ export default function ConsoleMap({
               {displayRoute.length > 1 && (
                 <Polyline positions={displayRoute} pathOptions={{ color: '#13c2c2', weight: 5 }} />
               )}
+              {liveTrail.length > 1 && (
+                <Polyline positions={liveTrail} pathOptions={{ color: '#f59e0b', weight: 6, opacity: 0.9 }} />
+              )}
+              {liveDisplay && (
+                <CircleMarker
+                  center={[liveDisplay.lat, liveDisplay.lon] as [number, number]}
+                  radius={9}
+                  pathOptions={{
+                    color: '#b45309',
+                    fillColor: '#fbbf24',
+                    fillOpacity: 1,
+                    weight: 3,
+                  }}
+                />
+              )}
             </>
           )}
         </MapContainer>
@@ -384,6 +443,21 @@ export default function ConsoleMap({
                 : '点击地图添加航点（自动规划路线）· 右键可设起点/终点/静态点'}
           </span>
         </div>
+
+        {liveNow && (
+          <div className="console-overlay console-overlay-live">
+            <span className="live-dot" />
+            <span>
+              仿真 <b className="mono-num">{liveNow.time.toFixed(0)} s</b>
+            </span>
+            <span>
+              速度 <b className="mono-num">{liveNow.speed.toFixed(1)} m/s</b>
+            </span>
+            <span>
+              海拔 <b className="mono-num">{liveNow.alt.toFixed(0)} m</b>
+            </span>
+          </div>
+        )}
 
         {ctxMenu && (
           <div className="ctx-menu" style={{ left: ctxMenu.x, top: ctxMenu.y }}>

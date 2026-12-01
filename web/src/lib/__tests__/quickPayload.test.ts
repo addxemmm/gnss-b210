@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+import { buildQuickPayload, type QuickPayloadInput } from '../quickPayload'
+
+const base: QuickPayloadInput = {
+  mode: 'route',
+  signal: 'GPS L1 C/A',
+  txChannel: 0,
+  qzssIgnoreHealth: false,
+  outages: [],
+  lat: -1.2864,
+  lon: 36.8172,
+  alt: 1795,
+  preset: 'car_city',
+  motionSpeed: 12,
+  motionAccel: null,
+  motionDecel: null,
+  stopAtEnd: null,
+  durationS: 300,
+  fs: 2_500_000,
+  cn0: 45,
+  maxSat: 12,
+  galMaxSat: 8,
+  bdsMaxSat: 10,
+  routeHold: 120,
+  climbM: 200,
+  gain: 85,
+  atten: 0,
+  tx: true,
+  loop: true,
+  geometry: {
+    type: 'LineString',
+    coordinates: [
+      [36.8172, -1.2864],
+      [36.826, -1.3006],
+    ],
+  },
+  segments: [],
+}
+
+describe('buildQuickPayload', () => {
+  it('passes climb_m through for route sessions', () => {
+    const payload = buildQuickPayload(base)
+    expect(payload.climb_m).toBe(200)
+    expect(payload.mode).toBe('route')
+    expect(payload.geometry?.coordinates).toHaveLength(2)
+    expect(payload.route_hold_s).toBe(120)
+    expect(payload.loop).toBe(true)
+  })
+
+  it('drops climb_m and geometry for static sessions', () => {
+    const payload = buildQuickPayload({
+      ...base,
+      mode: 'static',
+      geometry: null,
+    })
+    expect(payload.climb_m).toBeUndefined()
+    expect(payload.geometry).toBeNull()
+    expect(payload.segments).toBeUndefined()
+  })
+
+  it('only sends the QZSS health override for QZSS-capable signals', () => {
+    expect(buildQuickPayload({ ...base, qzssIgnoreHealth: true }).qzss_ignore_health).toBeUndefined()
+    expect(
+      buildQuickPayload({
+        ...base,
+        signal: 'Multi L1 (GPS+GAL+QZSS)',
+        qzssIgnoreHealth: true,
+      }).qzss_ignore_health,
+    ).toBe(true)
+  })
+
+  it('omits empty outage windows and includes non-empty ones', () => {
+    expect(buildQuickPayload(base).outage_windows).toBeUndefined()
+    const withOutage = buildQuickPayload({
+      ...base,
+      outages: [{ start_s: 210, end_s: 230 }],
+    })
+    expect(withOutage.outage_windows).toEqual([{ start_s: 210, end_s: 230 }])
+  })
+})

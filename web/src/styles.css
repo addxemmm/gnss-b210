@@ -640,12 +640,14 @@ body,
   display: flex;
   gap: 14px;
   height: calc(100vh - 98px);
-  min-height: 560px;
+  min-height: 520px;
+  overflow: hidden;
 }
 
 .console-main {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -671,7 +673,7 @@ body,
 .console-map {
   position: relative;
   flex: 1;
-  min-height: 420px;
+  min-height: 0;
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
@@ -1308,6 +1310,183 @@ body,
   padding: 8px 10px;
 }
 
+/* ---------- M10: scenario bar, live log, RF link mode, live HUD ---------- */
+
+.scenario-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.scenario-bar-label {
+  flex: 0 0 auto;
+}
+
+.scenario-bar-items {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+
+.scenario-chip {
+  flex: 0 0 auto;
+  border-radius: 8px !important;
+  font-size: 12px;
+}
+
+.scenario-emoji {
+  margin-right: 4px;
+}
+
+.route-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 6px 8px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.rf-link-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid var(--border-subtle);
+}
+
+.wideband-hint {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+}
+
+.qzss-health-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+}
+
+.signal-ready-tag {
+  margin-inline-end: 0 !important;
+  font-size: 10px !important;
+  line-height: 16px !important;
+  padding-inline: 5px !important;
+}
+
+.console-overlay-live {
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #0f172a;
+}
+
+.launch-btn-wrap {
+  display: block;
+  width: 100%;
+}
+
+.uf-badge {
+  font-weight: 700;
+}
+
+.live-log-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: #f8fafc;
+}
+
+.live-log-toolbar .ant-input-affix-wrapper {
+  max-width: 420px;
+}
+
+.live-log-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.live-log-line {
+  white-space: pre-wrap;
+  word-break: break-all;
+  border-left: 3px solid transparent;
+  padding-left: 6px;
+}
+
+.live-log-line.log-info {
+  color: #93c5fd;
+}
+
+.live-log-line.log-warn {
+  color: #fbbf24;
+  border-left-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.08);
+}
+
+.live-log-line.log-error {
+  color: #f87171;
+  border-left-color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.live-log-line.log-underflow {
+  color: #fb923c;
+  border-left-color: #f97316;
+  background: rgba(249, 115, 22, 0.12);
+  font-weight: 600;
+}
+
+@media (max-height: 820px) {
+  .console-signal-card .constellation-tile {
+    padding: 4px 7px;
+  }
+
+  .console-signal-card .signal-summary {
+    margin-top: 2px;
+  }
+
+  .console-side {
+    gap: 8px;
+  }
+}
+
+@media (min-width: 1181px) and (max-width: 1500px) {
+  .console-side {
+    width: 372px;
+    flex-basis: 372px;
+  }
+}
+
 /* ---------- Responsive Breakpoints ---------- */
 
 @media (max-width: 1180px) {
@@ -1318,6 +1497,7 @@ body,
   .console {
     flex-direction: column;
     height: auto;
+    overflow: visible;
   }
 
   .console-map {

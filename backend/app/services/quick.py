@@ -194,23 +194,33 @@ def _public(session: dict[str, Any]) -> dict[str, Any]:
     elif session.get("job_id"):
         tx_log = jobs.job_dir(session["job_id"]) / "tx.log"
     if tx_log is not None and tx_log.exists():
-        sent = _last_tx_progress(tx_log)
+        tail = _read_tx_tail(tx_log)
+        sent = _parse_tx_progress(tail)
         if sent is not None:
             out["tx_sent_s"] = sent
+        # Optional live telemetry: keep the contract stable, only add keys when
+        # the transmitter has actually logged them.
+        out.update(_parse_tx_telemetry(tail))
     if session.get("created_ts"):
         out["age_s"] = round(time.time() - session["created_ts"], 1)
     return out
 
 
 _PROGRESS_RE = re.compile(r"progress:\s*([0-9.]+)\s*s\s*/")
+_UNDERFLOW_RE = re.compile(r"underflows=(\d+)")
+_RATE_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*Msps")
 
 
-def _last_tx_progress(path: Path) -> float | None:
+def _read_tx_tail(path: Path, limit: int = 40) -> list[str]:
+    """Read only the last few lines so /quick/status stays O(1) per poll."""
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return path.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:]
     except OSError:
-        return None
-    for line in reversed(lines[-40:]):
+        return []
+
+
+def _parse_tx_progress(lines: list[str]) -> float | None:
+    for line in reversed(lines):
         match = _PROGRESS_RE.search(line)
         if match:
             try:
@@ -218,6 +228,36 @@ def _last_tx_progress(path: Path) -> float | None:
             except ValueError:
                 return None
     return None
+
+
+def _parse_tx_telemetry(lines: list[str]) -> dict[str, float | int]:
+    """Extract underflow count and actual TX rate from tx.log tail lines."""
+    for line in reversed(lines):
+        if "underflows=" not in line:
+            continue
+        out: dict[str, float | int] = {}
+        uf = _UNDERFLOW_RE.search(line)
+        if uf:
+            try:
+                out["underflows"] = int(uf.group(1))
+            except ValueError:
+                pass
+        rate = _RATE_RE.search(line)
+        if rate:
+            try:
+                out["tx_rate_msps"] = round(float(rate.group(1)), 3)
+            except ValueError:
+                pass
+        return out
+    return {}
+
+
+def _shm_free_gb() -> float | None:
+    """Free space on /dev/shm (None on hosts without tmpfs)."""
+    try:
+        return round(shutil.disk_usage("/dev/shm").free / 1024**3, 2)
+    except OSError:
+        return None
 
 
 def status() -> dict:
@@ -257,6 +297,7 @@ def status() -> dict:
         "tx_allowed": settings.allow_tx,
         "warnings": h.get("warnings", []),
         "disk_free_gb": h.get("disk_free_gb"),
+        "shm_free_gb": _shm_free_gb(),
         "defaults": defaults.resolved(),
     }
 

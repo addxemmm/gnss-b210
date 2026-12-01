@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { SdrDriverSpec } from '../api'
-import { capabilityIssues, clampGain } from '../deviceCapabilities'
+import {
+  SAMPLE_RATE_OPTIONS,
+  WIDEBAND,
+  capabilityIssues,
+  clampGain,
+  isWidebandSignal,
+  widebandChecks,
+} from '../deviceCapabilities'
 
 const B210: SdrDriverSpec = {
   id: 'uhd_b210',
@@ -49,5 +56,45 @@ describe('capabilityIssues', () => {
     expect(clampGain(-5, B210)).toBe(0)
     expect(clampGain(45, B210)).toBe(45)
     expect(clampGain(45, null)).toBe(45)
+  })
+})
+
+describe('wideband requirements', () => {
+  it('recognises the wideband signal and exposes 25 Msps in the defaults menu', () => {
+    expect(isWidebandSignal('Multi Wideband (BDS+GPS+GAL)')).toBe(true)
+    expect(isWidebandSignal('Multi L1 (GPS+GAL)')).toBe(false)
+    const values = SAMPLE_RATE_OPTIONS.map((o) => o.value)
+    expect(values).toContain(20_460_000)
+    expect(values).toContain(25_000_000)
+    expect(WIDEBAND.centerMhz).toBeCloseTo(1568.259)
+    expect(WIDEBAND.minShmGb).toBe(13)
+  })
+
+  it('blocks rates below 20.46 Msps and warns when shm is small', () => {
+    const result = widebandChecks({
+      signal: 'Multi Wideband (BDS+GPS+GAL)',
+      fsHz: 10e6,
+      shmFreeGb: 8.5,
+      cap: B210,
+    })
+    expect(result.blockers.join(' ')).toContain('20.46')
+    expect(result.warnings.join(' ')).toContain('13 GB')
+  })
+
+  it('passes 25 Msps on a 56 MHz MCR-capable B210 with enough shm', () => {
+    const result = widebandChecks({
+      signal: 'Multi Wideband (BDS+GPS+GAL)',
+      fsHz: 25e6,
+      shmFreeGb: 20,
+      cap: B210,
+    })
+    expect(result.blockers).toEqual([])
+    expect(result.warnings).toEqual([])
+  })
+
+  it('ignores non-wideband signals', () => {
+    expect(
+      widebandChecks({ signal: 'GPS L1 C/A', fsHz: 2.5e6, shmFreeGb: 1, cap: B210 }),
+    ).toEqual({ blockers: [], warnings: [] })
   })
 })

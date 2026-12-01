@@ -159,6 +159,8 @@ export default function App() {
   const isTransmitting = session?.state === 'transmitting'
   const txMeta = session ? (QUICK_STATE_META[session.state] ?? QUICK_STATE_META.idle) : null
   const diskFreeGb = quickStatus?.disk_free_gb
+  const shmFreeGb = quickStatus?.shm_free_gb
+  const shmLow = typeof shmFreeGb === 'number' && shmFreeGb < 13
 
   const handleStopTx = async () => {
     setStoppingTx(true)
@@ -355,6 +357,33 @@ export default function App() {
                 <HddOutlined />
                 <span className="mono-num">
                   {typeof diskFreeGb === 'number' ? `${diskFreeGb.toFixed(1)} GB` : '-- GB'}
+                </span>
+              </button>
+            </Tooltip>
+
+            <Tooltip
+              title={
+                typeof shmFreeGb === 'number'
+                  ? shmLow
+                    ? '/dev/shm 不足 13 GB：10/20.46/25 Msps 高速流将回落磁盘 tmp/ 并可能 underflow'
+                    : '/dev/shm 余量充足，可持续流式发射'
+                  : '/dev/shm 不可用（非 Linux 主机或未挂载）'
+              }
+            >
+              <button
+                type="button"
+                className={`status-pill ${
+                  typeof shmFreeGb !== 'number'
+                    ? 'status-pill-muted'
+                    : shmLow
+                      ? 'status-pill-warning'
+                      : 'status-pill-neutral'
+                }`}
+                onClick={() => setPage('storage')}
+              >
+                <DatabaseOutlined />
+                <span className="mono-num">
+                  shm {typeof shmFreeGb === 'number' ? `${shmFreeGb.toFixed(1)} GB` : '--'}
                 </span>
               </button>
             </Tooltip>
