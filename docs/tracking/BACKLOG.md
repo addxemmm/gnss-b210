@@ -144,7 +144,7 @@
 
 ### `M10` · Web 控制台界面美化、人机交互优化与全功能调优（✅ 已交付 2026-12-01 · `7178ddb`）
 
-> **交付摘要**：8 个一键场景模板；localStorage 持久化链路模式（屏蔽箱 85/89.75 dB ↔ 近场 45 dB，切信号保持）；`climb_m` 透传与总距离/耗时/高程摘要；QZSS 健康位放宽到 `signal.includes('QZSS')` + 东京一键坐标；25 Msps 默认档与宽带中心/采样率/`/dev/shm` 校验统一收敛到 `deviceCapabilities.ts`；`/quick/status` 增补 `shm_free_gb`、`underflows`、`tx_rate_msps`（仅读 `tx.log` 末 40 行）+ 5 项 pytest；顶栏 `/dev/shm` 胶囊、`LaunchDock` `UF: 0/N`、1.5 s 轮询 `LiveLogDrawer`、地图运动光标与速率/海拔 HUD；`Console.tsx` 1241→388 行（hooks + 4 个子组件），Dashbord 三设备联调卡、Jobs 产物行内预览；Web 53 单测 + build 全绿。
+> **交付摘要**：8 个一键场景模板；localStorage 持久化链路模式（屏蔽箱 85/89.75 dB ↔ 近场 45 dB，切信号保持）；`climb_m` 透传与总距离/耗时/高程摘要；QZSS 健康位放宽到 `signal.includes('QZSS')` + 东京一键坐标；25 Msps 默认档与宽带中心/采样率/`/dev/shm` 校验统一收敛到 `deviceCapabilities.ts`；`/quick/status` 增补 `shm_free_gb`、`underflows`、`tx_rate_msps`（仅读 `tx.log` 末 40 行）+ 5 项 pytest；顶栏 `/dev/shm` 胶囊、`LaunchDock` `UF: 0/N`、1.5 s 轮询 `LiveLogDrawer`、地图运动光标与速率/海拔 HUD；`Console.tsx` 1241→388 行（hooks + 4 个子组件），Jobs 产物抽屉内联预览；Dashboard 仅保留系统自检（FPGA/USB/磁盘/门禁），不展示测试台设备清单；Web 53 单测 + build 全绿。
 
 #### `M10-1` · 任务台工作流提效、快捷场景模板与参数闭环
 - **现存痛点**：切换实验场景需要重复手工填写坐标/信号/增益/`climb_m`/遮挡窗；更换信号会调用 `applyProfile` 把增益重置回 `45 dB`（在屏蔽箱链路上误操作即 0 观测）；`RoutePanel.tsx` 缺少后端已支持的 `climb_m`；`RfTunePanel.tsx` 只在 `QZSS L1 C/A` 才显示 `--qzss-ignore-health`，选 `Multi L1 (GPS+GAL+QZSS)` 时找不到该开关；`Console.tsx` 默认弹窗下拉缺 `25 Msps`。
