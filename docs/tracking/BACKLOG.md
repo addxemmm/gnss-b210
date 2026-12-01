@@ -20,7 +20,7 @@
 
 ## 🎯 当前状态、设备协议全景矩阵与总计划（Wave 7b → Wave 9）
 
-> **当前基线（2026-12-01 · `99036b9`）**：Rust `276` / Backend `233` / Python `91` / Web `53` + CTest 全绿 · 服务器 `NO_TX` / `/dev/shm 16G`。
+> **当前基线（2026-12-01 · `068ef42`）**：Rust `276` / Backend `233` / Python `91` / Web `53` + CTest 全绿 · 服务器 `NO_TX` / `/dev/shm 16G`。
 > - **Wave 7a (`8890a51` / `9592a98`) 完成项**：修复宽带 `replan_with_baseband_offset()`（±7.161 MHz 写入 `MsStep.dphase`）与 `metadata_labels()`（`BDS+GPS+Galileo` / `B1I+L1 C/A+E1`）；新增 3 项确定性 Rust 单测；离线复混频 `BDS_B1I` 在 `10.23 / 4.092 Msps` 均 PASS（8 星，3D `11.6 / 11.7 m`）。
 > - **Wave 7a 遗留阻塞的二次复盘根因（100% 定位）**：`GPS_L1CA` 出现 8 星跟踪但 PVT 差 `4.9–7.3 km`、`GAL_E1` 6 星跟踪 `0 PVT` 的直接原因是 [`crates/gnss-cli/src/main.rs`](../../crates/gnss-cli/src/main.rs#L403-L439) 与 [`crates/gnss-core/src/rinex.rs`](../../crates/gnss-core/src/rinex.rs#L268-L362) 中 `--retime` 全文件共用一个 `target`！宽带模式下匹配到 `args.beidou` 选择 `(lsb=8.0, offset=-14.0)`（BDT 网格 `tow = 8k + 14`），导致 **B1I 对齐 0 s 残差 ✅**，而 `8k+14` 永远不可能整除 GPS `16 s`（固定差 `2 s/6 s` → 约 `7.7 km` 轨道误差）或 Galileo `60 s`（最大差 `30 s` → ~100 km 误差 0 PVT）；该单一网格问题同样在非宽带 `Multi L1 (GPS+GAL)` 非 240 s 倍数时刻引入 GPS 隐性误差。
 
