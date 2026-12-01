@@ -401,24 +401,18 @@ fn main() -> Result<()> {
         .map_err(|e| anyhow::anyhow!(e))
         .with_context(|| format!("invalid --start {}", args.start))?;
     let nav = if args.retime {
-        let (lsb, offset) = if args.beidou_b2a || args.beidou_b1c || args.beidou_b2b {
-            // B-CNAV1/B-CNAV2/B-CNAV3 toe/toc use a 300 s LSB.  Retiming to
-            // this grid keeps the broadcast reference time consistent with the
-            // orbit model used to synthesise the signal.
-            (300.0, -14.0)
-        } else if args.beidou || args.beidou_b2i {
-            (8.0, -14.0)
-        } else if args.glonass || args.glonass_g2 {
-            // GLONASS tb is quantised to 900 s (15 min).
-            (900.0, 0.0)
-        } else if args.gps_l5 || args.gps_l2c || args.gps_l1c {
-            // CNAV/CNAV-2 toe/toc LSB is 300 s (the 12 s / 18 s message grid is
-            // only the framing, not the ephemeris quantization).
-            (300.0, 0.0)
-        } else if args.galileo || args.galileo_e5a || args.galileo_e5b {
-            (60.0, 0.0)
+        // Each constellation must land on its own broadcast toe/toc grid.
+        // A single shared target cannot satisfy GPS 16 s, Galileo 60 s and
+        // BeiDou 8 s simultaneously (8k+14 is never a multiple of 16).
+        let gps_lsb = if args.gps_l5 || args.gps_l2c || args.gps_l1c {
+            300.0
         } else {
-            (16.0, 0.0)
+            16.0
+        };
+        let bds_lsb = if args.beidou_b2a || args.beidou_b1c || args.beidou_b2b {
+            300.0
+        } else {
+            8.0
         };
         let retime_anchor = match &args.retime_to {
             Some(ts) => utc_str_to_gps(ts, leap_seconds)
@@ -426,17 +420,12 @@ fn main() -> Result<()> {
                 .with_context(|| format!("invalid --retime-to {ts}"))?,
             None => start,
         };
-        let absolute = retime_anchor.absolute();
-        let rounded = ((absolute + offset) / lsb).round() * lsb - offset;
-        let week = (rounded / 604_800.0).floor() as i32;
-        let target = gnss_core::time::GpsTime {
-            week,
-            tow: rounded - week as f64 * 604_800.0,
-        };
         if !args.quiet {
-            eprintln!("note: retiming broadcast ephemerides to --start (synthetic)");
+            eprintln!(
+                "note: retiming broadcast ephemerides per-system (GPS {gps_lsb:.0} s, GAL 60 s, BDS {bds_lsb:.0} s, GLO 900 s)"
+            );
         }
-        nav.retimed_to(target)
+        nav.retimed_per_system(retime_anchor, gps_lsb, bds_lsb)
     } else {
         nav
     };

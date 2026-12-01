@@ -259,6 +259,42 @@ pub struct RinexNav {
     pub warnings: Vec<String>,
 }
 
+/// Align an anchor to a broadcast ephemeris grid.
+///
+/// `bdt_offset_s` is added before rounding and removed afterwards so BeiDou
+/// D1 (`(toe - 14) % 8 == 0`) aligns in BDT while GPS/Galileo/GLONASS use 0.
+pub fn align_time_to_grid(anchor: GpsTime, lsb_s: f64, bdt_offset_s: f64) -> GpsTime {
+    let absolute = anchor.absolute();
+    let rounded = ((absolute + bdt_offset_s) / lsb_s).round() * lsb_s - bdt_offset_s;
+    let week = (rounded / 604_800.0).floor() as i32;
+    GpsTime {
+        week,
+        tow: rounded - week as f64 * 604_800.0,
+    }
+}
+
+/// Per-constellation retime targets (same absolute instant, different grids).
+#[derive(Clone, Copy, Debug)]
+pub struct RetimeGrids {
+    pub gps: GpsTime,
+    pub qzss: GpsTime,
+    pub galileo: GpsTime,
+    pub beidou: GpsTime,
+    pub glonass: GpsTime,
+}
+
+impl RetimeGrids {
+    pub fn uniform(target: GpsTime) -> Self {
+        Self {
+            gps: target,
+            qzss: target,
+            galileo: target,
+            beidou: target,
+            glonass: target,
+        }
+    }
+}
+
 impl RinexNav {
     /// Return a navigation set whose records are shifted to `target`.
     ///
@@ -266,8 +302,30 @@ impl RinexNav {
     /// outside the uploaded daily file.  This is a synthetic propagation, not
     /// an IGS precise product.
     pub fn retimed_to(&self, target: GpsTime) -> Self {
+        self.retimed_with_grids(&RetimeGrids::uniform(target))
+    }
+
+    /// Retime each constellation onto its own broadcast toe/toc grid.
+    ///
+    /// `gps_lsb_s` is 16 s for LNAV or 300 s for CNAV/CNAV-2; BeiDou uses 8 s
+    /// for D1 or 300 s for B-CNAV1/2/3; Galileo is 60 s and GLONASS 900 s.
+    pub fn retimed_per_system(&self, anchor: GpsTime, gps_lsb_s: f64, bds_lsb_s: f64) -> Self {
+        self.retimed_with_grids(&RetimeGrids {
+            gps: align_time_to_grid(anchor, gps_lsb_s, 0.0),
+            qzss: align_time_to_grid(anchor, gps_lsb_s, 0.0),
+            galileo: align_time_to_grid(anchor, 60.0, 0.0),
+            beidou: align_time_to_grid(anchor, bds_lsb_s, -14.0),
+            glonass: align_time_to_grid(anchor, 900.0, 0.0),
+        })
+    }
+
+    fn retimed_with_grids(&self, grids: &RetimeGrids) -> Self {
         let mut nav = self.clone();
-        let target_abs = target.absolute();
+        let gps_abs = grids.gps.absolute();
+        let qzss_abs = grids.qzss.absolute();
+        let gal_abs = grids.galileo.absolute();
+        let bds_abs = grids.beidou.absolute();
+        let glo_abs = grids.glonass.absolute();
         let mut gps_prns: Vec<u8> = self.ephemerides.iter().map(|e| e.prn).collect();
         gps_prns.sort_unstable();
         gps_prns.dedup();
@@ -278,11 +336,11 @@ impl RinexNav {
                     .iter()
                     .filter(|e| e.prn == prn)
                     .min_by(|a, b| {
-                        (a.toe_abs() - target_abs)
+                        (a.toe_abs() - gps_abs)
                             .abs()
-                            .total_cmp(&(b.toe_abs() - target_abs).abs())
+                            .total_cmp(&(b.toe_abs() - gps_abs).abs())
                     })
-                    .map(|e| e.retimed_to(target))
+                    .map(|e| e.retimed_to(grids.gps))
             })
             .collect();
 
@@ -296,11 +354,11 @@ impl RinexNav {
                     .iter()
                     .filter(|e| e.prn == prn)
                     .min_by(|a, b| {
-                        (a.toe_abs() - target_abs)
+                        (a.toe_abs() - qzss_abs)
                             .abs()
-                            .total_cmp(&(b.toe_abs() - target_abs).abs())
+                            .total_cmp(&(b.toe_abs() - qzss_abs).abs())
                     })
-                    .map(|e| e.retimed_to(target))
+                    .map(|e| e.retimed_to(grids.qzss))
             })
             .collect();
 
@@ -314,11 +372,11 @@ impl RinexNav {
                     .iter()
                     .filter(|e| e.svid == svid)
                     .min_by(|a, b| {
-                        (a.toe.absolute() - target_abs)
+                        (a.toe.absolute() - gal_abs)
                             .abs()
-                            .total_cmp(&(b.toe.absolute() - target_abs).abs())
+                            .total_cmp(&(b.toe.absolute() - gal_abs).abs())
                     })
-                    .map(|e| e.retimed_to(target))
+                    .map(|e| e.retimed_to(grids.galileo))
             })
             .collect();
 
@@ -332,11 +390,11 @@ impl RinexNav {
                     .iter()
                     .filter(|e| e.svid == svid)
                     .min_by(|a, b| {
-                        (a.toe.absolute() - target_abs)
+                        (a.toe.absolute() - bds_abs)
                             .abs()
-                            .total_cmp(&(b.toe.absolute() - target_abs).abs())
+                            .total_cmp(&(b.toe.absolute() - bds_abs).abs())
                     })
-                    .map(|e| e.retimed_to(target))
+                    .map(|e| e.retimed_to(grids.beidou))
             })
             .collect();
 
@@ -351,11 +409,11 @@ impl RinexNav {
                     .iter()
                     .filter(|e| e.slot == slot)
                     .min_by(|a, b| {
-                        (a.tb_gps_abs - target_abs)
+                        (a.tb_gps_abs - glo_abs)
                             .abs()
-                            .total_cmp(&(b.tb_gps_abs - target_abs).abs())
+                            .total_cmp(&(b.tb_gps_abs - glo_abs).abs())
                     })
-                    .map(|e| e.retimed_to(target, leap_seconds))
+                    .map(|e| e.retimed_to(grids.glonass, leap_seconds))
             })
             .collect();
         nav

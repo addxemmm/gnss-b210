@@ -1537,6 +1537,37 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
     }
 
     #[test]
+    fn per_system_retime_aligns_gps_gal_bds_grids() {
+        let gps = RinexNav::parse_str(SAMPLE_RINEX).unwrap();
+        let gal = RinexNav::parse_str(SAMPLE_RINEX_GAL).unwrap();
+        let bds = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
+        let mut nav = gps.clone();
+        nav.galileo = gal.galileo;
+        nav.beidou = bds.beidou;
+        let anchor = from_gps_civil(2026, 12, 1, 0, 0, 3.0);
+
+        for (gps_lsb, bds_lsb) in [(16.0, 8.0), (300.0, 300.0)] {
+            let out = nav.retimed_per_system(anchor, gps_lsb, bds_lsb);
+            let g = &out.ephemerides[0];
+            assert!(
+                g.toe.tow.rem_euclid(gps_lsb) < 1e-9,
+                "GPS toe {} on {} s grid",
+                g.toe.tow,
+                gps_lsb
+            );
+            let e = &out.galileo[0];
+            assert!(e.toe.tow.rem_euclid(60.0) < 1e-9, "GAL toe {}", e.toe.tow);
+            let b = &out.beidou[0];
+            assert!(
+                (b.toe.tow - 14.0).rem_euclid(bds_lsb) < 1e-9,
+                "BDS toe {} on {} s BDT grid",
+                b.toe.tow,
+                bds_lsb
+            );
+        }
+    }
+
+    #[test]
     fn wideband_metadata_labels_composite() {
         let (nav, _) = sample_setup();
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
@@ -1730,6 +1761,19 @@ C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
      3.267993267894e-10 0.000000000000e+00 1.013000000000e+03 0.000000000000e+00
      2.000000000000e+00 0.000000000000e+00 1.030000000000e-08 1.030000000000e-08
      3.456000000000e+05 1.000000000000e+00
+";
+
+    const SAMPLE_RINEX_GAL: &str = "\
+     3.04           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE
+                                                            END OF HEADER
+E02 2022 01 01 00 00 00 1.234000000000E-04 0.000000000000E+00 0.000000000000E+00
+     1.000000000000E+01 1.800000000000E+01 4.100000000000E-09-1.000000000000E+00
+    -2.000000000000E-06 1.121813920330E-02 4.695728421210E-06 5.153674995420E+03
+     5.184000000000E+05-3.166496753690E-08-1.036611240090E+00 1.955777406690E-06
+     9.864187694900E-01 2.997500000000E+02 8.840876015690E-01-8.133553080850E-09
+    -3.778728827800E-10 1.000000000000E+00 2.190000000000E+03 0.000000000000E+00
+     2.000000000000E-01 0.000000000000E+00 5.122274160390E-09 0.000000000000E+00
+     0.000000000000E+00 0.000000000000E+00 0.000000000000E+00 0.000000000000E+00
 ";
 
     #[test]
@@ -2132,18 +2176,7 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
 
     #[test]
     fn gps_galileo_qzss_composite_on_l1() {
-        let gal_rinex = "\
-     3.04           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE
-                                                            END OF HEADER
-E02 2022 01 01 00 00 00 1.234000000000E-04 0.000000000000E+00 0.000000000000E+00
-     1.000000000000E+01 1.800000000000E+01 4.100000000000E-09-1.000000000000E+00
-    -2.000000000000E-06 1.121813920330E-02 4.695728421210E-06 5.153674995420E+03
-     5.184000000000E+05-3.166496753690E-08-1.036611240090E+00 1.955777406690E-06
-     9.864187694900E-01 2.997500000000E+02 8.840876015690E-01-8.133553080850E-09
-    -3.778728827800E-10 1.000000000000E+00 2.190000000000E+03 0.000000000000E+00
-     2.000000000000E-01 0.000000000000E+00 5.122274160390E-09 0.000000000000E+00
-     0.000000000000E+00 0.000000000000E+00 0.000000000000E+00 0.000000000000E+00
-";
+        let gal_rinex = SAMPLE_RINEX_GAL;
         let (gps_nav, setup) = sample_setup();
         let mut nav = RinexNav::parse_str(gal_rinex).unwrap();
         nav.ephemerides = gps_nav.ephemerides;
