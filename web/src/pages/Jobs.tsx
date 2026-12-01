@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Col,
+  Drawer,
   Dropdown,
   Form,
   Input,
@@ -684,13 +685,14 @@ export default function Jobs() {
         />
       </Modal>
 
-      <Modal
+      <Drawer
         open={artifactsOpen}
         title={artifactsJob ? `产物 · ${artifactsJob.name}` : '产物'}
-        width={600}
-        onCancel={() => setArtifactsOpen(false)}
-        footer={
-          <Button type="primary" onClick={() => setArtifactsOpen(false)}>
+        width={660}
+        placement="right"
+        onClose={() => setArtifactsOpen(false)}
+        extra={
+          <Button size="small" onClick={() => setArtifactsOpen(false)}>
             关闭
           </Button>
         }
@@ -756,7 +758,7 @@ export default function Jobs() {
         ) : (
           <Text type="secondary">该任务还没有产物（可能尚未启动）。</Text>
         )}
-      </Modal>
+      </Drawer>
 
       <Modal
         open={Boolean(preview)}
