@@ -1,7 +1,7 @@
 import type { FormInstance } from 'antd'
 import { Col, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Typography } from 'antd'
 import type { QuickDefaults, QuickDefaultsResolved, RouteItem } from '../../lib/api'
-import { SAMPLE_RATE_OPTIONS } from '../../lib/deviceCapabilities'
+import { WIDEBAND, SAMPLE_RATE_OPTIONS } from '../../lib/deviceCapabilities'
 
 const { Text } = Typography
 
@@ -87,7 +87,7 @@ export default function ConsoleModals({
               <Form.Item
                 name="fs"
                 label="采样率 Msps"
-                extra="25 Msps / MCR 50 MHz 用于宽带 B1I+L1+E1，需 /dev/shm ≥ 13 GB"
+                extra={`25 Msps / MCR ${WIDEBAND.mcrHz / 1e6} MHz 用于宽带 B1I+L1+E1，需 /dev/shm ≥ ${WIDEBAND.minShmGb} GB`}
               >
                 <Select options={[...SAMPLE_RATE_OPTIONS]} />
               </Form.Item>
