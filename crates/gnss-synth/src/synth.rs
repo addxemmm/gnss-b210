@@ -348,10 +348,17 @@ pub fn generate_iq_with_outages(
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|value| *value > 0)
         .unwrap_or(MAX_WORKERS);
+    // Live TX chunks are written to tmpfs (/dev/shm); cap generation threads so
+    // the UHD transmit thread keeps CPU headroom at 10–25 Msps.
+    let live_cap = if path.starts_with("/dev/shm") {
+        4
+    } else {
+        MAX_WORKERS
+    };
     let workers = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4)
-        .clamp(1, MAX_WORKERS.min(env_cap));
+        .clamp(1, MAX_WORKERS.min(env_cap).min(live_cap));
     let n_blocks = n_ms.div_ceil(BLOCK_MS);
 
     let mut written = 0u64;
