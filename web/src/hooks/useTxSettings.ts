@@ -89,9 +89,8 @@ export function useTxSettings({
     [signalInfo],
   )
 
-  const profileGain = activeProfile?.gain ?? defaults?.defaults.gain ?? 45
-  const effGain =
-    gain ?? (linkMode === 'shield_box' ? linkGainFor('shield_box', signal) : profileGain)
+  // The physical chain owns the default gain; the slider is the only override.
+  const effGain = gain ?? linkGainFor(linkMode, signal)
   const effDuration = duration ?? activeProfile?.duration_s ?? defaults?.defaults.duration_s ?? 90
   const effCn0 = cn0 ?? activeProfile?.cn0 ?? defaults?.defaults.cn0 ?? 45
   const effAtten = atten ?? activeProfile?.atten_db ?? defaults?.defaults.atten_db ?? 0
@@ -137,7 +136,9 @@ export function useTxSettings({
       if (!p) return
       setFs(p.fs)
       setCn0(p.cn0)
-      setGain(linkModeRef.current === 'shield_box' ? linkGainFor('shield_box', sig) : p.gain)
+      // Always follow the physical link mode so switching to a shielded-only
+      // profile cannot silently jump a near-field bench to 85 dB.
+      setGain(linkGainFor(linkModeRef.current, sig))
       setAtten(p.atten_db)
       setDuration(p.duration_s)
       setLoop(p.loop)
