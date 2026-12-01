@@ -45,7 +45,7 @@ impl OutageWindow {
 /// Milliseconds rendered per work unit.  100 ms at 5 Msps is a 2 MB block.
 const BLOCK_MS: usize = 100;
 /// Cap the worker count so a live TX still has CPU headroom.
-const MAX_WORKERS: usize = 12;
+const MAX_WORKERS: usize = 20;
 
 struct BlockStats {
     bytes: Vec<u8>,
@@ -348,10 +348,12 @@ pub fn generate_iq_with_outages(
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|value| *value > 0)
         .unwrap_or(MAX_WORKERS);
-    // Live TX chunks are written to tmpfs (/dev/shm); cap generation threads so
-    // the UHD transmit thread keeps CPU headroom at 10–25 Msps.
+    // Live TX chunks are written to tmpfs (/dev/shm).  Keep four cores free
+    // for UHD while still generating 20.46 Msps faster than real time.
     let live_cap = if path.starts_with("/dev/shm") {
-        4
+        std::thread::available_parallelism()
+            .map(|n| n.get().saturating_sub(4).max(4))
+            .unwrap_or(4)
     } else {
         MAX_WORKERS
     };
