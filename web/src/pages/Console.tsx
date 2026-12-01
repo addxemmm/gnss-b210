@@ -304,6 +304,7 @@ export default function Console() {
           runningSignal={signalScope.liveSignal}
           runningMode={signalScope.liveMode}
           lastSignal={signalScope.lastSignal}
+          linkMode={tx.linkMode}
           caps={res.caps}
           profiles={tx.profiles}
           activeProfile={tx.activeProfile}

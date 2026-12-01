@@ -3,6 +3,7 @@ import { Button, Card, Space, Select, Tag, Tooltip, Typography } from 'antd'
 import { ExperimentOutlined, SettingOutlined } from '@ant-design/icons'
 import type { EphemerisMeta, GnssCapabilities, GnssSignal, SignalProfile } from '../../lib/api'
 import { CONSTELLATION_META, fmtRateMsps } from '../../lib/format'
+import { linkGainFor, type RfLinkMode } from '../../lib/linkMode'
 import { signalReadiness } from '../../lib/signalReadiness'
 import type { SceneMode } from './ConsoleMap'
 
@@ -18,6 +19,7 @@ export type SignalPickerCardProps = {
   runningMode?: SceneMode | null
   /** Signal of the last finished session (undefined/null when none). */
   lastSignal?: string | null
+  linkMode: RfLinkMode
   caps: GnssCapabilities | null
   profiles: Record<string, SignalProfile>
   activeProfile?: SignalProfile
@@ -45,6 +47,7 @@ export default function SignalPickerCard({
   running = false,
   runningSignal = null,
   lastSignal = null,
+  linkMode,
   caps,
   profiles,
   activeProfile,
@@ -238,7 +241,9 @@ export default function SignalPickerCard({
               <Space size={6}>
                 <b>{s.signal}</b>
                 <span className="constellation-option-meta mono-num">
-                  {p ? `${fmtRateMsps(p.fs)} · ${p.gain} dB` : `${s.freq_mhz} MHz`}
+                  {p
+                    ? `${fmtRateMsps(p.fs)} · ${linkGainFor(linkMode, key)} dB`
+                    : `${s.freq_mhz} MHz`}
                 </span>
                 <Tag
                   color={ready.color}
