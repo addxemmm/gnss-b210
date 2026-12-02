@@ -1,6 +1,6 @@
 # 硬件事实、设备连接与安全规范 (`HARDWARE_AND_SAFETY.md`)
 
-> 更新：2026-11-30（纳入 Wave 5/6 实测结论：3 台物理设备分工、屏蔽箱 `85/89.75 dB` 增益门限、Mi 10 `phone_sidecar.py` 旁路探针、UB482 3/3 动态/遮挡/爬坡 & 副频终判、`25 Msps → 50 MHz` MCR）
+> 更新：2026-12-02（纳入 Wave 7b–9 与 UB482 GAL E1 独立定位突破：4/4 主星座静态全通、GLO 900 s `uf=0`、东京 QZSS 合播、宽带离线 3/3、UHD `send_frame_size` 字节单位根因与同箱零拆线链路策略）
 
 ---
 
@@ -33,7 +33,7 @@
 | USB 链路 | **USB 3.0 `5000M`**（需直连主板 xHCI；20.46 Msps 实测 `underflows=0`） |
 | 时钟 / GPSDO | **无 GPSDO**（`internal` TCXO，`ref_locked=false`）；定量测试需外接 10 MHz + 1 PPS |
 | 增益 / 带宽 | TX 0–89.75 dB (步进 0.25)；瞬时带宽上限 56 MHz；双 TX **共享 TX LO** |
-| MCR 选择规则 | `2.5 / 5 / 10 Msps → 40 MHz`；`2.046 / 4.092 / 20.46 Msps → 40.92 MHz`；`25 Msps → 50 MHz`（注：`10 Msps` 900 s 与 `20.46/25 Msps` 实流存在 `uf>0`，见 `M9-1`） |
+| MCR 选择规则 | `2.5 / 5 / 10 Msps → 40 MHz`；`2.046 / 4.092 / 20.46 Msps → 40.92 MHz`；`25 Msps → 50 MHz`（GLO `10 Msps` 900 s 已达 `uf=0`；`5 Msps` 动态与 `20.46 Msps` 宽带残留 `uf` 根因为 `tx_engine.cpp` `send_frame_size=2040` 字节单位误用与同步读盘，见 `M9-1b`） |
 
 ---
 
@@ -62,10 +62,10 @@
 - **屏蔽状态 (`$CONFIG,MASK`)**：实测返回 `MASK -0.000000` —— **未屏蔽任何星座或频点**（修正早期 `AGENTS.md` 中的误判）。
 - **工作模式 (`#MODE`)**：`mode rover, HEADINGMODE FIXLENGTH`；板卡默认开机按双天线定向设计，**单天线定位/传导输入必须接主射频口 `ANT1`（勿接 `ANT2`）**。
 - **网络与端口配置 (`LOGLIST`)**：`ETH1 = 192.168.100.237`，`ICOM1 = TCP 5001`，`ICOM2 = TCP 5002`；`COM1/ICOM1/ICOM2` 均已打开 `GNGGA/GPGGA/GNGSA/GNGSV/OBSVMA` (1 Hz)。
-- **Wave 1–4 静态与审计基线（2026-11-28 ~ 2026-11-29）**：
-  - **独立 3D Fix PASS (3/16)**：GPS L1 C/A（`5.2 m` 3D，`8/8` 星）、BeiDou B1I（`4.2 m` 3D，`6/6` 星，`#BDSEPHEMA=6`）、**GLONASS G1（预热 55 s 后 `8/8 SOL_COMPUTED/SINGLE`，`GST RMS 3.54 m`）**。非 GPS 系统锁定需先预热约 55–70 s；锁定前的 `INSUFFICIENT_OBS` / 负伪距属于瞬态，不能直接判为失败。
+- **Wave 1–9 静态、合播与副频边界总结（2026-11-28 ~ 2026-12-02）**：
+  - **独立 3D Fix 静态 PASS（4/4 主星座全通）**：GPS L1 C/A（`5.2 m`, `8/8`）、BeiDou B1I（`4.2 m`, `6/6`）、GLONASS G1（`3.54 m`, `8/8`）、**Galileo E1（2026-12-02 北京 6 星 `3.3 m`, `183/183`, `5.0 Msps / gal_max_sat=12`, `uf=0`）**。非 GPS 系统锁定前必须 `reset` + `55–70 s` 预热。
   - **单发与副频交接边界（Wave 6 最终收口）**：`G1→G2` 13.7 s gap 可带起 7 颗 G2（16 历元）；但 **`gain=85 dB` 主频稳定后实测 `B1I→B3I`、`B1I→B2I`、`L1→L2C` 副频仍全部 `0 观测`**（`E5b` 单发亦 0 观测），**单台 B210（单 TX LO）+ UB482（Nebulas-II）的副频跟踪能力正式判定为不可用**，留待 `M6` 双 SDR 同频/双频同发。
-  - **Multi L1 QZSS 地域限制**：QZSS 区域星在 Nairobi/当前星历下不可见且不健康（`0 QZS SVs`，加 `ignore-health` 会破坏持续 PVT）；后续 `M9-2` 必须使用东京 (`35.6762, 139.6503`) 场景验证。
+  - **Multi L1 QZSS 地域与东京闭环（Wave 8 `M9-2a`）**：Nairobi 下无健康可见 QZSS；改用东京 (`35.6762, 139.6503, 40`) 后，`Multi L1 (GPS+GAL+QZSS)` 静态 (`P95 7.00 / 3D 14.01 m`) 与动态 (`used=13`, `ephem GPS8+GAL3+QZS3`, `P95 1.85 / 3D 19.22 m`) 均 PASS。
 - **NVM 缓存与 `reset` 机制**：板卡断电重上电或执行 `reset` 时会重载保存在 NVM Flash 中的星历（实测 `GPS=17, QZS=2` 会随之恢复），`reset` 是**热/硬件重启而非彻底清零星历**。
 
 ### 4.1b 2026-11-30 动态实测新增规律（增益 / reset / 合播）
@@ -74,10 +74,9 @@
 - **连续两轮之间必须 `reset`**：不做 `reset` 直接换信号重发时，UB482 可能整轮 0 观测（GPS 900 s、B1I 静态均复现）。`reset` 为非破坏性热重启，**仍严禁 `freset`/`saveconfig`/`CONFIG SIGNALGROUP`**。
 - **链路模式策略（2026-12-01 M9-1）**：`backend defaults.LINK_MODES` 明确两档——`near_field`（`gain 45 dB`、`atten 45 dB`，无衰减近场防饱和基线）与 `shield_box`（`gain 85 dB`、B1I 900 s `89.75 dB`、`atten 0 dB`，屏蔽箱 + ≥40 dB 传导链）；`/api/v1/quick/status` 的 `defaults.link_modes` 可直接读取。
 - **GPS 带起 GAL E1**：`Multi L1 (GPS+GAL)` 合播下，UB482 GGA `used=15`（GPS 12 + GAL 3）、`HDOP 0.6`，`$GAGSV` 出现 PRN 3/5/36，停发后 `#GALEPHEMA` 缓存 4 条；对比纯 GPS L1 的 `used=11 / HDOP 0.8 / P95 3.40 m`，合播提升到 `P95 2.27 m / 3D 4.97 m`。
-- **动态精度基线**：城市走停 450 s，GPS/B1I/GLO 的 P95 分别为 3.40 / 6.31 / 6.16 m，3D P95 14.98 / 7.44 / 7.21 m；900 s 25 m/s 高速 GPS 18.1 km P95 1.53 m、B1I 18.1 km P95 2.86 m（gain 89.75）。均要求 `loop=true` + `stream_storage=shm` + `underflows=0`。
-- **隧道遮挡热重捕**：GPS L1 `outage 210–230 s` 实测丢锁 21 个 1 Hz 历元，出窗 **`reacq_s=2.0 s`**，post-outage P95 2.20 m / 3D 8.73 m。
-- **Wave 6 补充（2026-11-30）**：B1I 与 `Multi L1` 遮挡同样 `reacq_s=2.0 s`（P95 7.05 / 1.78 m）；200 m 平滑爬坡 30/50 m/s 的 Up P95 9.38/8.20 m，说明高程跟踪正常；10 Msps GLO 900 s 仍出现少量 underflow（13/4），位置可用但 uf 门禁未过；`B1I→B3I/B2I`、`L1→L2C` 在 gain 85 下副频仍 0 观测。
-- **宽带三星座（`M8-3` / `M8-3b` / `M8-3c`）**：`--wideband-b1i-l1` 以 1568.259 MHz 为中心（B1I `-7.161 MHz`、GPS/GAL `+7.161 MHz`）。2026-12-01 (`8890a51`) 修复了 `replan_with_baseband_offset()` 与元数据标注，离线复混频 `BDS_B1I` 已 PASS（3D 11.6/11.7 m）；复盘进一步锁定 GPS 4.9–7.3 km / GAL 0 PVT 根因为 `main.rs:403` + `rinex.rs:268` 单一 `--retime` 网格冲突（`M8-3c` 改每星座独立对齐）。**`M8-3c` 离线 3/3 闭环 + `M9-1` 消除 20–25 Msps `underflows` 后再开启真发验收**。
+- **动态精度基线**：城市走停 450 s，GPS/B1I/GLO 的 P95 分别为 3.40 / 6.31 / 6.16 m，3D P95 14.98 / 7.44 / 7.21 m；900 s 25 m/s 高速 **3/3 已达 `uf=0` PASS**（GPS `1.53 m` / B1I `2.86 m @ gain 89.75` / GLO `P95 6.67 m, 3D 10.31 m`）。GAL E1 动态 7 星收敛后 `P95 1.31 m`（`M9-3` 延长起点保持至 120 s 后转正）。
+- **隧道遮挡热重捕**：GPS / B1I / `Multi L1` `outage 210–230 s` 均丢锁 ~21 历元、出窗 **`reacq_s=2.0 s`**（P95 2.20 / 7.05 / 1.78 m）；200 m 平滑爬坡 30/50 m/s 的 Up P95 9.38/8.20 m（`uf=0`）。
+- **宽带三星座（`M8-3` / `M8-3c` / `M9-1b`）**：`--wideband-b1i-l1` 中心 1568.259 MHz，已修复偏移重规划、`metadata_labels()` 与每系统 `retimed_per_system()`，**离线 GNSS-SDR 三链已 `3/3 PASS`**（12.6 / 9.4 / 11.2 m）。真机 20.46 Msps 仍因 `tx_engine.cpp:159` `send_frame_size=2040`（字节误用）与同步 `FollowDir` 存在 `uf=8`，且 28 通道稀释 ~4.5 dB 需测 **`gain=89.75 dB`**；待 `M9-1b` 修复至 `uf=0` 后复测 UB482 三星座锁定。
 
 ### 4.1c 2026-12-02 东京 QZSS 合播 / GAL-only / 高程基准新增规律（Wave 8）
 
@@ -87,7 +86,7 @@
 - **高程基准差异会污染 3D 门禁**：UB482 `GGA` 高度是 **MSL（正高）**，`truth.csv` 是 **WGS84 椭球高**；东京 geoid separation 实测 **`36.83 m`**，直接相减会把 3D 误差虚增约 37 m（曾出现 P95 3D 50.70 m 的假失败，实际 14.01 m）。`receiver_probe.py` 已改为 `h = H + N`（读取 GGA 第 12 字段）后再评分，跨地域（内罗毕/北京/东京）3D 门禁才可比。
 - **`COM5` 假死只能断电恢复**：UB482 长时间/多轮使用后可能整体静默（0 字节、`VERSIONA` 无回显）或从 Windows PnP 掉线，此时 `reset` 无效，**必须物理断电重插**；临时可改用以太网 TCP `192.168.100.237:5001`（`receiver_probe.py --host ... --port 5001 --no-antenna`，网口可能偶发丢包且仅输出 NMEA/OBS）。恢复后 `#VERSIONA,9` 与 1 Hz NMEA 立即正常。另需注意 `ub482_cli_win.py --client <ip>:5001` 这类残留客户端会独占 TCP 5001/5002（单客户端），导致备用通道同时不可用。
 - **台架断电重插后先验 B210**：B210 可能短暂掉 USB（`gnss-tx` 报 `LookupError: No devices found`）；开播前先 `uhd_find_devices` 确认 `serial 2548123`，再发 `quick/start`。
-- **5 Msps 轨迹分块仍有单次欠载**：Wave 8 三轮 5 Msps 动态实测 `uf=1/1/3`（静态 2），20.46 Msps GAL-only `uf=16`；单次欠载集中在轨迹分块重规划交界，`M9-1` 尚未完全归零。
+- **并发会话互斥与箱内校准规则（2026-12-02）**：①多 Agent 共用同一台 B210 时禁止未经确认直接 `quick/start` 挤停或盲调 `quick/stop`（`M11` 将落地 `/quick/start` `409 Conflict` 与 `session_id` 校验）；②当前台架为 USRP 与接收机共处屏蔽箱，**不做 `TX0→RX0` 物理拆线回环（`M4-2b` 暂停）**，改走 `M4-2c` 箱内零拆线链路标定（`box_link_cal.py`）。
 
 ### 4.2 安全串口操作注意
 - **严禁执行 `CONFIG SIGNALGROUP`、`freset` 或随意 `saveconfig`**：桌面复核 Unicore 官方命令手册确认，`CONFIG SIGNALGROUP` 属于 **Nebulas-IV（UM980/UM982）** 频组指令（且全频组均包含 B3I），在 UB482（Nebulas-II R3.00）上无只读查询且修改会**自动保存并可能重启**，无法回滚，故已**永久禁用**；`freset` 亦会抹除网络/串口配置。全程仅使用 `versiona/config/mask/mode/loglist/antennaa/bestposa` 等只读指令。

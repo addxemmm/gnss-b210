@@ -1,6 +1,6 @@
 # 构建部署、存储体系 v2 与 API 速查 (`OPS_STORAGE_API.md`)
 
-> 更新：2026-11-30（整合自原 `BUILD.md`、`DEPLOY.md`、`STORAGE.md`、`API.md`）
+> 更新：2026-12-02（整合自原 `BUILD.md`、`DEPLOY.md`、`STORAGE.md`、`API.md`，纳入 `M9-1` / `M10` / `GAL E1` 新默认与 `M9-1b` UHD 帧修正说明）
 
 ---
 
@@ -70,7 +70,8 @@ GNSS_ROOT/
 - `outage_windows` 跨块映射：`_clip_outage_windows(windows, chunk_offset_s, chunk_s)` 自动将场景级 `[start_s, end_s)` 遮挡窗口平移裁剪到各分块相对时间并下发 `--outage`。
 - `truth.csv` 跨全部 chunk 连续拼接（首块写表头，后续块仅追加数据行，详见 [`SIGNAL_ENGINE_GUIDE.md`](SIGNAL_ENGINE_GUIDE.md) 第 4 章）；`manifest.json` / `rf.sigmf-meta` 为最后一块覆盖值。
 - `run.json` 新增 `stream_storage` 字段，与 `/quick/status` 的 `stream_storage` 一致；若回落磁盘，`generate.log` 必含 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/`。
-- **高采样率/宽带分块与零欠载调优（2026-12-01 M9-1）**：`chunk_s = max(10, min(300, 3e9/(4*fs)))`；20.46/25 Msps 均约 30 s/块（~3 GB），`LIVE_MAX_AHEAD=3` 需要 `/dev/shm ≥13 GB`。TX 侧显式 `send_frame_size=8192` / `num_send_frames=256`；`FollowDir` 提前打开 `chunk_N+1` 并在切块时交换 `ifstream`，旧块后台删除；`gnss-synth` 对 `/dev/shm` 输出使用 `available-2`（上限 12）生成线程，离线最多 20，`GNSS_SYNTH_THREADS` 可覆盖；`backend/jobs.py` 也传递上限，兼顾 20.46 Msps 实时生成与 UHD 送样。
+- **高采样率/宽带分块与零欠载调优（2026-12-01 `M9-1` / 待 `M9-1b`）**：`chunk_s = max(10, min(300, 3e9/(4*fs)))`；20.46/25 Msps 均约 30 s/块（~3 GB），`LIVE_MAX_AHEAD=3` 需要 `/dev/shm ≥13 GB`。当前 `tx_engine.cpp:159` 实际设置了 `send_frame_size=2040 / num_send_frames=512`（⚠️ 复盘已确认 `2040` 在 UHD 中单位为字节而非样本，等效仅 ~506 样本，属 `M9-1b` 必改 Bug，目标改为 `8192` 字节 + `FollowDir` 独立读线程环形缓冲）；`gnss-synth` 对 `/dev/shm` 输出使用 `available-2`（上限 12）生成线程，离线最多 20，`GNSS_SYNTH_THREADS` 可覆盖；`backend/jobs.py` 同步传递上限。
+- **并发会话与链路模式（2026-12-02）**：`defaults.LINK_MODES` 提供 `near_field` (`45 dB`) 与 `shield_box` (`85 dB` / B1I 900 s `89.75 dB`)；多 Agent 并发互斥 (`409 Conflict` unless `force=true`) 计划在 `M11` 落地。
 - **`Galileo E1` 默认档调优（2026-12-02）**：`SIGNAL_PROFILES["Galileo E1"]` 默认从 `2.5 Msps / gal_max_sat=8` 提升至 `fs=5_000_000.0`（`mcr_hz=40_000_000`）与 `gal_max_sat=12`——既完整覆盖 `BOC(1,1)` ±2.046 MHz 主瓣，也为忽略 2019 年后新 PRN（如 `E16`/`E32`）的旧接收机（UB482 2019 固件）保留 ≥5 颗有效星余量；前端 `signalReadiness.ts` 同步将 `Galileo E1` 标为 `主真机已通`。
 
 ### 3.3 场景、路线、运动、星历与存储清理

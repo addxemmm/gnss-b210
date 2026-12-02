@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-12-02",
-  "git_baseline": "e84f5db",
+  "git_baseline": "b5a656b",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -535,7 +535,7 @@
       "title": "UB482 串口诊断工具与多系统射频验证（L1 / B1I / E1 / G1 / QZSS / 副频）",
       "status": "partial",
       "acceptance": "M3-1/2/3 已 PASS（GPS L1 5.2 m、BDS B1I 4.2 m）；GLO G1 预热 55 s PASS（3.54 m）；G1→G2 交接带起 7 星 G2；SIGNALGROUP 永久禁用",
-      "note": "3/16 主频 PASS（GPS L1 5.2 m / BDS B1I 4.2 m / GLO G1 3.54 m），G1→G2 交接证实 13.7 s gap 可带起 7 颗 G2 观测；Part B 离线 ICD 审计完成：CBOC/CS25/I-NAV/QZSS 未见比特级违规，未改码"
+      "note": "4/16 主频静态 PASS（GPS 5.2 m / BDS B1I 4.2 m / GLO G1 3.54 m / GAL E1 3.3 m @ 5 Msps & gal_max_sat=12）；G1→G2 交接带起 7 星 G2；Part B 离线 ICD 审计完成；CONFIG SIGNALGROUP 永久禁用"
     },
     {
       "id": "M4",
@@ -574,16 +574,16 @@
       "priority": "P1",
       "title": "进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 回环校准",
       "status": "partial",
-      "acceptance": "gnss-sim 支持 --outage 隧道遮挡；dual_rx_report.py 产出 Mi 10 + UB482 双机对比报告；验证 B1I+L1+E1 宽带同发与回环校准",
-      "note": "M8-3c 已完成每系统重定时并离线三链 3/3 PASS（B1I 12.6 / GPS 9.4 / GAL 11.2 m）；M9-1 已达成 GLO G1 900 s uf=0；宽带 20.46 Msps 仍 uf=8 且 UB482 未锁定，保留为硬件/前端排查项"
+      "acceptance": "gnss-sim 支持 --outage 隧道遮挡；dual_rx_report.py 产出 Mi 10 + UB482 双机对比报告；验证 B1I+L1+E1 宽带同发与链路标定",
+      "note": "M8-1/M8-2/M4-2a 已完成；M8-3c 已完成每系统重定时并离线三链 3/3 PASS（B1I 12.6 / GPS 9.4 / GAL 11.2 m）；宽带 20.46 Msps 仍因 tx_engine send_frame_size=2040 字节单位误用+同步读盘存在 uf=8 且 28 通道功率稀释 4.5 dB，转 M9-1b 收口；箱内链路标定改为 M4-2c"
     },
     {
       "id": "M9",
       "priority": "P1",
-      "title": "Wave 7b–8 协议全闭环：高采样率零欠载 (10–25 Msps) / GLO 900 s / 东京 QZSS 合播 / GAL-only 对照",
+      "title": "Wave 7b–10 协议全闭环：零欠载调优 / GLO 900 s / 东京 QZSS 合播 / GAL E1 4/4 满贯",
       "status": "partial",
-      "acceptance": "M8-3c 宽带三链离线与真发闭环；M9-1 消除 10–25 Msps uf>0 并复测 GLO 900 s uf=0；M9-2 完成东京 GPS+GAL+QZSS 合播与 GAL-only 对照",
-      "note": "M8-3c 每星座独立 retime 3/3 PASS；M9-1 GLO G1 900 s（10 Msps）uf=0 PASS，但 5 Msps 动态仍 uf=1–3、宽带 20.46 Msps uf=8–16；M9-2a 东京 Multi L1 (GPS+GAL+QZSS) 静态/动态真机闭环（QZSS PRN34/35/36 + PVT，静态 P95 7.00/3D 14.01 m，动态 P95 1.85/3D 19.22 m）；M9-2b GAL-only 终判=需 GPS 合播带起；M4-2b 待方法确认"
+      "acceptance": "M9-1 消除 5–20.46 Msps uf>0 并通过 GLO 900 s 与宽带真发；M9-2 完成东京 GPS+GAL+QZSS 合播；M9-3 完成 UB482 GAL E1 动态转正实现 4/4 主星座静+动全满贯",
+      "note": "GLO G1 900 s (10 Msps) 已 uf=0 PASS；M9-2a 东京 Multi L1 静/动双 PASS（P95 7.00 / 1.85 m）；b5a656b 已打通 UB482 纯 GAL E1 独立定位（静态 3D 3.3 m PASS / 动态收敛后 P95 1.31 m partial）；剩余 M9-1b (TX 字节单位+环形缓冲) 与 M9-3 (GAL 动态转正)"
     },
     {
       "id": "M10",
@@ -591,10 +591,24 @@
       "title": "Web 控制台界面美化、人机交互与全功能调优（场景模板 / 链路增益 / 实时遥测 / 地图轨迹回显）",
       "status": "pass",
       "acceptance": "M10-1 场景模板 + 链路增益模式 + climb_m + QZSS/25M 闭环；M10-2 /dev/shm + 实时 uf 遥测 + 日志抽屉 + 地图光标；M10-3 1080p 布局优化与 Console.tsx 拆解，Vitest/build 全绿",
-      "note": "2026-12-01 交付（7178ddb）：8 个一键场景、localStorage 链路模式（85/89.75 vs 45）、climb_m 透传与摘要、QZSS 东京坐标 + 25 Msps 默认档、/quick/status 增补 shm_free_gb/underflows/tx_rate_msps、顶栏 shm 胶囊 + LaunchDock UF、LiveLogDrawer 1.5 s 轮询、地图运动光标；Console.tsx 1241→388 行，Web 53 单测 + build 通过（NO_TX）"
+      "note": "2026-12-01 交付（7178ddb..3965d36）：8 个一键场景、localStorage 链路模式（85/89.75 vs 45）、climb_m 透传与摘要、QZSS 东京坐标 + 25 Msps 默认档、/quick/status 增补 shm_free_gb/underflows/tx_rate_msps、顶栏 shm 胶囊 + LaunchDock UF、LiveLogDrawer 1.5 s 轮询、地图运动光标、Jobs 内联预览；Console.tsx 1241→388 行，Web 53 单测 + build 通过（NO_TX）"
+    },
+    {
+      "id": "M11",
+      "priority": "P1",
+      "title": "Wave 10–11 生产加固：会话并发互斥 / 台架一键预检 / 北京 GAL 预设 / 箱内零拆线标定 (M4-2c)",
+      "status": "partial",
+      "acceptance": "backend /quick/start 409 会话锁 + python/bench_preflight.py 预检脚本 + Web 北京 GAL 模板与 409 处理 + python/box_link_cal.py 箱内多频标定（可测 E1-C π A/B）",
+      "note": "2026-12-02 规划立项，消除并发抢占 B210 与 COM5/TCP 5001 盲踩风险，详见 BACKLOG.md M11 / M4-2c"
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-02",
+      "item": "Wave 9 后全面复盘、技术手册修编与 Wave 10–11 计划发布",
+      "mode": "代码审计 + 全手册同步 + 计划书",
+      "result": "✅ 定位 5/20.46 Msps 欠载直接代码根因：tx_engine.cpp:159 将 send_frame_size 设为 2040（UHD 单位为字节非样本，等效仅 ~506 样本，缩水 4×）且 FollowDir 在 TX 线程同步调 stat()/pthread_create/endl；另测算 28 通道宽带稀释 ~4.5 dB 需 gain=89.75 dB；✅ 同步全部 5 本手册/SOP/status.json/BACKLOG，发布 M9-1b → M9-3 → M11 → M4-2c 任务书与 3 份 Agent 提示词"
+    },
     {
       "date": "2026-12-02",
       "item": "UB482 纯 Galileo E1 独立定位根因定位与实测闭环",
@@ -936,20 +950,26 @@
     {
       "id": "M9-1b",
       "priority": "P0",
-      "title": "5 Msps 轨迹分块与 20.46 Msps 宽带零欠载",
-      "detail": "5 Msps 动态两轮仍 uf=1（静态 2、GAL-only 5M 3），20.46 Msps GAL-only uf=16 且 UB482 0 观测；需定位轨迹分块重规划交界的单次欠载，并复测宽带 20.46/25 Msps uf=0 后再判 UB482 三星座 PVT。"
+      "title": "修 TX send_frame_size 字节 Bug + FollowDir 异步环形缓冲（5/20.46 Msps 零欠载 + 宽带 89.75 dB）",
+      "detail": "tx_engine.cpp:159 设 2040 实为字节（缩水 4×）且 FollowDir 在 TX 线程调 stat()/pthread_create/endl；改 8192 字节 + 独立读线程 16-32 MB 环形缓冲，复测 5M uf=0 及宽带 20.46M uf=0 + gain 89.75 dB 补 4.5 dB 稀释。"
     },
     {
-      "id": "M4-2b",
+      "id": "M9-3",
+      "priority": "P1",
+      "title": "UB482 Galileo E1 动态转正（实现 4/4 主星座静+动全满贯）",
+      "detail": "COM5 断电恢复并过 M9-1b 后，北京 5.0 Msps / gal_max_sat=12 / route_hold_s=120 s 复测动态路线，消除起跑前 25 历元 5 星 HDOP=7.8，达成全段 P95_h ≤ 15 m 转 PASS。"
+    },
+    {
+      "id": "M11",
+      "priority": "P1",
+      "title": "并发会话 409 互斥锁、bench_preflight.py 台架体检与 Web 小体验补全",
+      "detail": "/quick/start 默认 409 防多 Agent 抢占误杀，/quick/stop 校验 session_id；新增 bench_preflight.py 一键核验 FPGA/B210/SHM/COM5/TCP5001/ADB；Web 补「北京 Galileo E1」场景模板。"
+    },
+    {
+      "id": "M4-2c",
       "priority": "P2",
-      "title": "箱内链路校准方法确认（原 TX0→RX0 回环不适用）",
-      "detail": "用户确认 USRP 与接收机同在屏蔽箱、不接 TX0→≥40 dB→RX0；dry-run 与安全锁已验证，需定义箱内 B210→UB482/Mi 10 的功率/频偏/SNR 观测协议后再收官 8 频段认证。"
-    },
-    {
-      "id": "M6",
-      "priority": "P4",
-      "title": "双 LO / 第二台 SDR / PocketSDR / UM980（远期）",
-      "detail": "QZSS 单系统独立定位、L1+L5 双频同发等需新硬件；未购置前暂缓。"
+      "title": "屏蔽箱内零拆线多频链路标定（box_link_cal.py 替代回环 M4-2b）",
+      "detail": "在同箱现网拓扑下自动采测 4 主频段 80/85/89.75 dB 增益响应、等效箱内损耗与 TCXO ppm 频偏，生成 cal/box_link_<serial>.json（不入库）与标定档案。"
     }
   ]
 }

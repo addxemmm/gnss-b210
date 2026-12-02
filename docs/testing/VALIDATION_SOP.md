@@ -1,6 +1,6 @@
 # 测试与验证标准操作规程 (`VALIDATION_SOP.md`)
 
-> 更新：2026-11-28。本 SOP 覆盖三条接收验证链：**GNSS-SDR（文件级）**、**Xiaomi Mi 10（真机优先）**、**Unicore UB482（串口/TCP 硬件）**。
+> 更新：2026-12-02。本 SOP 覆盖三条接收验证链：**GNSS-SDR（文件级）**、**Xiaomi Mi 10（历史验收 + 轻量旁路 `phone_sidecar.py`）**、**Unicore UB482（串口 `COM5` / TCP `5001` 主验收板）**。
 
 ---
 
@@ -48,7 +48,7 @@ python python/phone_validate.py --serial e03e3272 --seconds 920 --screen-off \
   --truth-tolerance-m 50 --truth-speed-tolerance-mps 2 --json-out logs\m2_1_b1i.json
 ```
 
-- 推荐使用参数（2026-11-29 起默认 gain=45）：`GPS L1` (2.5 Msps / MCR 40 / gain 45)、`GAL E1` (5.0 Msps / MCR 40 / gain 45 / cn0 48)、`BDS B1I` (**4.092 Msps / MCR 40.92 / gain 45 / C/N0 50 / bds_max_sat 10**)、`GLO G1` (10 Msps / MCR 40 / gain 45 / C/N0 50)。
+- 链路增益与推荐采样率：近场安全基线默认 `gain=45 dB`，现屏蔽箱 + ≥40 dB 衰减传导链实测须使用 **`gain=85 dB`**（B1I 900 s 用 **`89.75 dB`**；见 3.5）。核心采样率与星数：`GPS L1` (`2.5 Msps / MCR 40`)、`GAL E1` (**`5.0 Msps / MCR 40 / gal_max_sat=12`**，兼容 UB482 2019 固件)、`BDS B1I` (`4.092 Msps / MCR 40.92 / C/N0 50 / bds_max_sat=10`)、`GLO G1` (`10 Msps / MCR 40 / C/N0 50`)。
 - **多段路线时长对齐**：`P0-0` 已固化 `_align_route_duration()`（0.1 s 向上对齐 + 0.2 s `extend_hold`），无需再手工凑整；若排查旧版本仍可显式传 `"duration_s": 400`。
 - **拉取手机最新会话对表真值命令**：
   ```powershell
@@ -176,8 +176,9 @@ target/release/gnss-sim --rinex nav.rnx --start 2026-11-30T09:00:00Z --duration 
   --bds-max-sat 8 --gal-max-sat 6 --max-sat 8 --retime --out /tmp/wb
 ```
 
-- 宽带离线验收：`clipped=0`、**必须使用复混频 `±7.161 MHz` 下变频后过 GNSS-SDR `BDS_B1I`、`GPS_L1CA`、`GAL_E1` 三链全部出 PVT**（注：仅看 FFT 峰值不足以替代解调验收；`M8-3b` 修复 `lib.rs:641` 规划顺序前暂不开启真发）；真机若 25 Msps `underflows>0`，按 `M9-1` 优化或回退 `20.46 Msps / MCR 40.92`。
-- **`Multi L1 (GPS+GAL+QZSS)` 地域门禁**：验证 QZSS 合播必须采用亚太场景如 **Tokyo (`35.6762, 139.6503, 40`)**（内罗毕缺少健康可见 QZSS，勿以 Nairobi 判 QZSS 失败）。
+- 宽带离线与真机验收：`clipped=0`、复混频 `±7.161 MHz` 下变频过 GNSS-SDR `BDS_B1I` / `GPS_L1CA` / `GAL_E1` 三链 3/3 PVT 已通过（`M8-3c`）；**开启 UB482 宽带真发前须完成 `M9-1b` 将 `20.46 Msps` 压到 `underflows=0` 并使用 `gain=89.75 dB`（补偿 28 通道 ~4.5 dB 稀释）**。
+- **`Multi L1 (GPS+GAL+QZSS)` 地域与判读门禁**：验证 QZSS 合播必须使用亚太场景 **Tokyo (`35.6762, 139.6503, 40`)**（已在 `M9-2a` 静+动双 PASS）；UB482 上 QZSS 仅出现在 `#OBSVMA` / `#GPSEPHEMA` PRN 34–36，不出现在 `$GPGSV`。
+- **三维高程基准与台架恢复（`M9-2` / Wave 9）**：`receiver_probe.py ub482` 已自动用 GGA `geoid_sep` 将正高转为 WGS84 椭球高（`h = H + N`，如东京 `36.83 m`）再对表 `truth.csv`。若 `COM5` 全面静默且 `reset` 无效，须**物理断电重插 UB482**（并检查是否被残留 `ub482_cli_win.py` 占用 TCP 5001），重插后先用 `uhd_find_devices` 确认 B210 `2548123` 在线再起播。
 - 爬坡轮评分额外看 `truth.p95_up_m`；速度 RMSE 采用接收机 1 Hz 区间的 truth 均值，`truth.speed_lag_median_s` 用于诊断走停切换的 RMC 滞后。
 
 ---

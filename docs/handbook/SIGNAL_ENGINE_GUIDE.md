@@ -41,7 +41,7 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 | 信号类型 | 码片速率 | 调制 | 推荐 `fs` | 必须匹配的 B210 MCR |
 |---|---|---|---|---|
 | GPS L1 C/A / QZSS L1 C/A | 1.023 Mcps | BPSK(1) | `2.5 Msps`（或 2.046/5 Msps） | `40 MHz` |
-| Galileo E1 | 1.023 Mcps | BOC(1,1) / CBOC(6,1,1/11) | `>= 5.0 Msps`（UB482）；`2.5 Msps` 仅供手机 | `40 MHz`（CBOC 建议 `12.5+` 或 `20.46 / 40.92`） |
+| Galileo E1 | 1.023 Mcps | BOC(1,1) / CBOC(6,1,1/11) | **`5.0 Msps` (`gal_max_sat=12`，UB482/Mi 10 通用)**；`2.5 Msps` 截断 ±2.046 MHz | `40 MHz`（CBOC 建议 `12.5+` 或 `20.46 / 40.92`） |
 | GPS L2C / L1C / BDS B1C | 1.023 Mcps | BPSK(1) / TMBOC / QMBOC | `>= 2.046 Msps`（含 BOC(6,1) 须 ≥12.5） | `40.92 MHz` |
 | BeiDou B1I / B2I | 2.046 Mcps | BPSK(2) | `4.092 Msps` | **`40.92 MHz`**（40 MHz 无法整除） |
 | GLONASS G1 / G2 | 0.511 Mcps (FDMA) | BPSK(0.5) @ $f_0 + k\Delta f$ | `10.0 Msps`（覆盖 $k\in[-7,6]$） | `40 MHz` |
@@ -60,7 +60,7 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 |---|---|---|
 | **GPS L1 C/A** | LNAV 50 bps · 300 bit/子帧 · SF1–3 星历 + SF4/5 历书 | 1) **奇偶校验跨子帧**：下一子帧 Word1 的 `D29*/D30*` 来自上一子帧 Word10 最后两位；<br>2) `Cuc/Cus` 为 16-bit、`TGD` 在高字节；<br>3) 每 30 s 帧都必须含可解 page18/25，否则手机冷启动极慢或 `eph=0`；<br>4) **SF4/5 历书的倾角字段是 `δi = i0 - 0.30` semicircles（LSB 2⁻¹⁹，16-bit signed），不是完整 `i0`**。直接写 `i0/PI` 会 16-bit 环绕，手机虽置 `hasAlmanacData=true` 却无法用该历书算方位/仰角，只认本地缓存历书里的少数星 → 冷启动长期不 Fix（2026-11-28 修复，见 `EVIDENCE_LOG` 0.3）。 |
 | **QZSS L1 C/A** | LNAV (Data ID=3) · PRN 193–202 | 1) QZO 偏心率可达 0.075，RINEX 过滤上限必须用 `0.10`（不能用 GPS 的 `0.05`）；<br>2) IODC MSB=`00` 且 **`AODO` 必须固定为 `31` (`11111`)**（误填 30 手机不解星历）；<br>3) SF4/5 需广播 SV51（历书 health）与 SV56/61（UTC/Iono）；<br>4) RINEX 中不健康记录多时，`<4` 颗健康星会自动回退到全部 QZSS 记录以保台架星座几何。 |
-| **Galileo E1 / E5b** | I/NAV 250 sps · 15 nominal pages / 30 s | 1) 奇数秒开始页面发送（even/odd page pair）；<br>2) 严格遵循 15 页/30 s Word 分配表及 Word 5 ICD Table 44 健康位布局；<br>3) Word 7–10 承载历书；I/NAV `ai0` 需合理 clamp 与 GST 周翻转处理。 |
+| **Galileo E1 / E5b** | I/NAV 250 sps · 15 nominal pages / 30 s | 1) 奇数秒开始页面发送（even/odd page pair）；<br>2) 严格遵循 15 页/30 s Word 分配表及 Word 5 ICD Table 44 健康位布局；<br>3) Word 7–10 承载历书；I/NAV `ai0` 需合理 clamp 与 GST 周翻转处理；<br>4) **2026-12-02 UB482 实测突破**：2019 固件 `R3.00Build20655` 忽略 2019 后新 PRN（`E16/E32`）且 PVT 门槛 ≥5 星，须配 **`5.0 Msps / gal_max_sat=12`**；另 `plan.rs:768` 将 `E1-C` 相偏置设为 `0.0`（非 ICD `π`），实测不阻塞跟踪/定位，暂保持以保兼容（可选 `M11` 做 A/B 验证）。 |
 | **Galileo E5a** | F/NAV 50 sps · 500 bit/10 s | 1) E5a-I 加 `CS20`、E5a-Q 导频加 `CS100`；<br>2) Page 1–4 承载星历/钟差/GST-UTC，Page 5–6 承载历书。 |
 | **BeiDou B1I / B2I / B3I** | D1 50 bps + NH20 · 300 bit/6 s · 72 页历书 (36 min) | 1) `toe` 是 17-bit（LSB 8 s）**跨 SF2 与 SF3 拆分**，拼错会小 8 倍；<br>2) SF4/5 的 BCH 校验是前后半字按位交织，不能简单按奇偶位拆 `A/B`；<br>3) 基础历书页 `AmEpID` 必须写 `11b` (`3`)，否则 GNSS-SDR 不解 SV31–63 扩展历书；<br>4) **UB482 已实测验证**：`2026-11-28` 用最新 `main` 已在 UB482 上直接取得 `4.2 m` 3D Fix（`6/6 used`，`#BDSEPHEMA=6`），当前无需修改 `tgd = 0.0`。 |
 | **GLONASS G1 / G2** | GNAV 100 sps (差分+meander) + 511 chip m-seq | 1) PZ-90 状态矢量 RK4 积分（含 $J_2$ 与旋转坐标系），与 RTKLIB `geph2pos` 一致；<br>2) 频率号 `k` 取自 RINEX `R` 记录；<br>3) GNAV 字 6–15 当前为零填充占位（显式 `--prns` 静态正常，长时历书待按需补全）。 |
@@ -81,7 +81,7 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 6. **非流式路线时长 0.1 s 对齐（`P0-0` 已修复）**：`mode="route"` 且 `loop=false` 时，轨迹按 10 Hz 采样，末端可能落在 `365.096 s` 这类非 0.1 s 整数倍。`_align_route_duration()` 以 `aligned = ceil(round(metadata.duration_s * 10, 6) - 1e-9) / 10` 向上对齐 `--duration`（先 round 再减 epsilon，避免 `1.4000000000000001` 被抬成 `1.5`），并通过 `trajectory.extend_hold(path, duration + 0.2)` 追加 0.2 s 静止尾段，彻底消除 `gnss-sim` 的 `trajectory ends at 365.096 s but --duration is 365.1 s` 报错；若请求时长本身更长，则保持用户时长并同样补 0.2 s 尾段。回归测试见 `backend/tests/test_quick_stream_truth.py`。
 7. **`1575.42 MHz` 同频多星座合路（`M7-1`）**：`gnss-sim` / `gnss-synth` 支持单 B210 在 `1575.42 MHz` 同频合路发射 `--galileo --with-gps`（`GPS L1 + Galileo E1`）与 `--galileo --qzss --with-gps`（`GPS L1 + Galileo E1 + QZSS L1`），同时仍拒绝跨频段或不兼容组合；`synth.rs` 基于全通道功率自动归一化固定 `scale`，确保 14–20+ 通道合播零溢出削波，`rf.sigmf-meta` 记录 `GPS+Galileo` / `GPS+Galileo+QZSS`。
 8. **隧道/遮挡重捕获窗口（`M8-1`，`--outage START_S:END_S`）**：`gnss-cli` 支持可重复 `--outage`，对应 `OutageWindow { start_s, end_s }` 在闭开区间 `[start_s, end_s)` 内压制所有卫星信号通道输出，同时保持 `scale` 与每毫秒热噪声底连续、以及通道相位/码相位/电文演进不断开；离开遮挡区后可直接检验接收机热重捕获能力，并记入 `manifest.json`。
-9. **单 B210 宽带三星座 `B1I + GPS L1 + GAL E1`（`M8-3` / `M8-3b` / `M8-3c`，`--wideband-b1i-l1`）**：以 `1568.259 MHz` 为中心，`rf_freq=1568.259e6`，`fs>=20.46 Msps`；`Channel.baseband_offset_hz` 设为 `carrier_hz - rf_freq`（B1I `-7.161 MHz`、GPS/GAL `+7.161 MHz`）。**两项核心不变量**：①必须在 `plan_channel()` 之前生效（宽带分支调用 `replan_with_baseband_offset()`，且 `metadata_labels()` 标为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`）；②`--retime` 必须按星座各自 LSB 独立对齐（`M8-3c`：GPS `16 s`、GAL `60 s`、BDS D1 `8 s @ BDT`），否则仅先匹配的星座 0 残差而其余星座存在公里级位置偏差。后端信号名为 `Multi Wideband (BDS+GPS+GAL)`。
+9. **单 B210 宽带三星座 `B1I + GPS L1 + GAL E1`（`M8-3` / `M8-3b` / `M8-3c`，`--wideband-b1i-l1`）**：以 `1568.259 MHz` 为中心，`rf_freq=1568.259e6`，`fs>=20.46 Msps`；`Channel.baseband_offset_hz` 设为 `carrier_hz - rf_freq`（B1I `-7.161 MHz`、GPS/GAL `+7.161 MHz`）。**三项核心不变量**：①必须在 `plan_channel()` 之前生效（宽带分支调用 `replan_with_baseband_offset()`，且 `metadata_labels()` 标为 `BDS+GPS+Galileo` / `B1I+L1 C/A+E1`）；②`--retime` 必须按星座各自 LSB 独立对齐（`M8-3c` `retimed_per_system`：GPS `16 s`、GAL `60 s`、BDS D1 `8 s @ BDT`），离线 20.46 Msps 三链已 `3/3 PASS`；③28 通道（8 BDS + 8 GPS + 6×2 GAL）共享 `agc_target_rms` 使单星功率相比单系统**稀释约 4.5 dB**，屏蔽箱 UB482 须先在 `M9-1b` 压零 `underflows` 并以 **`gain=89.75 dB`** 补偿验证。后端信号名为 `Multi Wideband (BDS+GPS+GAL)`。
 
 ---
 
@@ -114,7 +114,7 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 3. **物理链路增益实测铁律**：代码/预设默认 `gain=45 dB` 仅为**近场/低功率安全基线**；在现「屏蔽箱 + ≥40 dB 衰减 + DC Block」传导链路上，2026-11-30 扫频实测 **`45–80 dB` 全部 0 观测**，UB482 与 Mi 10 均需 **`gain=85 dB`**（B1I 900 s 高速长跑推荐 **`89.75 dB`**, `bds_max_sat 10`）；过饱和阈值仅适用于无外接 40 dB 衰减的近场直连。
 4. **UB482 主口与天线检测**：UB482 是双天线定向板，单天线定位与传导测试必须接在 **`ANT1`**；无源传导线使 `#ANTENNAA` 显示 `OFF,OFF,OFF,0` 属正常现象，不能仅凭 `OFF` 误判线没接，应结合 `#OBSVMA` / `$G*GSV` 与 `reset` 后搜星判定。
 5. **UB482 `MASK=0` 与陈旧缓存**：2026-11-28 `COM5` 实测确认板卡未屏蔽任何系统，但 NVM 会保留上次 GPS 17 颗星历；跨星座/跨时间测试应发 `reset`（勿 `saveconfig`）。
-6. **UB482 采样率边界（Galileo E1）**：`2.5 Msps` 对 BPSK(1) GPS L1 足够，但对 BOC(1,1) Galileo E1 会切掉两侧 ±2.046 MHz 能量；测高精度接收机 E1 时提高到 `5.0 Msps` 或 `20.46 Msps`。
+6. **UB482 采样率、固件与高程基准边界（Galileo E1 & QZSS）**：`2.5 Msps` 会切掉 `BOC(1,1)` 两侧 ±2.046 MHz 能量，且 UB482 2019 固件忽略 2019 后新 Galileo PRN（`E16/E32`）并要求 ≥5 颗有效星才能出 PVT，故 **`Galileo E1` 默认已提升为 `5.0 Msps` + `gal_max_sat=12`**；另外 UB482 `$G*GGA` 报的是 **MSL 正高 `H`**，而 `truth.csv` 为 WGS84 椭球高 `h`，跨地域三维对表必须按 `h = H + N`（读取 GGA 第 12 字段大地水准面差距 `N`，如东京 `36.83 m`）换算后再评分。
 
 ---
 
