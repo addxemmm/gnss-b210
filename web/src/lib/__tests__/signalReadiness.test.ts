@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { signalReadiness } from '../signalReadiness'
 
 describe('signal readiness tags', () => {
-  it('marks the three UB482/Mi 10 primary signals as hardware verified', () => {
-    for (const sig of ['GPS L1 C/A', 'BeiDou B1I', 'GLONASS G1 C/A']) {
+  it('marks the four UB482/Mi 10 primary signals as hardware verified', () => {
+    for (const sig of ['GPS L1 C/A', 'Galileo E1', 'BeiDou B1I', 'GLONASS G1 C/A']) {
       expect(signalReadiness(sig).key).toBe('hardware')
       expect(signalReadiness(sig).label).toBe('主真机已通')
     }
   })
 
-  it('marks Galileo E1 as phone verified', () => {
-    expect(signalReadiness('Galileo E1').key).toBe('phone')
+  it('no longer marks Galileo E1 as phone-only', () => {
+    expect(signalReadiness('Galileo E1').key).not.toBe('phone')
   })
 
   it('marks composite signals as multi-constellation capable', () => {

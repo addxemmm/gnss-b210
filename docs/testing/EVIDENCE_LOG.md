@@ -4,6 +4,25 @@
 
 ---
 
+## -0.0 2026-12-02 UB482 纯 Galileo E1 独立定位根因定位与实测闭环
+
+> **结论**：`gnss-sim` 的 Galileo E1 信号与 I/NAV 星历/轨道/钟差合成链路完全正常；此前东京 `M9-2b` 纯 Galileo E1 无法在 UB482 独立定位，是 **三因素叠加**：
+> 1. **UB482 PVT 门槛 ≥ 5 颗有效星**：排查 `out/` 下全部 27 份成功 UB482 日志，最小 `used`/`soln_svs` 均为 `5`（仅 4 颗星时固定报 `BESTPOSA=INSUFFICIENT_OBS,NONE`）；
+> 2. **UB482 2019 旧固件（`R3.00Build20655`, `2019/Aug/27`）忽略 2019 年后入轨 Galileo PRN**：对 `out/wave8/m9_2b_gal_5m.nmea`（GPS 周 `2447`, `265230.000 s`）复核可见 UB482 已达 `FINE` 时标、解出 PRN `2/3/5/25` 全部 `#GALEPHEMA (inav=TRUE, health=0)`，相对东京真值 `(35.6812, 139.6603, 40.0)` 的四星伪距残差离散度仅 **`0.317 m`**（`-1085.521, -1085.706, -1085.838, -1085.592 m`）；但 `gal_max_sat=6` 下发的 `[2, 3, 5, 16, 25, 32]` 中 PRN `16`（GSAT0232, 2024）和 `32`（GSAT0234, 2025）在 UB482 为 0 观测（Mi 10 同期正常跟踪并 `usedInFix`，证明 `galileo_codes.rs` 无误），导致 UB482 实际仅剩 **4** 星，卡死在 5 星门槛下；
+> 3. **默认档参数瓶颈**：原 `SIGNAL_PROFILES["Galileo E1"]` 默认 `fs=2.5 Msps` 截断 `BOC(1,1)` ±2.046 MHz 主瓣，且 `gal_max_sat=8` 在高仰角含多颗新星时余量不足；现将默认档改为 `fs=5.0 Msps`、`gal_max_sat=12`。
+>
+> 注：另核出次要 ICD 细节——`crates/gnss-core/src/plan.rs:768` 将 `E1-C` 载波相位偏置设为 `0.0`（即 `E1-B + E1-C`，非 ICD 的 `E1-B - E1-C` / `π`），实测不阻塞 UB482/Mi 10 跟踪定位，暂不改以免影响既有稳定性。
+
+### -0.0.1 北京纯 Galileo E1 静态与动态实测（`gain=85 dB`、`5.0 Msps / MCR 40 MHz`、`gal_max_sat=12`、`loop=true`、`/dev/shm`）
+
+| 场景 / 工件 | 通道与观测（UB482） | 定位 / 误差 / 门禁 | 备注 |
+|---|---|---|---|
+| **北京静态 180 s** (`gal_static_beijing`, `s_023643`) | 播发 9 星 `[3,32,25,8,2,5,16,13,15]`；UB482 跟踪 **6 颗 2019 前 PRN `[2,3,5,8,13,25]`**（忽略 16/32），`#GALEPHEMA=6`、`OBSVMA_max=6`、C/N0 max `46.0` / avg `44.79 dB-Hz` | **`BESTPOSA=SOL_COMPUTED/SINGLE` (`svs=6, soln=6`)**、`GGA quality=1, used=6, HDOP=1.5`、**183/183 历元全稳**、**3D 误差 `3.3 m`**（E `-0.59`, N `+0.72`, U `-3.17 m`）→ **`receiver_probe` PASS** | `tx_sent_s=263.705`、`underflows=0`、`NO_TX` |
+| **北京动态 400 s #1** (`gal_dyn_beijing`, `s_024233`, `warmup=70 s`, `COM5`) | 跟踪 **7 颗 2019 前 PRN `[2,3,5,8,13,15,25]`**、`#GALEPHEMA=7`、`OBSVMA_max=7`、C/N0 max `47.0` / avg `45.30 dB-Hz`、`BESTPOSA=SOL_COMPUTED/SINGLE (svs=6, soln=6)` | `matched=417`、`displacement=1019.52 m`、**`P50=0.97 m`**、`P95_3D=23.22 m` (<30 m ✅)、`speed_rmse=0.176 m/s` (<1.5 m/s ✅)、`last_horizontal=0.94 m` ✅；全段 `P95_h=23.06 m`（vs `15 m` 门禁 ❌），仅因前 **25 历元**（`02:33:11–02:33:35`, 第 6 星未完成 I/NAV 解码）`used=05 / HDOP=7.8` 约 `23 m` 偏置；**收敛后（`02:33:40` 起 389 历元）`P50=0.97 m / P95=1.31 m / max=2.82 m`** | `tx_sent_s=504.311`、`underflows=0`、`NO_TX`；定级 **PARTIAL**（不放宽 `15 m` 门禁） |
+| **北京动态 400 s #2** (`gal_dyn_beijing_w105`, `s_032821`, `warmup=105 s`, TCP `:5001`) | 同 7 颗 PRN `[2,3,5,8,13,15,25]`、`OBSVMA_max=7`、C/N0 max `47.0` / avg `43.38 dB-Hz`（`COM5` 从 Windows PnP 掉线，切用网口 `192.168.100.237:5001`） | `matched=235`（TCP 丢包）、`displacement=1019.5 m`、`P50=1.28 m`、`P95_3D=19.48 m`、`speed_rmse=0.59 m/s`；全段 `P95_h=18.98 m`（前 44 历元 `used=5..6 / HDOP 7.8→2.0` 偏置 `18–23 m`，`02:34:43` 切 `used=7 / HDOP 1.3` 后落回 `<1.5 m`）→ **触发 2 次失败止损，停止继续真发** | 结尾 `456–465 s` 偶发 `underflows=15`、`NO_TX` |
+
+---
+
 ## -0.1 2026-12-02 Wave 8 · M9-2 东京 QZSS 合播真机闭环 + UB482 GAL-only 终判 + M4-2b 回环门禁
 
 > 全程 `gain=85 dB`、`loop=true`、`stream_storage=shm`、每轮 `reset` + 70 s 预热，结束后 `quick/stop` 并确认 `NO_TX`。

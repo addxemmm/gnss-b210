@@ -71,6 +71,7 @@ GNSS_ROOT/
 - `truth.csv` 跨全部 chunk 连续拼接（首块写表头，后续块仅追加数据行，详见 [`SIGNAL_ENGINE_GUIDE.md`](SIGNAL_ENGINE_GUIDE.md) 第 4 章）；`manifest.json` / `rf.sigmf-meta` 为最后一块覆盖值。
 - `run.json` 新增 `stream_storage` 字段，与 `/quick/status` 的 `stream_storage` 一致；若回落磁盘，`generate.log` 必含 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/`。
 - **高采样率/宽带分块与零欠载调优（2026-12-01 M9-1）**：`chunk_s = max(10, min(300, 3e9/(4*fs)))`；20.46/25 Msps 均约 30 s/块（~3 GB），`LIVE_MAX_AHEAD=3` 需要 `/dev/shm ≥13 GB`。TX 侧显式 `send_frame_size=8192` / `num_send_frames=256`；`FollowDir` 提前打开 `chunk_N+1` 并在切块时交换 `ifstream`，旧块后台删除；`gnss-synth` 对 `/dev/shm` 输出使用 `available-2`（上限 12）生成线程，离线最多 20，`GNSS_SYNTH_THREADS` 可覆盖；`backend/jobs.py` 也传递上限，兼顾 20.46 Msps 实时生成与 UHD 送样。
+- **`Galileo E1` 默认档调优（2026-12-02）**：`SIGNAL_PROFILES["Galileo E1"]` 默认从 `2.5 Msps / gal_max_sat=8` 提升至 `fs=5_000_000.0`（`mcr_hz=40_000_000`）与 `gal_max_sat=12`——既完整覆盖 `BOC(1,1)` ±2.046 MHz 主瓣，也为忽略 2019 年后新 PRN（如 `E16`/`E32`）的旧接收机（UB482 2019 固件）保留 ≥5 颗有效星余量；前端 `signalReadiness.ts` 同步将 `Galileo E1` 标为 `主真机已通`。
 
 ### 3.3 场景、路线、运动、星历与存储清理
 - `/scenes/*`、`/routes/plan`（OSRM / 手动）、`/routes/*`

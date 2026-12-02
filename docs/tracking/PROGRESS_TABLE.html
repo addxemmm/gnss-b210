@@ -169,7 +169,7 @@
     <div class="stat"><div class="label">代码实现</div><div class="value">16 / 16</div><div class="hint">全部单系统信号</div><div class="bar"><span style="width:100%"></span></div></div>
     <div class="stat"><div class="label">自研自检</div><div class="value">16 / 16</div><div class="hint">码 / 电文 / 相关峰</div><div class="bar"><span style="width:100%"></span></div></div>
     <div class="stat accent"><div class="label">GNSS-SDR 静态</div><div class="value">11 / 16</div><div class="hint">文件级 PASS（另 5 个无接收链）</div><div class="bar"><span style="width:69%"></span></div></div>
-    <div class="stat"><div class="label">UB482 静态</div><div class="value">3 / 16</div><div class="hint">已过：GPS L1 C/A · BeiDou B1I · GLONASS G1 C/A（授权 10 项）</div><div class="bar"><span style="width:30%"></span></div></div>
+    <div class="stat"><div class="label">UB482 静态</div><div class="value">4 / 16</div><div class="hint">已过：GPS L1 C/A · Galileo E1 · BeiDou B1I · GLONASS G1 C/A（授权 10 项）</div><div class="bar"><span style="width:40%"></span></div></div>
     <div class="stat"><div class="label">Mi 10 静态</div><div class="value">4 / 16</div><div class="hint">已过：GPS L1 / Galileo E1 / BeiDou B1I / GLONASS G1（支持 8 项）</div><div class="bar"><span style="width:100%"></span></div></div>
     <div class="stat"><div class="label">Mi 10 动态</div><div class="value">4 / 16</div><div class="hint">600 s 路线 PASS 4/4；M2 推进 900 s &amp; 走停转弯</div><div class="bar"><span style="width:100%"></span></div></div>
   </section>
@@ -190,7 +190,7 @@
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M6 · P4</span><span>双 LO / 第二台 SDR / PocketSDR / UM980（远期）</span></div>
-        <div class="ndet">QZSS 与 GAL E1 单系统独立定位、L1+L5 双频同发等需新硬件；未购置前暂缓。</div>
+        <div class="ndet">QZSS 单系统独立定位、L1+L5 双频同发等需新硬件；未购置前暂缓。</div>
       </div>
     </div>
   </section>
@@ -282,15 +282,15 @@
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag part">🟡</span><small>单发未捕获</small></div><div class="line"><span class="k">动</span><span class="tag na">不适配</span><small>需主频辅助</small></div></div></td>
             <td class="note"><b>GNSS-SDR 静态 PASS + 8 m/s 动态 PASS (26.2 m)；15 m/s 保留 partial；Mi 10 需 L1+L5 双 SDR</b><br><span class="next">下一步：M4-2: 1176.45 MHz 回环校准；L1+L5 留待第二台 SDR (M6)</span></td>
           </tr>
-          <tr class="sig-row" data-sys="Galileo" data-phone="pass" data-phone-dyn="pass" data-ub482="fail" data-ub482-dyn="fail" data-sdr="pass">
+          <tr class="sig-row" data-sys="Galileo" data-phone="pass" data-phone-dyn="pass" data-ub482="pass" data-ub482-dyn="partial" data-sdr="pass">
             <td class="num">5</td>
             <td class="left"><div class="signal">Galileo E1 <span class="freq-inline">1575.42 MHz</span></div><div class="sys">Galileo · min 2.5 Msps / MCR 40</div></td>
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>轨迹正确</small></div></div></td>
-            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag no">⛔</span><small>5/20M 解星历 / OBS=0</small></div><div class="line"><span class="k">动</span><span class="tag no">⛔</span><small>GAL-only 终判：5.0 Msps 跟踪 4 星/解 4 条 GALEPHEMA/C-N0 max 47，但 soln=0、无 PVT；20.46 Msps OBSVMA=0（uf=16）→ 需 GPS 合播带起</small></div></div></td>
+            <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>北京 6星 · 3D 3.3 m · uf=0</small></div><div class="line"><span class="k">动</span><span class="tag part">🟡</span><small>7星/417历元 收敛后389历元 P95 1.31 m；前25历元5星HDOP7.8致全段P95 23.06 m (3D 23.22 m) uf=0</small></div></div></td>
             <td><div class="duo"><div class="line"><span class="k">静</span><span class="tag ok">✅</span><small>7/7 · 9.9 m · TTFF 89.6s</small></div><div class="line"><span class="k">动</span><span class="tag ok">✅</span><small>600s 1.0m · 走停 3.8m · 900s 2.2m</small></div></div></td>
-            <td class="note"><b>Mi 10 与 GNSS-SDR 全 PASS；UB482 单独 GAL E1 可跟踪但不定位（soln=0），Multi L1 合播下 used 13 / HDOP 0.9 稳定出解</b><br><span class="next">下一步：独立定位归 M6（双 LO/新接收机）；合播路径已闭环</span></td>
+            <td class="note"><b>Mi 10 与 GNSS-SDR 全 PASS；UB482 默认改为 5.0 Msps / gal_max_sat=12（避开 2019 固件忽略 E16/E32 并满足 ≥5 星门禁）后静态 3D 3.3 m PASS、动态 7 星 P50 0.97 m（收敛后 P95 1.31 m）</b><br><span class="next">下一步：已纳入主真机验证矩阵（静态 PASS / 动态 PARTIAL）；如后续复测动态全段 &lt;15 m 门禁，可适当延长静态起跑停留待 ≥6 星稳定后再出发</span></td>
           </tr>
           <tr class="sig-row" data-sys="Galileo" data-phone="partial" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="pass">
             <td class="num">6</td>
@@ -523,6 +523,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-12-02</td>
+            <td class="left"><b>UB482 纯 Galileo E1 独立定位根因定位与实测闭环</b></td>
+            <td>defaults + web + 真发（5.0 Msps / gal_max_sat=12）</td>
+            <td class="note">✅ 推翻 Wave 8 不可定位误判：确认 m9_2b_gal_5m 4 星伪距残差离散度仅 0.317 m，根因为 UB482 PVT ≥5 星门禁 + 2019 固件 R3.00Build20655 忽略 E16/E32 + 默认 2.5 Msps 截断 BOC(1,1) 且 gal_max_sat=8 余量不足；✅ defaults.py 调为 5.0 Msps / gal_max_sat=12，signalReadiness.ts 升为「主真机已通」；✅ 北京静态 6 星（3D 3.3 m / 183 历元 / uf=0）PASS，动态 7 星 1019.5 m P50 0.97 m / 3D P95 23.22 m / 速度 RMSE 0.176 m/s（uf=0，收敛后 389 历元 P95 1.31 m；首 25 历元 5 星 HDOP 7.8 致全段 P95_h 23.06 m，第二轮 w105 TCP 复现后按 2 次止损收口并定级 partial）</td>
+          </tr>
           <tr>
             <td class="num">2026-12-02</td>
             <td class="left"><b>Wave 8 · M9-2 东京 QZSS 合播闭环 + GAL-only 终判 + 高程基准修复</b></td>

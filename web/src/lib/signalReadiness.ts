@@ -11,8 +11,8 @@ export type SignalReadiness = {
   title: string
 }
 
-const HARDWARE_VERIFIED = new Set(['GPS L1 C/A', 'BeiDou B1I', 'GLONASS G1 C/A'])
-const PHONE_ONLY = new Set(['Galileo E1'])
+const HARDWARE_VERIFIED = new Set(['GPS L1 C/A', 'Galileo E1', 'BeiDou B1I', 'GLONASS G1 C/A'])
+const PHONE_ONLY = new Set<string>([])
 const SELF_CHECK_ONLY = new Set([
   'GPS L1C',
   'GPS L2C',

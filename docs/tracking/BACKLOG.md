@@ -31,7 +31,7 @@
 | **GPS L1 C/A** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **全平台静+动+900s+遮挡+爬坡已闭环**（Mi 10 以 HAL 结项） | 已完结（后续仅参与 `Multi L1` / 宽带） |
 | **BeiDou B1I** (1561.098) | GNSS-SDR / UB482 / Mi 10 | ✅ **全平台静+动+900s+遮挡+TTFF+宽带B1I已闭环** | 参与 `M8-3c` 宽带三系统 |
 | **GLONASS G1 C/A** (1602.0) | GNSS-SDR / UB482 / Mi 10 | ✅ **静/走停/TTFF + 900 s 高速 (`uf=0`) 全闭环**（`M9-1` 2026-12-01 收口） | 已完结 |
-| **Galileo E1** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **终判完成**：GAL-only 可跟踪/解星历但 UB482 **无独立 PVT**（5 Msps `soln=0`；20.46 Msps `OBSVMA=0`）→ 需 GPS 合播带起，合播轮 `used=13 / HDOP 0.9` | 已结项（独立定位归 `M6` 双 LO/新接收机） |
+| **Galileo E1** (1575.42) | GNSS-SDR / UB482 / Mi 10 | 🟡 **UB482 独立定位已打通（静态 PASS / 动态 PARTIAL）**：根因是 UB482 PVT ≥5 星门槛 + 2019 固件忽略 `E16/E32` + 原默认 `2.5 Msps / gal_max_sat=8` 瓶颈；调为 `5.0 Msps / gal_max_sat=12` 后北京静态 6 星 **3D `3.3 m` PASS** (`uf=0`)，动态 7 星 **P50 `0.97 m` / 3D P95 `23.22 m` (`uf=0`)**，收敛后 389 历元 **`P95 1.31 m`**（首 25 历元 5 星 `HDOP 7.8` 致全段 `P95_h 23.06 m`） | 静态+动态主链路闭环；后续待 2019 前星数充足时段或 20.46M 降欠载后再测全段 `<15 m` |
 | **Multi L1 (GPS+GAL)** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ 离线+UB482 动态/遮挡 PASS；`M8-3c` 每星座独立网格已根治 | 已完结 |
 | **Multi L1 (GPS+GAL+QZSS)** (1575.42) | UB482 / Mi 10 | ✅ **东京真机闭环**：静态 `matched 174 / P95 h 7.00 m / 3D 14.01 m`；动态 `matched 327 / P95 1.85 / 3D 19.22`，UB482 同轮 `ephem GPS=8 + GAL=3 + QZS=3`、`used 13` | 已完结（`M9-2a`） |
 | **QZSS L1 C/A 单系统** (1575.42) | UB482 / Mi 10 (`eph=0`) | 🟡 单系统两台硬件仍无独立定位；**合播路线已闭环**（`#OBSVMA` PRN34/35/36 + 持续 PVT） | 单系统归 `M6` |
@@ -44,7 +44,7 @@
 
 1. ✅ **`[M8-3c · 已完成 96e0f52]`** 每星座独立 `--retime` 网格；离线三链 3/3（B1I 12.6 / GPS 9.4 / GAL 11.2 m）。
 2. 🟡 **`[M9-1 · 部分完成 f69832e/ab8cad4/622beb3]`** GLO G1 900 s（10 Msps）`uf=0` PASS；**残留**：5 Msps 动态 `uf=1–3`、宽带 `20.46 Msps uf=8–16` 且 UB482 无可解 PVT，需继续治理（本卡保持 P0）。
-3. ✅ **`[M9-2 · 已完成 2026-12-02]`** 东京 `Multi L1 (GPS+GAL+QZSS)` 静态+动态真机闭环（QZSS PRN34/35/36 + PVT）；UB482 `GAL-only` 终判＝**需 GPS 合播带起**。
+3. ✅ **`[M9-2 · 已完成 2026-12-02]`** 东京 `Multi L1 (GPS+GAL+QZSS)` 静态+动态真机闭环（QZSS PRN34/35/36 + PVT）；后续复盘推翻 Wave 8 `GAL-only` 误判，确认默认升至 `5.0 Msps / gal_max_sat=12` 后 UB482 独立定位已打通（北京静态 `3.3 m` PASS / 动态收敛后 `P95 1.31 m` `partial`）。
 4. **`[M4-2b · P2 · 等待方法确认]`** 用户确认台架为「USRP 与接收机同在屏蔽箱」，不做 `TX0 → ≥40 dB + DC Block → RX0` 回环；dry-run 与安全锁已验证，`--execute` 未执行。需重新定义箱内链路校准方法后再收官。
 5. ✅ **`[M10-1 / M10-2 / M10-3 · 已交付 7178ddb]`** 一键实验场景模板、链路增益模式开关、`climb_m` + 剖面预览、`Multi L1` QZSS 控件修复、`/dev/shm` 与实时 `underflows` 遥测、自动轮询日志抽屉、地图实时轨迹光标、`Console.tsx` 模块拆解与 1080p 视觉精修（Web 53 单测 + build 通过）。
 6. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + PocketSDR / UM980。

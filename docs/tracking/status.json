@@ -156,10 +156,10 @@
         "dynamic_note": "轨迹正确"
       },
       "ub482": {
-        "static": "fail",
-        "static_note": "5/20M 解星历 / OBS=0",
-        "dynamic": "fail",
-        "dynamic_note": "GAL-only 终判：5.0 Msps 跟踪 4 星/解 4 条 GALEPHEMA/C-N0 max 47，但 soln=0、无 PVT；20.46 Msps OBSVMA=0（uf=16）→ 需 GPS 合播带起"
+        "static": "pass",
+        "static_note": "北京 6星 · 3D 3.3 m · uf=0",
+        "dynamic": "partial",
+        "dynamic_note": "7星/417历元 收敛后389历元 P95 1.31 m；前25历元5星HDOP7.8致全段P95 23.06 m (3D 23.22 m) uf=0"
       },
       "phone": {
         "static": "pass",
@@ -167,8 +167,8 @@
         "dynamic": "pass",
         "dynamic_note": "600s 1.0m · 走停 3.8m · 900s 2.2m"
       },
-      "summary": "Mi 10 与 GNSS-SDR 全 PASS；UB482 单独 GAL E1 可跟踪但不定位（soln=0），Multi L1 合播下 used 13 / HDOP 0.9 稳定出解",
-      "next_action": "独立定位归 M6（双 LO/新接收机）；合播路径已闭环"
+      "summary": "Mi 10 与 GNSS-SDR 全 PASS；UB482 默认改为 5.0 Msps / gal_max_sat=12（避开 2019 固件忽略 E16/E32 并满足 ≥5 星门禁）后静态 3D 3.3 m PASS、动态 7 星 P50 0.97 m（收敛后 P95 1.31 m）",
+      "next_action": "已纳入主真机验证矩阵（静态 PASS / 动态 PARTIAL）；如后续复测动态全段 <15 m 门禁，可适当延长静态起跑停留待 ≥6 星稳定后再出发"
     },
     {
       "index": 6,
@@ -597,6 +597,12 @@
   "changelog": [
     {
       "date": "2026-12-02",
+      "item": "UB482 纯 Galileo E1 独立定位根因定位与实测闭环",
+      "mode": "defaults + web + 真发（5.0 Msps / gal_max_sat=12）",
+      "result": "✅ 推翻 Wave 8 不可定位误判：确认 m9_2b_gal_5m 4 星伪距残差离散度仅 0.317 m，根因为 UB482 PVT ≥5 星门禁 + 2019 固件 R3.00Build20655 忽略 E16/E32 + 默认 2.5 Msps 截断 BOC(1,1) 且 gal_max_sat=8 余量不足；✅ defaults.py 调为 5.0 Msps / gal_max_sat=12，signalReadiness.ts 升为「主真机已通」；✅ 北京静态 6 星（3D 3.3 m / 183 历元 / uf=0）PASS，动态 7 星 1019.5 m P50 0.97 m / 3D P95 23.22 m / 速度 RMSE 0.176 m/s（uf=0，收敛后 389 历元 P95 1.31 m；首 25 历元 5 星 HDOP 7.8 致全段 P95_h 23.06 m，第二轮 w105 TCP 复现后按 2 次止损收口并定级 partial）"
+    },
+    {
+      "date": "2026-12-02",
       "item": "Wave 8 · M9-2 东京 QZSS 合播闭环 + GAL-only 终判 + 高程基准修复",
       "mode": "真发（5.0/20.46 Msps）+ 离线评分",
       "result": "✅ 东京 Multi L1 (GPS+GAL+QZSS) 静态 PASS（matched 174、P95 h 7.00/3D 14.01 m、QZSS PRN34/35/36 观测 170/174/128）；动态 PASS（used 13、ephem GPS8+GAL3+QZS3、matched 327、P95 1.85/3D 19.22 m），dual_rx_report Overall PASS；✅ GAL-only 终判：5 Msps 跟踪 4 星但 soln=0、20.46 Msps OBSVMA=0 → 需 GPS 合播带起；🔧 receiver_probe 增加 GGA geoid separation 换算（东京 36.83 m），修复 3D 门禁假差，Python 93 单测；🟡 5 Msps 静态/动态 uf=2/1、GAL 5M uf=3、20.46M uf=16，归 M9-1；⏸ M4-2b 仅 dry-run（用户确认箱内不接 TX0→RX0 回环）"
@@ -943,7 +949,7 @@
       "id": "M6",
       "priority": "P4",
       "title": "双 LO / 第二台 SDR / PocketSDR / UM980（远期）",
-      "detail": "QZSS 与 GAL E1 单系统独立定位、L1+L5 双频同发等需新硬件；未购置前暂缓。"
+      "detail": "QZSS 单系统独立定位、L1+L5 双频同发等需新硬件；未购置前暂缓。"
     }
   ]
 }
