@@ -1,6 +1,6 @@
 # 可执行开发与验证任务卡 (`BACKLOG.md`)
 
-> **当前硬件资产边界（2026-12-02 · 基线 `b5a656b` · Wave 9 / GAL E1 独立定位收口）**：聚焦 **1× USRP B210 mini (`serial=2548123`, 单 TX LO / 56 MHz 瞬时带宽，与接收机同处屏蔽箱)** + **Unicore UB482 (`COM5 @ 115200` / TCP `5001` · `R3.00Build20655` 2019 固件 · 主验证板)** + **Xiaomi Mi 10 (`e03e3272` · 历史全场景已结项，当前任 `phone_sidecar.py` 轻量 RF 旁路探针)**。第二台 SDR / PocketSDR / UM980 未购置接入前，原 `M6` 长期保留；`iPhone SE 2` 与 Mi 10 支持重合，不单独纳管。
+> **当前硬件资产边界（2026-12-02 · 基线 `7a1d244` + `e60e3fc` · Wave 10–11 收口 / Wave 12 立项）**：聚焦 **1× USRP B210 mini (`serial=2548123`, 单 TX LO / 56 MHz 瞬时带宽，与接收机同处屏蔽箱)** + **Unicore UB482 (`COM5 @ 115200` / TCP `5001` · `R3.00Build20655` 2019 固件 · 主验证板)** + **Xiaomi Mi 10 (`e03e3272` · 历史全场景已结项，当前任 `phone_sidecar.py` 轻量 RF 旁路探针)**。第二台 SDR / PocketSDR / UM980 未购置接入前，原 `M6` 长期保留；`iPhone SE 2` 与 Mi 10 支持重合，不单独纳管。
 >
 > ### 🔁 任意 Agent 收尾强制同步协议（Done-Means-Documented & Synced）
 > **不论使用 Antigravity / OpenCode / DeepSeek / Claude Code / Codex，每完成一项功能开发、Bug 修复或真机实测，收尾前必须同步完成以下 5 步，否则不算完成**（改动与技术手册同步映射见 [`../AGENT_GUIDE.md`](../AGENT_GUIDE.md)）：
@@ -18,52 +18,40 @@
 
 ---
 
-## 🎯 当前状态、设备协议全景矩阵与总计划（Wave 10 → Wave 11）
+## 🎯 当前状态、设备协议全景矩阵与总计划（Wave 10–11 收口 → Wave 12）
 
-> **当前基线（2026-12-02 · Wave 10–11 收口）**：Rust `277` / Backend `239` / Python `108` / Web `58` + CTest 全绿 · 服务器 `NO_TX` / `/dev/shm 16G`。
-> - **Wave 7b–9 核心突破**：
->   1. **`M8-3c` (`96e0f52`)**：修复多星座每系统独立 `--retime` 网格，离线 20.46 Msps 宽带 GNSS-SDR **3/3 PASS**（`BDS_B1I 12.6 m`、`GPS_L1CA 9.4 m`、`GAL_E1 11.2 m`）。
->   2. **`M9-1` GLO 900 s (`e84f5db`)**：**UB482 GLONASS G1 900 s (`10 Msps`, `25 m/s`) `uf=0` PASS**（900/900 历元、`P95 6.67 m / 3D 10.31 m`、速度 `0.14 m/s`）—— GPS/B1I/GLO 900 s 高速全部 `uf=0` PASS。
->   3. **`M9-2a` (`864b9d7`)**：**东京 `Multi L1 (GPS+GAL+QZSS)` 静+动真机 PASS**（`used=13`、`ephem GPS=8+GAL=3+QZS=3`、动态 `P95 1.85 m / 3D 19.22 m`，`dual_rx_report` Overall PASS），同步修复 `receiver_probe.py` GGA 大地水准面高差（`h = H + N`，东京 `N = 36.83 m`）。
->   4. **UB482 纯 Galileo E1 独立定位打通 (`b5a656b`)**：推翻 Wave 8 误判！实证旧无法定位源于 **≥5 星 PVT 门槛 + 2019 固件忽略 `E16/E32` + 原默认 `2.5 Msps / gal_max_sat=8` 瓶颈**；默认升至 `5.0 Msps / gal_max_sat=12` 后，**北京静态 6 星 `3D 3.3 m` (`uf=0`) PASS（4/4 主星座静态全部打通！）**，北京动态 7 星 `P50 0.97 m / 3D P95 23.22 m`（收敛后 389 历元 **`P95 1.31 m`**，因首 25 历元 5 星 `HDOP 7.8` 保持 `partial`）。
->   5. **`M10` Web UI/UX (`7178ddb`..`3965d36`)**：8 个一键场景模板、链路模式持久化、`climb_m`、`/dev/shm` + 实时 `UF`、`LiveLogDrawer`、地图实时光标、`Jobs` 抽屉预览、`Console.tsx` 1241→388 行、Web 53 单测通过。
-> - **本次深挖发现的剩余核心技术根因（指导 Wave 10–11）**：
->   1. **TX 5/20.46 Msps 仍偶发 Underflow（`tx_engine.cpp:159` + `iq_file.cpp`）**：① `tx_engine.cpp:159` 把 `send_frame_size` 设为 `"2040"`，而 UHD 中该参数单位是**字节**并非样本（`2040` samples × 4 B + CHDR = `8192` bytes），误填 2040 字节导致 USB3 每次仅发 ~506 样本（包频暴增 4 倍、内核缓冲缩水 4 倍）；② `FollowDir::read()` 直接跑在 UHD 实时发送线程内，每次读都在调 `stat(next_path)`，切块还 `pthread_create`，且 `tx_engine.cpp:282` 用 `std::endl` 同步冲刷 stdout。改为 **`send_frame_size=8192` + 后台独立读盘线程 + 16–32 MB 有界环形缓冲** 即可根治 `5–20.46 Msps` 欠载。
->   2. **宽带 `Multi Wideband` 在 UB482 仅见 `OBSVMA=5` / 0 PVT**：除 `uf=8` 外，28 通道（8 BDS + 8 GPS + 6×2 GAL）共享 `agc_target_rms` 使单星功率相比单系统**稀释约 `4.5 dB`**，而 `gain=85 dB` 本就贴近屏蔽箱 UB482 解调门限；压零 `uf` 后必须实测 **`gain=89.75 dB`**（正好补齐稀释损耗）+ 适配 2019 固件的信道配额。
->   3. **台架并发误杀与串口恢复**：Wave 8 曾出现另一会话抢占 B210、`quick/stop` 误停他人会话，以及 `COM5` 静默/TCP 5001 残留占用问题，需要控制面 `409` 会话锁与台架一键预检脚本。
+> **当前基线（2026-12-02 · `7a1d244` + `e60e3fc`）**：Rust `277` / Backend `239` / Python `110` / Web `58` + CTest 2/2 全绿 · 服务器 `NO_TX` / `/dev/shm 16G` · `PROGRESS_TABLE.html` 已区分「接收端不支持」与「发送端受限 / 单LO受限」。
+> - **Wave 10–11 核心突破（`7a1d244` 已合并收口）**：
+>   1. **`M9-1b` ✅（零欠载流式核心）**：修复 UHD `send_frame_size` 字节单位误用（`2040` B → **`8192` B**，配合 `--num-send-frames 4096`）、`FollowDir` 改为预读线程 + 3 s 环形缓冲 + 预打开下一块 + 单一回收线程（移入 `free/` 供 `posix_fallocate` + `gnss-sim --reuse-out` 原地复用）、TX 绑 0–3 核 / 生成器绑 4–23 核。实测 **5 Msps 动态 `uf=0`**（matched 429 / P95 2.75 m）、**20.46 Msps 宽带 `uf=0`**（`gain=89.75 dB`，UB482 `used=23 / HDOP 0.7 / ephem GPS12+BDS11+GAL6`、Mi 10 旁路 C/N0 45.4）。
+>   2. **`M9-3` ✅（UB482 4/4 主星座静+动全满贯）**：北京 Galileo E1-only 动态（`5.0 Msps / gal_max_sat=12 / route_hold_s=120 / gain=85 dB`）实测 `uf=0`、matched 507、位移 1282.7 m、`P95 2.44 m / 3D 21.92 m`、速度 `0.78 m/s` PASS。
+>   3. **`M11` ✅（多 Agent 工程防护）**：`/quick/start` 默认 `409 Conflict`（`session_active` + `force=true` 接管）、`/quick/stop?session_id=` 归属校验、`python/bench_preflight.py` 一键体检、Web「北京·Galileo E1」模板与 409 强切确认。
+>   4. **`M4-2c` ✅（工具与首轮实测建档）**：`python/box_link_cal.py`（默认 dry-run）产出 `cal/box_link_2548123.json` + Markdown，但揭示两大重要事实：**① `80–85 dB` 箱内 C/N0 已处于饱和平台区（斜率 `0 dB/dB`）**；**② 切档重启 TX 会导致 UB482 90 s 从零重捕获方差**——这直接确立了 Wave 12 首要任务 **`M12-1`（不中断发射的在线动态增益调节）**。
 
-> **Wave 10–11 收口（2026-12-02）**：
->   - **`M9-1b` ✅**：`send_frame_size` 改按**字节**（8192 B）+ `FollowDir` 预读线程/3 s 环形缓冲/预打开下一块/单一回收线程 + tmpfs chunk 池 `fallocate` 预分配与 `--reuse-out` 原地复用 + TX/生成器 `taskset` 隔离 + live `num_send_frames=4096`。实测 **5 Msps 动态 `uf=0`**（matched 429 / P95 2.75 m）、**20.46 Msps 宽带 `uf=0`**（377 s，gain 89.75，UB482 `used=23 / HDOP 0.7 / ephem GPS12+BDS11+GAL6`，Mi 10 C/N0 45.4）。
->   - **`M9-3` ✅**：北京 GAL E1-only 动态 `uf=0`、matched 507、位移 1282.7 m、`P95 2.44 / 3D 21.92 m`、速度 0.78 m/s → **UB482 4/4 主星座静+动全满贯**。
->   - **`M11` ✅**：`/quick/start` 409（`session_active` + `force=true` 接管）、`/quick/stop?session_id=` 归属校验、`bench_preflight.py`、Web「北京·Galileo E1」模板与 409 接管确认。
->   - **`M4-2c` ✅（工具 + 建档）**：`box_link_cal.py` 箱内零拆线扫描（默认 dry-run，`--execute --confirm-shielded-bench`），`cal/box_link_2548123.json` + Markdown。
-
-### 现有 3 台设备支持协议的全景闭环表（现状 `b5a656b`）
+### 现有 3 台设备支持协议的全景闭环表（现状 `e60e3fc`）
 
 | 协议 / 能力 | 现有设备支持情况 | 当前状态 | 剩余闭环任务与路径 |
 |---|---|---|---|
 | **GPS L1 C/A** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **全平台静+动+900s+遮挡+爬坡已闭环** | 已完结 |
 | **BeiDou B1I** (1561.098) | GNSS-SDR / UB482 / Mi 10 | ✅ **全平台静+动+900s+遮挡+TTFF+宽带B1I已闭环** | 已完结 |
 | **GLONASS G1 C/A** (1602.0) | GNSS-SDR / UB482 / Mi 10 | ✅ **静/走停/TTFF + 900 s 高速 (`uf=0`) 全闭环** | 已完结 |
-| **Galileo E1** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **UB482 静+动全 PASS**（动 `uf=0`、matched 507、`P95 2.44 / 3D 21.92 m`、速度 0.78 m/s、8 星） | 已完结（4/4 主星座全满贯） |
+| **Galileo E1** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **UB482 静+动全 PASS**（动 `uf=0`、matched 507、`P95 2.44 / 3D 21.92 m`、速度 0.78 m/s、8 星） | **`M12-2`** 补齐遮挡 + 900 s 长稳即 4/4 全维度档案齐套 |
 | **Multi L1 (GPS+GAL)** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **离线+UB482 动态/遮挡 PASS** | 已完结 |
-| **Multi L1 (GPS+GAL+QZSS)** (1575.42) | UB482 / Mi 10 | ✅ **东京静/动真机双 PASS**（静态 7.00 m / 动态 1.85 m，QZSS PRN34/35/36 全见） | 已完结（`uf=0` 已由 `M9-1b` 复核） |
-| **Multi Wideband (B1I+L1+E1)** (1568.259) | 离线 3 链 / UB482 / Mi 10 旁路 | ✅ **`uf=0` + UB482 三星座 PVT**（`used=23`、HDOP 0.7、ephem GPS12+BDS11+GAL6、310 历元） | 已完结 |
-| **L2C / B2I / B3I / E5b / G2** & **L5 / E5a / B2a** | GNSS-SDR PASS；单 B210 单 LO 不可与 L1 双发 | 🟡 硬件物理边界已实证（`G1→G2` 7 星，`B1I→B3I/B2I`、`L1→L2C` 0 观测） | **`M4-2c`**：箱内零拆线链路标定；真双发留 **`M6`** |
-| **GPS L1C / BDS B1C / BDS B2b** | 无现有接收机/授权支持 | ✅ 代码 + 自研解码自检 PASS | **`M6`**（待 PocketSDR / UM980） |
+| **Multi L1 (GPS+GAL+QZSS)** (1575.42) | UB482 / Mi 10 | ✅ **东京静/动真机双 PASS**（静态 7.00 m / 动态 1.85 m / 5M `uf=0` `2.75 m`，PRN34/35/36 全见） | 已完结 |
+| **Multi Wideband (B1I+L1+E1)** (1568.259) | 离线 3 链 / UB482 / Mi 10 旁路 | ✅ **静态 `uf=0` + UB482 三星座 PVT**（`used=23`、HDOP 0.7、ephem GPS12+BDS11+GAL6） | **`M12-2`** 补齐 20.46 Msps 动态路线 (`uf=0` + UB482 动态 PVT) |
+| **L2C / B2I / B3I / E5b / G2** & **L5 / E5a / B2a** | GNSS-SDR PASS；单 B210 单 LO 不可与 L1 双发 | 🟡 硬件物理边界已实证（`G1→G2` 7 星，`B1I→B3I/B2I`、`L1→L2C` 0 观测） | 真双发长期留 **`M6`**；日常看板标为「发送端受限 / 单LO受限」 |
+| **GPS L1C / BDS B1C / BDS B2b** | 无现有接收机/授权支持 | ✅ 代码 + 自研解码自检 PASS | **`M6`**（接收端不支持，待 PocketSDR / UM980） |
 
-### Wave 10 → Wave 11 执行顺序（Next Up）
+### Wave 12 执行顺序（Next Up）
 
-1. ✅ **`[M9-1b · 已完成]`** 字节单位修复 + 异步环形缓冲 + tmpfs 页复用 + CPU 隔离；5 Msps 与 20.46 Msps 真发均 `uf=0`，UB482 宽带三星座 PVT 打通。
-2. ✅ **`[M9-3 · 已完成]`** 北京 GAL E1-only 动态 `uf=0 / matched 507 / P95 2.44 m` → UB482 4/4 主星座静+动全满贯。
-3. ✅ **`[M11 · 已完成]`** 409 会话互斥 + `session_id` 停发校验 + `bench_preflight.py` + Web GAL 模板与接管确认。
-4. ✅ **`[M4-2c · 工具与建档完成]`** `box_link_cal.py` 箱内零拆线标定（`cal/box_link_2548123.{json,md}` 不入库）。
+1. **`[M12-1 · P1]`** **不中断发射的在线动态增益控制与箱内 `85→50 dB` 线性标定**：`gnss-tx` `--control-file` + `SdrSink::set_tx_gain()` + `POST /api/v1/quick/gain` + 升级 `box_link_cal.py` 单会话降增益扫频，补齐 GPS/B1I/GAL/GLO 真实起锁门限与 C/N0 斜率曲线。
+2. **`[M12-2 · P1]`** **宽带动态 & Galileo 满贯收官验证**：`Multi Wideband (BDS+GPS+GAL @ 20.46 Msps)` 北京动态真机 (`uf=0` + UB482 三星座动态 PVT) + `Galileo E1` `210–230 s` 遮挡重捕 (`reacq <= 15 s`) & `900 s` 高速长稳（可选 `E1-C π` 极性与 `25 Msps / MCR 50` 对比）。
+3. **`[M12-3 · P2]`** **Web 控制台台架体检、在线增益联动与 Runs 轨迹复盘**：`/api/v1/bench/preflight` 聚合端点、顶栏台架体检徽标、发射中实时 `source_stalls`/`uf`/实时增益滑块、宽带一键模板（自动 `89.75 dB`）、Runs 抽屉 `truth.csv` 轨迹回显与精度摘要。
+4. **`[M12-4 · P2]`** **全栈一致性门禁脚本**：新增 `scripts/check_all.sh`（Rust + CTest + Backend + Python + `render_progress --check` + Web）及跨仓/文档链接静态自检。
 5. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + PocketSDR / UM980。
-6. 可选细化：`E1-C` `π` 极性 A/B、GAL 210–230 s 遮挡 / 900 s 高速、25 Msps/MCR 50 对比。
 
 ---
 
-## ✅ 已完成 / 已收口基线（Wave 1–9 Archive Summary，勿重复返工）
+## ✅ 已完成 / 已收口基线（Wave 1–11 Archive Summary，勿重复返工）
 
 | 阶段 / 卡片 | 状态 | 核心交付与实测结果（详情见 `EVIDENCE_LOG.md`） |
 |---|---|---|
@@ -72,9 +60,8 @@
 | **`M3` / `M4-1b` / `M5`** | ✅ PASS / 收口 | 4/16 主频可测（GPS 5.2 / B1I 4.2 / GLO 3.54 / GAL E1 3.3 m）；GNSS-SDR 9/11 @ 15 m/s + L5/B3I @ 8 m/s；Web SDR 门禁 + `HackrfSink` 条件编译 |
 | **`M7` / `M8-1` / `M8-2`** | ✅ PASS | 增益门限 85/89.75 dB 标定；UB482 走停 3/3 + GPS/B1I 900 s `uf=0` + GPS/B1I/Multi L1 遮挡 `reacq 2.0 s` + 200 m 3D 爬坡 30/50 m/s + 副频交接边界终判 |
 | **`M8-3b` / `M8-3c`** | ✅ **离线 3/3 PASS** | `replan_with_baseband_offset()` + `metadata_labels()` + `RinexNav::retimed_per_system()`；离线 20.46 Msps 宽带 GNSS-SDR **B1I 12.6 / GPS 9.4 / GAL 11.2 m 3/3 PASS** |
-| **`M9-1`（10 Msps 段）** | ✅ **GLO 900 s PASS** | `tx_engine` 预调优后 GLO G1 900 s (`10 Msps`) **`uf=0`**（900 历元、P95 `6.67 m` / 3D `10.31 m`、速度 `0.14 m/s`）；`5/20.46 Msps` 残留转 `M9-1b` |
-| **`M9-2a` & `GAL E1`** | ✅ **静 PASS / 动 PARTIAL** | 东京 `Multi L1` 静+动双 PASS（`P95 7.00 / 1.85 m`、`geoid_sep=36.83 m` 修复）；UB482 纯 GAL E1 (`5.0 Msps / gal_max_sat=12`) 北京静态 **`3.3 m` PASS**、动态收敛后 **`P95 1.31 m`**（动态转正归 `M9-3`） |
-| **`M10-1/2/3`** · Web UI/UX | ✅ **PASS（Web 53 单测）** | 8 场景模板、链路模式持久化、`climb_m`、`/dev/shm` + 实时 `UF`、`LiveLogDrawer`、地图实时光标、`Jobs` 预览、`Console.tsx` 1241→388 行 |
+| **`M9-1` / `M9-1b` / `M9-2a` / `M9-3`** | ✅ **全 PASS** | `GLO 900 s uf=0`；东京 `Multi L1` 静/动及 5M `uf=0` PASS；`send_frame_size=8192 B` + `FollowDir` 预读环形缓冲 + tmpfs 页复用 + CPU 隔离 → **20.46 Msps 宽带 `uf=0` (`used=23 / HDOP 0.7`)**；北京 `GAL E1` 动态 `uf=0 / P95 2.44 m`（**UB482 4/4 主星座满贯**） |
+| **`M10` / `M11` / `M4-2c`** | ✅ **PASS / 建档** | 9 场景模板 + `/dev/shm` & `uf` 遥测 + 地图光标 + `Console.tsx` 388 行；`/quick/start` 409 会话锁 + `session_id` 停发校验 + `bench_preflight.py`；`box_link_cal.py` 建档；`PROGRESS_TABLE` 区分 `rx` vs `tx` 限制（`e60e3fc`） |
 
 ---
 
@@ -137,6 +124,80 @@
     1. 各频段真实起锁增益门限与 C/N0 线性响应斜率；
     2. UB482 与 Mi 10 相对等效路径损耗差值（dB）与时钟频偏估计（`/clock` drift / `ppb`）；
     3. 输出结构化校准档案到 `cal/box_link_<serial>.json`（不入库）及 Markdown 汇总表。
+
+---
+
+## 📋 Wave 12 可执行任务书（平台产品化与极限验收收官）
+
+### `M12-1` · 不中断发射的在线动态增益控制与箱内 `85→50 dB` 线性标定（P1）
+
+- **问题背景（`M4-2c` 首轮实测揭示）**：
+  - `box_link_cal.py` 首轮用“停发→换增益→重起流”测 `80 / 85 / 89.75 dB`，发现两项瓶颈：① `80 dB` 以上 UB482 C/N0 已处于饱和平台（GPS 44.0 / BDS 46.0 dB-Hz，斜率 `0 dB/dB`）；② 每次重起流都要求 UB482 从零重捕获，90 s 窗内呈现「隔档成功」随机失配。
+  - 若能在**不停发射的情况下实时修改 TX 增益**，先在 `85 dB` 完成 `reset + 70 s` 稳定跟踪，再以不重启会话的方式逐级降增益（`85 → 80 → 75 → 70 → 65 → 60 → 55 → 50 dB`，每档 15–20 s），即可一次扫出真实起锁/失锁门限与完整 C/N0 线性斜率曲线。
+- **目标文件**：
+  - `cpp/gnss-tx/src/{sdr_sink.hpp,tx_engine.hpp,tx_engine.cpp,options.hpp,options.cpp}` + `cpp/gnss-tx/tests/`
+  - `backend/app/api/quick.py` + `backend/app/services/quick.py` + `backend/tests/`
+  - `python/box_link_cal.py` + `python/tests/test_box_link_cal.py`
+- **技术与实现要求**：
+  1. **C++ `SdrSink` & `--control-file`**：
+     - 在 `SdrSink` 新增 `virtual bool set_tx_gain(double gain_db)`（默认返回 `false`），`UhdB210Sink::set_tx_gain(double)` 将 `gain_db` 钳位在 `[0.0, 89.75]`，调用 `usrp_->set_tx_gain(clamped, opts_.channel)` 并打印 `[control] set_tx_gain=<val> dB`。
+     - `options` 增加 `--control-file <path>`；`UhdB210Sink::run()` 启动轻量监听（或由后台管理循环以 ~100 ms 检查控制文件并将最新目标写入 `std::atomic<double>`），**严格保证 UHD `send()` 热循环内不做文件 `stat()/open()` 系统调用**，在包发送间隔或异步线程外安全刷新增益，确保 `underflows=0`。
+  2. **Backend `POST /api/v1/quick/gain`**：
+     - 请求体 `{ "gain": float (0..89.75), "session_id"?: str }`；校验活跃运行会话与 `session_id` 归属（不匹配返回 409 `session_mismatch`），将 `gain=<val>` 原子写入该会话 `--control-file` 路径，同步更新内存 `session["gain"]`（使 `/quick/status` 立即反映新增益）并写入 `logs/tx_audit.ndjson`。停发时自动清理控制文件。
+  3. **`box_link_cal.py` 单会话降增益模式**：
+     - 首档（`85 dB`）仅起流 1 次并执行 `reset + 70 s` 预热稳定；后续 `80 → 75 → 70 → 65 → 60 → 55 → 50 dB` 通过 `POST /api/v1/quick/gain`（支持 `--sweep-gains` 自定义）免重启切换，每档采样 15 s 统计平均/最大 C/N0、跟踪星数与失锁门限；覆盖 GPS L1 / BDS B1I / GAL E1 / GLO G1 4 频段，更新 `cal/box_link_2548123.{json,md}`。
+- **验证要求与 PASS 门禁**：
+  1. 新增 CTest（控制文件解析/钳位）与 Backend `pytest`（`POST /quick/gain` 参数校验、409 session 归属、写入控制文件与审计日志）；
+  2. 真机发射：GPS L1 与 GAL E1 执行单会话 `85→50 dB` 降增益扫频时 **`underflows = 0`**，UB482 C/N0 随增益阶梯线性下降且全 4 频段产出真实起锁/失锁门限与非零斜率（仅 1 次 `reset + 70 s` 预热）。
+- **止损**：若实时 `usrp_->set_tx_gain()` 引发 TX `underflows > 0` 或连续 2 轮发现 B210 调增益导致瞬时失锁无法测量，停止并保留 `tx.log` 与 NMEA 日志分析（可改只在 chunk 切换边界应用）。
+
+---
+
+### `M12-2` · 宽带 20.46 Msps 动态 & Galileo E1 遮挡 / 900 s 满贯收官（P1）
+
+- **目标与背景**：
+  - `M9-1b` 已证明 `Multi Wideband (B1I+L1+E1)` 静态 20.46 Msps `uf=0`（UB482 `used=23 / HDOP 0.7`）；`M9-3` 已证明 `GAL E1` 动态转正 PASS。现只差**宽带动态路线真机**与 **Galileo E1 210–230 s 遮挡 / 900 s 高速长稳**，即可令现有 3 台设备支持的全部协议与全场景档案 100% 满贯。
+- **目标文件**：
+  - `docs/testing/EVIDENCE_LOG.md`、`docs/tracking/{status.json,BACKLOG.md,PROGRESS_TABLE.*}`
+  - 可选：`crates/gnss-synth/src/plan.rs`（仅当 `E1-C π` 离线与 UB482 A/B 明确等价/更优时）
+- **实施与 PASS 门禁**：
+  1. **宽带三星座北京动态路线**：`Multi Wideband (BDS+GPS+GAL)`，北京坐标（`39.9042, 116.4074, 50`，路径直线 >1000 m，建议加 120 s `route_hold_s` 保证 GAL I/NAV 一起收敛），`fs=20_460_000 / MCR 40_920_000 / gain=89.75 dB / loop=true / stream_storage=shm`，同步跑 `phone_sidecar.py` 与 `dual_rx_report.py`；
+     - 门禁：`uf=0`、`matched ≥ 200`、`displacement ≥ 800 m`、`P95_h ≤ 15 m`、`P95_3D ≤ 30 m`、`speed_rmse ≤ 1.5 m/s`，且 `#OBSVMA`/`#EPHEMA` 同步含 BDS + GPS + GAL。
+  2. **Galileo E1 隧道遮挡 + 900 s 高速长稳**：
+     - 遮挡：`北京 GAL E1` (`5 Msps / gal_max_sat=12 / route_hold_s=120 / outage_windows=[{start_s:210,end_s:230}]`) → `uf=0`、出窗 `reacq_s ≤ 15 s`、post-outage `P95_h ≤ 15 m`；
+     - 900 s 高速：内罗毕或北京 25 m/s 高速 `900 s`（配 `route_hold_s=120` 与预选 ≥6 有效星 UTC 时段） → `uf=0`、`matched ≥ 700`、全段 `P95_h ≤ 15 m / P95_3D ≤ 30 m`。
+  3. **可选加测（不阻塞 PASS）**：`25 Msps / MCR 50 MHz` 宽带与 `20.46 Msps` `uf` 稳定性对比；离线测试 `crates/gnss-synth/src/plan.rs:768` 将 `E1-C` 相位偏置改为 `π` 后 GNSS-SDR 相关峰/跟踪是否等价（未优于现实现则保持 `0.0` 原状并记入 `EVIDENCE_LOG.md`）。
+- **止损**：若 `Multi Wideband` 20.46 Msps 动态连续 2 轮发生 `uf > 0` 或 GAL 900 s 因 `/dev/shm` 不足回落磁盘，先跑 `bench_preflight.py` 检查 `/dev/shm` 与 CPU 绑定并停止复现。
+
+---
+
+### `M12-3` · Web 控制台台架体检、在线增益联动与 Runs 轨迹复盘（P2）
+
+- **目标文件**：
+  - `backend/app/api/bench.py`（或挂于 `devices.py` / `quick.py`）+ `backend/app/main.py` + `backend/tests/`
+  - `web/src/lib/{api.ts,presets.ts}` + `web/src/components/console/*` + `web/src/components/JobsDrawer.tsx`（或对应 Runs/Preview 组件）+ `web/src/lib/__tests__/`
+- **技术与实现要求**：
+  1. **台架预检 API 化 (`GET /api/v1/bench/preflight`)**：复用 `bench_preflight` 核心检查（`FPGA MD5`、`uhd_find_devices`、`NO_TX`、`/dev/shm` 空闲空间、活跃 session 与 `/quick/status`），本地 COM5/ADB 未接服务端时安全标注 `local_only / unknown`，供 Web 顶栏「台架体检」状态胶囊一键触发与展示详情弹窗。
+  2. **在线动态增益联动**：当处于发射运行态（`running`）时，`RfTunePanel` 实时增益调节支持直接下发 `POST /api/v1/quick/gain`（带当前 `session_id`），同时在发射态遥测条展示实时 **`underflows` + `source_stalls` + `tx_rate_msps`**（需后端 `quick.py` 解析 `tx.log` 新增字段并暴露给 `/quick/status`）。
+  3. **宽带三星座预设（屏蔽箱 89.75 dB）**：在 `presets.ts` 补齐「宽带三维融合动态 (B1I+GPS+GAL 20.46M)」或升级既有宽带预设，在 `shield_box` 链路模式下自动匹配 `gain=89.75 dB` 与 `route_hold_s=120`，并在 `/dev/shm` 低于 13 GB 时置灰给出明确余量提示。
+  4. **Runs / Jobs 轨迹与日志复盘增强**：对已有 `runs/live_<id>/` 或离线任务 `truth.csv`，后端提供轻量抽样端点（例如最多 300 点经纬高/速度 JSON）供前端抽屉直接在 Leaflet / SVG 迷你地图回显轨迹与查看 `uf` / 耗时摘要。
+- **验证要求与 PASS 门禁**：
+  - Backend `pytest` 全部通过（含 `/bench/preflight`、`/quick/gain`、`source_stalls` 解析与轨迹抽样单测）；
+  - Web `npm test && npm run build` 零告警/零报错通过（保持 `NO_TX` 纯软件交付）。
+
+---
+
+### `M12-4` · 全栈一键门禁脚本与仓库一致性自检（P2）
+
+- **目标文件**：`scripts/check_all.sh` + `docs/handbook/OPS_STORAGE_API.md`
+- **技术与实现要求**：
+  1. 新增 `scripts/check_all.sh`（支持 `--skip-web` / `--quick`），按序执行并汇总退出码：
+     - `cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings && cargo test`
+     - `ctest --test-dir cpp/build --output-on-failure`（若存在构建目录）
+     - `pytest`（优先 `backend/.venv/bin/pytest`，否则 `python -m pytest`）与 `python -m pytest python/tests -q`
+     - `python python/render_progress.py --check`
+     - `npm --prefix web test && npm --prefix web run build`
+  2. 验证脚本在 Linux 与 Git Bash/MSYS 下可执行（LF 换行，`chmod +x`）。
 
 ---
 

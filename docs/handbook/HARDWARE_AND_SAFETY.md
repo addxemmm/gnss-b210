@@ -1,6 +1,6 @@
 # 硬件事实、设备连接与安全规范 (`HARDWARE_AND_SAFETY.md`)
 
-> 更新：2026-12-02（纳入 Wave 7b–9 与 UB482 GAL E1 独立定位突破：4/4 主星座静态全通、GLO 900 s `uf=0`、东京 QZSS 合播、宽带离线 3/3、UHD `send_frame_size` 字节单位根因与同箱零拆线链路策略）
+> 更新：2026-12-02（纳入 Wave 10–11 收口成果：`M9-1b` 5/20.46 Msps 零欠载、`M9-3` GAL E1 动态转正实现 4/4 主星座静+动全满贯、`M11` 409 会话锁与台架预检、`M4-2c` 同箱零拆线标定）
 
 ---
 
@@ -33,7 +33,7 @@
 | USB 链路 | **USB 3.0 `5000M`**（需直连主板 xHCI；20.46 Msps 实测 `underflows=0`） |
 | 时钟 / GPSDO | **无 GPSDO**（`internal` TCXO，`ref_locked=false`）；定量测试需外接 10 MHz + 1 PPS |
 | 增益 / 带宽 | TX 0–89.75 dB (步进 0.25)；瞬时带宽上限 56 MHz；双 TX **共享 TX LO** |
-| MCR 选择规则 | `2.5 / 5 / 10 Msps → 40 MHz`；`2.046 / 4.092 / 20.46 Msps → 40.92 MHz`；`25 Msps → 50 MHz`（GLO `10 Msps` 900 s 已达 `uf=0`；`5 Msps` 动态与 `20.46 Msps` 宽带残留 `uf` 根因为 `tx_engine.cpp` `send_frame_size=2040` 字节单位误用与同步读盘，见 `M9-1b`） |
+| MCR 选择规则 | `2.5 / 5 / 10 Msps → 40 MHz`；`2.046 / 4.092 / 20.46 Msps → 40.92 MHz`；`25 Msps → 50 MHz`（`M9-1b` 后 5 / 10 / 20.46 Msps 持续流均已达 `uf=0`） |
 
 ---
 
@@ -74,27 +74,28 @@
 - **连续两轮之间必须 `reset`**：不做 `reset` 直接换信号重发时，UB482 可能整轮 0 观测（GPS 900 s、B1I 静态均复现）。`reset` 为非破坏性热重启，**仍严禁 `freset`/`saveconfig`/`CONFIG SIGNALGROUP`**。
 - **链路模式策略（2026-12-01 M9-1）**：`backend defaults.LINK_MODES` 明确两档——`near_field`（`gain 45 dB`、`atten 45 dB`，无衰减近场防饱和基线）与 `shield_box`（`gain 85 dB`、B1I 900 s `89.75 dB`、`atten 0 dB`，屏蔽箱 + ≥40 dB 传导链）；`/api/v1/quick/status` 的 `defaults.link_modes` 可直接读取。
 - **GPS 带起 GAL E1**：`Multi L1 (GPS+GAL)` 合播下，UB482 GGA `used=15`（GPS 12 + GAL 3）、`HDOP 0.6`，`$GAGSV` 出现 PRN 3/5/36，停发后 `#GALEPHEMA` 缓存 4 条；对比纯 GPS L1 的 `used=11 / HDOP 0.8 / P95 3.40 m`，合播提升到 `P95 2.27 m / 3D 4.97 m`。
-- **动态精度基线**：城市走停 450 s，GPS/B1I/GLO 的 P95 分别为 3.40 / 6.31 / 6.16 m，3D P95 14.98 / 7.44 / 7.21 m；900 s 25 m/s 高速 **3/3 已达 `uf=0` PASS**（GPS `1.53 m` / B1I `2.86 m @ gain 89.75` / GLO `P95 6.67 m, 3D 10.31 m`）。GAL E1 动态 7 星收敛后 `P95 1.31 m`（`M9-3` 延长起点保持至 120 s 后转正）。
+- **动态精度基线（4/4 主星座闭环）**：城市走停 450 s，GPS/B1I/GLO 的 P95 分别为 3.40 / 6.31 / 6.16 m，3D P95 14.98 / 7.44 / 7.21 m；900 s 25 m/s 高速 **GPS / B1I / GLO 已达 `uf=0` PASS**（GPS `1.53 m` / B1I `2.86 m @ gain 89.75` / GLO `P95 6.67 m, 3D 10.31 m`）；**`M9-3` Galileo E1 动态已正式 PASS**（北京 `5 Msps / gal_max_sat=12 / route_hold_s=120 / gain=85 dB`，`uf=0`、matched 507、位移 1282.7 m、`P95 2.44 m / 3D 21.92 m`、速度 `0.78 m/s`），UB482 四大主星座静+动全满贯。
 - **隧道遮挡热重捕**：GPS / B1I / `Multi L1` `outage 210–230 s` 均丢锁 ~21 历元、出窗 **`reacq_s=2.0 s`**（P95 2.20 / 7.05 / 1.78 m）；200 m 平滑爬坡 30/50 m/s 的 Up P95 9.38/8.20 m（`uf=0`）。
-- **宽带三星座（`M8-3` / `M8-3c` / `M9-1b`）**：`--wideband-b1i-l1` 中心 1568.259 MHz，已修复偏移重规划、`metadata_labels()` 与每系统 `retimed_per_system()`，**离线 GNSS-SDR 三链已 `3/3 PASS`**（12.6 / 9.4 / 11.2 m）。真机 20.46 Msps 仍因 `tx_engine.cpp:159` `send_frame_size=2040`（字节误用）与同步 `FollowDir` 存在 `uf=8`，且 28 通道稀释 ~4.5 dB 需测 **`gain=89.75 dB`**；待 `M9-1b` 修复至 `uf=0` 后复测 UB482 三星座锁定。
+- **宽带三星座（`M8-3` / `M8-3c` / `M9-1b`）**：`--wideband-b1i-l1` 中心 1568.259 MHz，已修复偏移重规划、`metadata_labels()` 与每系统 `retimed_per_system()`，离线 GNSS-SDR 三链 `3/3 PASS`（12.6 / 9.4 / 11.2 m）。**`M9-1b` 修复帧长单位与流式缓冲后，真机 20.46 Msps (`gain=89.75 dB`) 实测 `uf=0`**，UB482 `used=23 / HDOP 0.7 / ephem GPS12+BDS11+GAL6`、Mi 10 旁路 C/N0 45.4，正式打通。
 
 ### 4.1c 2026-12-02 东京 QZSS 合播 / GAL-only / 高程基准新增规律（Wave 8）
 
 - **QZSS 在 UB482 上只能从 `#OBSVMA` / `#GPSEPHEMA` 判读**：东京 `Multi L1 (GPS+GAL+QZSS)` 实测 `#OBSVMA` 出现 PRN **34/35/36**（对应 J01/J02/J03，静态 170/174/128 历元，动态 333/325/41），`#GPSEPHEMA` 同步解出 34/35/36；`$GPGSV` **不列** QZSS（`visible` 仅计 GPS），**不要用 GSV 星数判定 QZSS 失败**。
 - **`--qzss-ignore-health` 在东京常为「无差异」**：RINEX 广播常把 6 颗中的 5 颗标为 L1 C/A 不健康；`build_qzss_channels` 在健康记录 <4 时自动兜底到全部记录并强制 health=0（日志 `only 1 healthy QZSS L1 C/A record(s); using 6 for bench simulation`），因此 strict 与 ignore 的最终通道集相同。真正判据是 `#OBSVMA`/`#GPSEPHEMA` 与 PVT，而不是 RINEX health 位。
-- **`GAL E1` 独立定位根因与收敛规律（2026-12-02 更新，推翻 Wave 8 不可定位误判）**：此前东京 GAL-only 无法定位并非信号或星历错误（`m9_2b_gal_5m` 4 星伪距残差离散度仅 `0.317 m`），而是三因素叠加——**(a)** UB482 最小 PVT 门槛为 **≥ 5 颗有效星**（4 星恒定 `INSUFFICIENT_OBS`）；**(b)** UB482 2019 固件 `R3.00Build20655` 忽略 2019 年后入轨的 Galileo PRN（如 `E16`、`E32`），`gal_max_sat=6/8` 时有效星易跌破 5 颗；**(c)** 默认 `2.5 Msps` 截断 `BOC(1,1)` ±2.046 MHz 主瓣。将 `SIGNAL_PROFILES["Galileo E1"]` 默认提升至 **`5.0 Msps` / `gal_max_sat=12`** 后，北京静态 6 星（3D **`3.3 m`**、183/183 历元、`uf=0`）一次 PASS；动态 7 星 1019.5 m 全段 P50 **`0.97 m`** / 3D P95 **`23.22 m`** / 速度 RMSE **`0.176 m/s`**（`uf=0`），第 6 星 I/NAV 收敛后 389 历元 **`P95=1.31 m`**（仅冷/热启前 25 历元 5 星 `HDOP=7.8` 拉高全段 `P95_h=23.06 m`，定级 `partial`）。
+- **`GAL E1` 独立定位根因与收敛规律（2026-12-02 更新，`M9-3` 已转正 PASS）**：此前东京 GAL-only 无法定位并非信号或星历错误（`m9_2b_gal_5m` 4 星伪距残差离散度仅 `0.317 m`），而是三因素叠加——**(a)** UB482 最小 PVT 门槛为 **≥ 5 颗有效星**（4 星恒定 `INSUFFICIENT_OBS`）；**(b)** UB482 2019 固件 `R3.00Build20655` 忽略 2019 年后入轨的 Galileo PRN（如 `E16`、`E32`），`gal_max_sat=6/8` 时有效星易跌破 5 颗；**(c)** 默认 `2.5 Msps` 截断 `BOC(1,1)` ±2.046 MHz 主瓣。将 `SIGNAL_PROFILES["Galileo E1"]` 默认提升至 **`5.0 Msps` / `gal_max_sat=12`** 并配置 **`route_hold_s=120 s`** 后，北京静态 6 星（3D **`3.3 m`**、183/183 历元、`uf=0`）与北京动态 8 星（`uf=0`、matched 507、位移 1282.7 m、`P95 2.44 m / 3D 21.92 m`、速度 RMSE `0.78 m/s`）双双 PASS。
 - **高程基准差异会污染 3D 门禁**：UB482 `GGA` 高度是 **MSL（正高）**，`truth.csv` 是 **WGS84 椭球高**；东京 geoid separation 实测 **`36.83 m`**，直接相减会把 3D 误差虚增约 37 m（曾出现 P95 3D 50.70 m 的假失败，实际 14.01 m）。`receiver_probe.py` 已改为 `h = H + N`（读取 GGA 第 12 字段）后再评分，跨地域（内罗毕/北京/东京）3D 门禁才可比。
 - **`COM5` 假死只能断电恢复**：UB482 长时间/多轮使用后可能整体静默（0 字节、`VERSIONA` 无回显）或从 Windows PnP 掉线，此时 `reset` 无效，**必须物理断电重插**；临时可改用以太网 TCP `192.168.100.237:5001`（`receiver_probe.py --host ... --port 5001 --no-antenna`，网口可能偶发丢包且仅输出 NMEA/OBS）。恢复后 `#VERSIONA,9` 与 1 Hz NMEA 立即正常。另需注意 `ub482_cli_win.py --client <ip>:5001` 这类残留客户端会独占 TCP 5001/5002（单客户端），导致备用通道同时不可用。
 - **台架断电重插后先验 B210**：B210 可能短暂掉 USB（`gnss-tx` 报 `LookupError: No devices found`）；开播前先 `uhd_find_devices` 确认 `serial 2548123`，再发 `quick/start`。
-- **并发会话互斥与箱内校准规则（2026-12-02）**：①多 Agent 共用同一台 B210 时禁止未经确认直接 `quick/start` 挤停或盲调 `quick/stop`（`M11` 将落地 `/quick/start` `409 Conflict` 与 `session_id` 校验）；②当前台架为 USRP 与接收机共处屏蔽箱，**不做 `TX0→RX0` 物理拆线回环（`M4-2b` 暂停）**，改走 `M4-2c` 箱内零拆线链路标定（`box_link_cal.py`）。
+- **并发会话互斥与箱内校准规则（2026-12-02 `M11` 已落地）**：①多 Agent 共用同一台 B210 时，`/quick/start` 默认对活跃会话返回 `409 Conflict`（仅 `force=true` 可接管），`/quick/stop` 支持 `?session_id=` 校验归属，开播前先跑 `python python/bench_preflight.py`；②当前台架为 USRP 与接收机共处屏蔽箱，**不做 `TX0→RX0` 物理拆线回环（`M4-2b` 暂停）**，改走 `M4-2c` 箱内零拆线链路标定（`box_link_cal.py`）。
 
-### 4.1d 2026-12-02 Wave 10 新增：USB3 帧长 / CPU 隔离 / tmpfs 页复用
+### 4.1d 2026-12-02 Wave 10–11 新增：USB3 帧长 / CPU 隔离 / tmpfs 页复用 / 箱内饱和特征
 
 - **`send_frame_size` 的单位是字节**：UHD `stream_args.args["send_frame_size"]` 以 **Bytes** 计。B210 单次最多 2040 个 sc16 样本（`2040×4 + 16 B CHDR = 8176 B`），旧值 `"2040"` 等于每帧仅 ~506 样本，包频 ×4、内核缓冲 ÷4，是 5/20.46 Msps 欠载的直接原因。默认已改 **`8192`**，可 CLI `--send-frame-size <bytes>` / `--num-send-frames <n>` 覆盖；live 20.46 Msps 建议 `num_send_frames=4096`（≈409 ms 硬件缓冲）。
 - **`gnss-tx --follow-dir` 现在是「预读线程 + 3 s 环形缓冲 + 预打开下一块 + 单一回收线程」**：`read()` 只做内存拷贝，绝不在实时线程里 `stat()/open()/建线程`；chunk 消费完不删除，而是移到 `free/` 供后端复用。诊断字段 `source_stalls`（>10 ms 的取数等待计数）若与 `underflows` 同时出现，才是真正的数据饥饿。
 - **tmpfs 新建大文件会打断 USB3 发射**：每 30 s 新建 2.4 GB 的 `/dev/shm` chunk 会触发页分配停顿，实测 20.46 Msps `uf=1–2/95 s`；改为**预分配 + 原地重写**（`posix_fallocate` 预热池、`gnss-sim --reuse-out`）后消失。注意 **tmpfs 上 `ftruncate()` 是稀疏的、不分配页**，必须用 `fallocate` 才真正落页。
 - **CPU 隔离是必需的**：生成器 18 线程时 20.46 Msps `uf=21–26`，12 线程 `uf=12`，**TX/UHD 独占 0–3 核 + 生成器 4–23 核 → `uf=0`**（后端已用 `taskset` 固化，`GNSS_TX_CPUS/GNSS_SYNTH_CPUS` 可覆盖）。
 - **5 Msps 与 20.46 Msps 最终门限**：5 Msps 动态 `uf=0`（495 s）；20.46 Msps 宽带 `uf=0`（377 s，`gain=89.75 dB`，UB482 `used=23/HDOP 0.7`）。这是当前台架（无 GPSDO、USB3 直连）的稳定上限基线。
+- **屏蔽箱 C/N0 饱和与重捕获方差（`M4-2c` 首轮实测，2026-12-02）**：`box_link_cal.py` 在 `80/85/89.75 dB` 实测 GPS L1（used 12，C/N0 44.0 dB-Hz）与 BDS B1I（used 10，C/N0 46.0 dB-Hz）均已**完全饱和（斜率 0 dB/dB）**，且切换增益档位会重启 TX 会话导致 UB482 从零重捕获在 90 s 窗口出现随机超时（「隔档成功」）。因此正式标定线性斜率与起锁门限应使用 **`M12-1` 单会话在线免重启降增益扫频（`85 → 50 dB`）**。
 
 ### 4.2 安全串口操作注意
 - **严禁执行 `CONFIG SIGNALGROUP`、`freset` 或随意 `saveconfig`**：桌面复核 Unicore 官方命令手册确认，`CONFIG SIGNALGROUP` 属于 **Nebulas-IV（UM980/UM982）** 频组指令（且全频组均包含 B3I），在 UB482（Nebulas-II R3.00）上无只读查询且修改会**自动保存并可能重启**，无法回滚，故已**永久禁用**；`freset` 亦会抹除网络/串口配置。全程仅使用 `versiona/config/mask/mode/loglist/antennaa/bestposa` 等只读指令。

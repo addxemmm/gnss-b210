@@ -60,9 +60,10 @@ public:
 
 - `--driver <name>`：指定 SDR 驱动，默认 `uhd`。
   - **已实现（active）**：`uhd`（`UhdB210Sink`，基于 UHD `multi_usrp`）。
-  - **规划中（planned）**：`hackrf`、`bladerf`、`pluto`、`limesdr`、`uhd_x310`。在 `options.cpp`（`validate_options`）及工厂函数 `create_sdr_sink` 中均会明确区分“未实现的规划驱动”与“未知驱动”，并列出当前可用与规划驱动列表。
+  - **规划中（planned）**：`hackrf`（已提供条件编译）、`bladerf`、`pluto`、`limesdr`、`uhd_x310`。在 `options.cpp`（`validate_options`）及工厂函数 `create_sdr_sink` 中均会明确区分“未实现的规划驱动”与“未知驱动”，并列出当前可用与规划驱动列表。
 - `--channel <0|1>`：选择 TX 通道（B210 上 `0 = TX/RX A`、`1 = TX/RX B`，输出计划中打印为 `TX0` / `TX1`）。
 - `--mcr <hz>`：指定主时钟率（如 `40000000`、`40920000`）；`0` 表示沿用驱动默认行为。
+- `--send-frame-size <bytes>` / `--num-send-frames <n>`：UHD USB3 `stream_args` 传输帧参数。**注意 `send_frame_size` 在 UHD 中以字节计**（B210 单帧上限 2040 sc16 + 16 B CHDR = 8176 B），`gnss-tx` 默认 `8192`（live 高采样率由控制面传 `--num-send-frames 4096`）。
 - 信号处理：`main.cpp` 注册 `SIGINT`、`SIGTERM`（`#ifdef SIGTERM`）与 `SIGHUP`（`#ifdef SIGHUP`），收到信号后置位 `g_stop` 触发优雅收尾。
 
 ### 2.3 `UhdB210Sink` 生产实现要点（`src/tx_engine.hpp/.cpp`）
@@ -70,7 +71,7 @@ public:
 1. **打开后硬件序列号二次核验**：`configure()` 调用 `uhd::usrp::multi_usrp::make(opts_.args)` 后立即读取 `get_usrp_tx_info(opts_.channel)` 中的 `mboard_serial`，使用 `serial_is_whitelisted()` 核对通过后才允许配置 MCR、频点、增益与天线。
 2. **定时起流与突发收尾**：首包携带 `start_of_burst = true`、`has_time_spec = true`（`now + start_delay`）；无论正常结束、`SIGINT/SIGTERM/SIGHUP` 中断，还是发生连续 `send()` 超时/异常，都在退出前保证发送零长度 `end_of_burst = true` 数据包，防止硬件停留在载波悬空状态。
 3. **EOB 后异步事件排空**：发送 `end_of_burst` 之后，以 50 ms 上限轮询 `recv_async_msg()`（收到 `EVENT_CODE_BURST_ACK` 后非阻塞排空剩余队列并提前结束），确保尾部的 `UNDERFLOW`、`SEQ_ERROR`、`TIME_ERROR` 事件完整计入 `TxStats`。
-4. **连续流目录安全释放（`FollowDir`）**：`~FollowDir()` 会先关闭当前输入句柄 `in_`，尽力清理未读完的 `current_` 块文件，并 `join()` 所有后台删除线程（不再 `detach()`），避免进程退出时悬挂线程或残留巨型 `/dev/shm` 分块。
+4. **零欠载连续流消费（`FollowDir` / `M9-1b`）**：`FollowDir` 采用**专用预读线程 + 3 s 有界环形缓冲 + 预打开下一块 + 单一回收线程**：UHD 发送热路径只做环形缓冲内存拷贝，**绝不执行 `stat()` / `open()` / 建线程**（进度日志改为 `\n` 并统计 `source_stalls`）。消费完成的 chunk 移入 `free/` 复用目录，配合后端 `posix_fallocate` 预分配与 `gnss-sim --reuse-out` 原地覆写消除 tmpfs 分配抖动；`~FollowDir()` 停止预读与回收线程并 `join()` 后清理未消费文件，避免悬挂线程或 `/dev/shm` 泄漏。
 
 ---
 
@@ -148,3 +149,24 @@ GNSS 主要民用双频点之间的频率间隔远超单颗射频前端的瞬时
 - **避免非整数重采样误差**：GNSS 码片速率以 `1.023 MHz` 为基准（如 B1I `2.046 Mcps`、L1 C/A `1.023 Mcps`、L5 `10.23 Mcps`），而 UHD B210 默认 MCR（`16 MHz`）无法被 `4.092 Msps` 或 `20.46 Msps` 整除。当实际采样率偏离请求值超过 `0.1%` 时会产生伪距/多普勒时间尺度畸变。`gnss-tx` 在 `UhdB210Sink::configure()` 中对 `actual_rate` 与 `--rate` 做 `0.1%` 告警与 `1%` 硬截断，并配合 `--mcr 40000000` / `--mcr 40920000` 保证精确整数分频。
 - **内部 TCXO 限制**：当前 B210 未安装 GPSDO（`clock_source=internal`、`ref_locked=false`），适合功能验证与短中时长 PVT 测试；定量级钟差/速度测试应接入外部 `10 MHz` 恒温参考与 `1 PPS`（注意 B210 上安装 GPSDO 后与外部 10 MHz 输入互斥）。
 - **克隆硬件 FPGA 保护**：BlackSDR B210 mini 克隆设备必须使用校验通过的自定义 FPGA 镜像（MD5 `f8a3511c7a2a5d13ed07a494b49c874e`），任何驱动升级或镜像重写都会被控制面安全门禁拦截并拒绝发射。
+
+---
+
+## 6. 运行时动态增益与 `M6` 双 SDR 扩展契约
+
+### 6.1 运行时在线调增益契约（`M12-1` 规划）
+
+`box_link_cal.py` 首轮测试表明：若每次切增益档都 `stop -> start` 重启会话，UB482 从零重捕获会在 90 s 窗口内产生随机性失配，且 `80–85 dB` 已处于 C/N0 饱和平台区。后续 `M12-1` 按以下最小侵入契约实现不中断射频流的在线调增益：
+
+1. **C++ `SdrSink` 扩展**：在 `SdrSink` 增加虚函数（默认抛未实现或 no-op）：
+   - `virtual bool set_tx_gain(double gain_db)`；
+   - `UhdB210Sink::set_tx_gain(double gain_db)` 校验 `[0.0, 89.75]` 后调用 `usrp_->set_tx_gain(clamped_db, opts_.channel)` 并打印可解析诊断行（例如 `[control] set_tx_gain=<val> dB`）。
+2. **控制通道隔离原则**：新增 `--control-file <path>` 监听简单键值/单行指令（如 `gain=65.5`）或按固定周期（例如每 ~100 ms、但严格**只在 `send()` 间隔/非热点判断之外**或由辅助监听线程写入原子 `std::atomic<double>` 标志）触发 `set_tx_gain()`，**绝不阻塞 UHD 送样主循环，不引入文件枚举/高开销 syscall**。
+3. **控制面与审计**：`POST /api/v1/quick/gain`（传 `{ "gain": <0..89.75>, "session_id"?: ... }`）校验会话存在与 `session_id` 归属后原子写入控制文件，同时更新运行态 `session["gain"]` 并追加写入 `logs/tx_audit.ndjson`，停发收尾后清理控制文件。
+
+### 6.2 `M6` 双 B210 / 双 LO 真双频同步契约（远期）
+
+待第二台 B210（或 X310 双子板）就位后，`M6` 阶段启用真双频同发（如 `L1 1575.42 + L5 1176.45`）：
+- 两台设备共用同一外部 `10 MHz` 参考与 `1 PPS` 触发（`clock_source=external`、`time_source=external`）；
+- 上电后各自 `set_time_next_pps(0.0)` 对齐系统时间零点，并发传入相同的未来 `start_time_spec`；
+- 在单一共视或可拆分基带调度下独立锁定主频 LO 与副频 LO，后端通过多 Sink 会话协同启停，保证 `EOB` 同步退出。

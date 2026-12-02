@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-12-02",
-  "git_baseline": "c81f547",
+  "git_baseline": "e60e3fc",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -626,10 +626,10 @@
     {
       "id": "M8",
       "priority": "P1",
-      "title": "进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 回环校准",
-      "status": "partial",
-      "acceptance": "gnss-sim 支持 --outage 隧道遮挡；dual_rx_report.py 产出 Mi 10 + UB482 双机对比报告；验证 B1I+L1+E1 宽带同发与链路标定",
-      "note": "M8-1/M8-2/M4-2a 已完成；M8-3c 已完成每系统重定时并离线三链 3/3 PASS（B1I 12.6 / GPS 9.4 / GAL 11.2 m）；宽带 20.46 Msps 仍因 tx_engine send_frame_size=2040 字节单位误用+同步读盘存在 uf=8 且 28 通道功率稀释 4.5 dB，转 M9-1b 收口；箱内链路标定改为 M4-2c"
+      "title": "进阶仿真能力与双机对比报告：隧道遮挡重捕 / 宽带 B1I+L1+E1 合播 / 箱内标定",
+      "status": "pass",
+      "acceptance": "gnss-sim 支持 --outage 隧道遮挡；dual_rx_report.py 产出 Mi 10 + UB482 双机对比报告；验证 B1I+L1+E1 宽带同发与链路标定工具",
+      "note": "M8-1/M8-2/M8-3c 已 PASS；M9-1b 解决 20.46 Msps 宽带欠载后实测 uf=0、UB482 used=23 / HDOP 0.7 / ephem GPS12+BDS11+GAL6、Mi 10 旁路 C/N0 45.4，三星座宽带静态已 PASS；箱内标定工具 box_link_cal.py 已建档"
     },
     {
       "id": "M9",
@@ -651,12 +651,26 @@
       "id": "M11",
       "priority": "P1",
       "title": "Wave 10–11 生产加固：会话并发互斥 / 台架一键预检 / 北京 GAL 预设 / 箱内零拆线标定 (M4-2c)",
+      "status": "pass",
+      "acceptance": "backend /quick/start 409 会话锁 + python/bench_preflight.py 预检脚本 + Web 北京 GAL 模板与 409 处理 + python/box_link_cal.py 箱内多频标定",
+      "note": "2026-12-02 交付（7a1d244）：/quick/start 409 session_active + force=true 接管、/quick/stop?session_id= 归属校验（+6 pytest）、bench_preflight.py（131 行单测）、Web「北京·Galileo E1」预设与 409 弹窗接管（58 Vitest）、box_link_cal.py 与 cal/box_link_2548123.{json,md} 建档"
+    },
+    {
+      "id": "M12",
+      "priority": "P1",
+      "title": "Wave 12 产品化与极限验收收官：在线动态增益 / 宽带动态与 GAL 900 s / Web 台架体检与复盘",
       "status": "partial",
-      "acceptance": "backend /quick/start 409 会话锁 + python/bench_preflight.py 预检脚本 + Web 北京 GAL 模板与 409 处理 + python/box_link_cal.py 箱内多频标定（可测 E1-C π A/B）",
-      "note": "2026-12-02 规划立项，消除并发抢占 B210 与 COM5/TCP 5001 盲踩风险，详见 BACKLOG.md M11 / M4-2c"
+      "acceptance": "M12-1 gnss-tx --control-file + /quick/gain + box_link_cal 单会话 85→50 dB 扫频；M12-2 宽带 20.46M 动态 uf=0 + GAL E1 遮挡/900s 满贯；M12-3 Web 台架体检徽标/实时增益/宽带预设/Runs 轨迹复盘；M12-4 scripts/check_all.sh 全栈门禁",
+      "note": "2026-12-02 立项，详见 BACKLOG.md Wave 12 任务书"
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-02",
+      "item": "进度表 rx vs tx 边界可视区分 + Wave 10–11 手册同步 + Wave 12 计划发布",
+      "mode": "文档 + SSOT 渲染",
+      "result": "✅ PROGRESS_TABLE 新增「接收端不支持（灰虚线框）」与「发送端受限 / 单LO受限（紫框）」区分、星座彩色标签、顶部图例与 TX_LIMITED/RX_UNSUPPORTED 筛选，保持零横向滚动；✅ 同步 SDR_ABSTRACTION / SIGNAL_ENGINE_GUIDE / HARDWARE_AND_SAFETY 消除 M9-1b/M9-3/M11 漂移；✅ 结项 M8/M11 并立项 Wave 12（M12-1 在线调增益 → M12-2 宽带动态与 GAL 900 s → M12-3 Web 体检与轨迹复盘 → M12-4 check_all.sh）"
+    },
     {
       "date": "2026-12-02",
       "item": "Wave 10–11 · M9-1b 零欠载 + M9-3 GAL 动态转正 + M11 运维加固 + M4-2c 箱内标定",
@@ -1008,22 +1022,28 @@
   ],
   "next_up": [
     {
+      "id": "M12-1",
+      "priority": "P1",
+      "title": "不中断发射在线调增益 (/quick/gain) 与箱内 85→50 dB 降增益扫频",
+      "detail": "gnss-tx 新增 SdrSink::set_tx_gain + --control-file，控制面提供 POST /api/v1/quick/gain，box_link_cal.py 单会话降增益扫 4 频段曲线。"
+    },
+    {
+      "id": "M12-2",
+      "priority": "P1",
+      "title": "宽带 20.46 Msps 动态真机 + GAL E1 210–230 s 遮挡 / 900 s 高速满贯",
+      "detail": "基于 M9-1b uf=0 完成 Multi Wideband 动态 PVT，并补齐 GAL E1 隧道遮挡与 900 s 高速（可选 E1-C π A/B 与 25M/MCR 50 对比）。"
+    },
+    {
+      "id": "M12-3",
+      "priority": "P2",
+      "title": "Web 台架体检徽标 / 实时增益滑块 / 宽带预设 / Runs 轨迹复盘 + check_all.sh",
+      "detail": "后端聚合 /api/v1/bench/preflight，Console 集成体检胶囊、在线调增益与宽带一键模板，Runs 抽屉解析 truth.csv 轨迹；scripts/check_all.sh 统一门禁。"
+    },
+    {
       "id": "M6",
       "priority": "P4",
-      "title": "双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）",
-      "detail": "QZSS 与 GAL E1 单系统独立定位、L1+L5 双频同发等需新硬件；未购置前暂缓。"
-    },
-    {
-      "id": "M9-3+",
-      "priority": "P2",
-      "title": "GAL 可选加测：210–230 s 遮挡 / 900 s 高速",
-      "detail": "4/4 主星座已全满贯；如需与 GPS/B1I/GLO 对齐长稳档案，可补 GAL 遮挡重捕与 900 s 高速各一轮。"
-    },
-    {
-      "id": "M4-2c+",
-      "priority": "P2",
-      "title": "箱内链路标定补全 4 频段 × 3 增益",
-      "detail": "已建工具与首轮档案；可补 glo_g1 频段与重复轮次以平滑 C/N0 斜率。"
+      "title": "双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件扩展）",
+      "detail": "真双频 L1+L5/B1I+B2I/B3I 与 L1C/B1C/B2a/B2b/独立 QZSS 端到端验证需第二台硬件，未购置前暂缓。"
     }
   ]
 }
