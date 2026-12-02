@@ -20,7 +20,7 @@
 
 ## 🎯 当前状态、设备协议全景矩阵与总计划（Wave 7b → Wave 9）
 
-> **当前基线（2026-12-01 · `068ef42`）**：Rust `276` / Backend `233` / Python `91` / Web `53` + CTest 全绿 · 服务器 `NO_TX` / `/dev/shm 16G`。
+> **当前基线（2026-12-02 · `e84f5db` + Wave 8 收口）**：Rust `277` / Backend `233` / Python `93` / Web `53` + CTest 全绿 · 服务器 `NO_TX` / `/dev/shm 16G`。
 > - **Wave 7a (`8890a51` / `9592a98`) 完成项**：修复宽带 `replan_with_baseband_offset()`（±7.161 MHz 写入 `MsStep.dphase`）与 `metadata_labels()`（`BDS+GPS+Galileo` / `B1I+L1 C/A+E1`）；新增 3 项确定性 Rust 单测；离线复混频 `BDS_B1I` 在 `10.23 / 4.092 Msps` 均 PASS（8 星，3D `11.6 / 11.7 m`）。
 > - **Wave 7a 遗留阻塞的二次复盘根因（100% 定位）**：`GPS_L1CA` 出现 8 星跟踪但 PVT 差 `4.9–7.3 km`、`GAL_E1` 6 星跟踪 `0 PVT` 的直接原因是 [`crates/gnss-cli/src/main.rs`](../../crates/gnss-cli/src/main.rs#L403-L439) 与 [`crates/gnss-core/src/rinex.rs`](../../crates/gnss-core/src/rinex.rs#L268-L362) 中 `--retime` 全文件共用一个 `target`！宽带模式下匹配到 `args.beidou` 选择 `(lsb=8.0, offset=-14.0)`（BDT 网格 `tow = 8k + 14`），导致 **B1I 对齐 0 s 残差 ✅**，而 `8k+14` 永远不可能整除 GPS `16 s`（固定差 `2 s/6 s` → 约 `7.7 km` 轨道误差）或 Galileo `60 s`（最大差 `30 s` → ~100 km 误差 0 PVT）；该单一网格问题同样在非宽带 `Multi L1 (GPS+GAL)` 非 240 s 倍数时刻引入 GPS 隐性误差。
 
@@ -30,11 +30,11 @@
 |---|---|---|---|
 | **GPS L1 C/A** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **全平台静+动+900s+遮挡+爬坡已闭环**（Mi 10 以 HAL 结项） | 已完结（后续仅参与 `Multi L1` / 宽带） |
 | **BeiDou B1I** (1561.098) | GNSS-SDR / UB482 / Mi 10 | ✅ **全平台静+动+900s+遮挡+TTFF+宽带B1I已闭环** | 参与 `M8-3c` 宽带三系统 |
-| **GLONASS G1 C/A** (1602.0) | GNSS-SDR / UB482 / Mi 10 | 🟡 静/走停/TTFF 全 PASS；**UB482 900 s 高速位置 PASS 但 `uf=4`** | **`M9-1`**：消除 `10 Msps` underflow 至 **`uf=0`** 后重跑收官 |
-| **Galileo E1** (1575.42) | GNSS-SDR / UB482 / Mi 10 | 🟡 GNSS-SDR & Mi 10 全 PASS；UB482 仅 `Multi L1` 带起 + 遮挡 PASS | **`M9-2b`**：补一轮 `GAL-only` 动态终判（确认独立 vs 伴随边界） |
-| **Multi L1 (GPS+GAL)** (1575.42) | GNSS-SDR / UB482 / Mi 10 | 🟡 **离线+UB482 动态/遮挡 PASS**；`--retime` 非 240 s 倍数存在隐患 | **`M8-3c`**：每星座独立网格对齐顺带根治 |
-| **Multi L1 (GPS+GAL+QZSS)** (1575.42) | UB482 (#GPSEPHEMA 34/35) / Mi 10 | ⛔ Wave 6 误用内罗毕导致 QZSS 不可见且 0 跟踪 | **`M9-2a`**：改用 **Tokyo (`35.6762, 139.6503, 40`)** 真实收发验证 |
-| **QZSS L1 C/A 单系统** (1575.42) | UB482 (仅解 PRN34/35 星历) / Mi 10 (`eph=0`) | ⛔ 单系统两台硬件均无独立定位；已在 `GPS+QZSS/Multi L1` 路线承接 | 归入 **`M9-2a`** 东京合播验证 |
+| **GLONASS G1 C/A** (1602.0) | GNSS-SDR / UB482 / Mi 10 | ✅ **静/走停/TTFF + 900 s 高速 (`uf=0`) 全闭环**（`M9-1` 2026-12-01 收口） | 已完结 |
+| **Galileo E1** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **终判完成**：GAL-only 可跟踪/解星历但 UB482 **无独立 PVT**（5 Msps `soln=0`；20.46 Msps `OBSVMA=0`）→ 需 GPS 合播带起，合播轮 `used=13 / HDOP 0.9` | 已结项（独立定位归 `M6` 双 LO/新接收机） |
+| **Multi L1 (GPS+GAL)** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ 离线+UB482 动态/遮挡 PASS；`M8-3c` 每星座独立网格已根治 | 已完结 |
+| **Multi L1 (GPS+GAL+QZSS)** (1575.42) | UB482 / Mi 10 | ✅ **东京真机闭环**：静态 `matched 174 / P95 h 7.00 m / 3D 14.01 m`；动态 `matched 327 / P95 1.85 / 3D 19.22`，UB482 同轮 `ephem GPS=8 + GAL=3 + QZS=3`、`used 13` | 已完结（`M9-2a`） |
+| **QZSS L1 C/A 单系统** (1575.42) | UB482 / Mi 10 (`eph=0`) | 🟡 单系统两台硬件仍无独立定位；**合播路线已闭环**（`#OBSVMA` PRN34/35/36 + 持续 PVT） | 单系统归 `M6` |
 | **Multi Wideband (B1I+L1+E1)** (1568.259) | 离线 3 链 / UB482 / Mi 10 旁路 | 🟡 `M8-3b` 已通 B1I (`11.6 m`)；GPS/GAL 阻塞于 `--retime` 单网格冲突 | **`M8-3c` + `M9-1`**：修网格 → 过离线 3/3 → `20.46/25 Msps uf=0` 真发 |
 | **GPS L2C / BDS B2I / BDS B3I / GAL E5b / GLO G2** | GNSS-SDR PASS；UB482 需双 LO 同发或伴随；Mi 10 不支持 | 🟡 **Wave 6 实证单 B210 单发/gain 85 交接 0 观测**（仅 `G1→G2` 曾出 7 星） | **`M4-2b`**：完成 B210 全 8 频段物理回环校准；双发真机归 **`M6`** |
 | **GPS L5 / GAL E5a / BDS B2a** (1176.45) | GNSS-SDR PASS；UB482 不支持；Mi 10 需 L1+L5 双 LO 辅助 | 🟡 GNSS-SDR 已测（L5/E5a）；单 B210 共 LO 物理无法与 L1 同发 | **`M4-2b`**：1176.45 MHz 物理回环校准；双机验证归 **`M6`** |
@@ -42,10 +42,10 @@
 
 ### Wave 7b → Wave 9 执行顺序（Next Up）
 
-1. **`[M8-3c · P0 · 先离线后真发]`** 修复多星座 `--retime` 每系统独立量化网格 (`rinex.rs` + `gnss-cli/src/main.rs`) → 过离线 GNSS-SDR ±7.161 MHz 下变频三链 (`BDS_B1I`、`GPS_L1CA`、`GAL_E1`) 3/3 PVT ≤ 100 m → 配合 `M9-1` 做真发验收 UB482 + Mi 10 旁路。
-2. **`[M9-1 · P1 · 真发性能与稳定性闭环]`** 调优 `10–25 Msps` TX 零欠载 (`cpp/gnss-tx` UHD/FollowDir + `gnss-synth` 流式线程上限) → 真实复测 **GLO G1 900 s (`10 Msps`, `uf=0`)** 与 **宽带 `20.46/25 Msps` (`uf=0`)** + 链路模式增益治理（`85/89.75 dB` 屏蔽箱 vs `45 dB` 近场）。
-3. **`[M9-2 · P1 · 当前设备剩余协议真发收官]`** **Tokyo `Multi L1 (GPS+GAL+QZSS)`** 实发闭环 + **UB482 `GAL-only` 动态对照终判**。
-4. **`[M4-2b · P2 · 用户确认接线后执行]`** `TX0 → ≥40 dB 固定衰减 + DC Block → RX0` 运行 8 频段回环校准（覆盖全 1176–1602 MHz 射频端口，收官单 B210 射频物理端口认证）。
+1. ✅ **`[M8-3c · 已完成 96e0f52]`** 每星座独立 `--retime` 网格；离线三链 3/3（B1I 12.6 / GPS 9.4 / GAL 11.2 m）。
+2. 🟡 **`[M9-1 · 部分完成 f69832e/ab8cad4/622beb3]`** GLO G1 900 s（10 Msps）`uf=0` PASS；**残留**：5 Msps 动态 `uf=1–3`、宽带 `20.46 Msps uf=8–16` 且 UB482 无可解 PVT，需继续治理（本卡保持 P0）。
+3. ✅ **`[M9-2 · 已完成 2026-12-02]`** 东京 `Multi L1 (GPS+GAL+QZSS)` 静态+动态真机闭环（QZSS PRN34/35/36 + PVT）；UB482 `GAL-only` 终判＝**需 GPS 合播带起**。
+4. **`[M4-2b · P2 · 等待方法确认]`** 用户确认台架为「USRP 与接收机同在屏蔽箱」，不做 `TX0 → ≥40 dB + DC Block → RX0` 回环；dry-run 与安全锁已验证，`--execute` 未执行。需重新定义箱内链路校准方法后再收官。
 5. ✅ **`[M10-1 / M10-2 / M10-3 · 已交付 7178ddb]`** 一键实验场景模板、链路增益模式开关、`climb_m` + 剖面预览、`Multi L1` QZSS 控件修复、`/dev/shm` 与实时 `underflows` 遥测、自动轮询日志抽屉、地图实时轨迹光标、`Console.tsx` 模块拆解与 1080p 视觉精修（Web 53 单测 + build 通过）。
 6. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + PocketSDR / UM980。
 
@@ -121,25 +121,29 @@
 
 ---
 
-### `M9-2` · 当前设备剩余协议真发收官（东京 QZSS 合播 + UB482 GAL-only 对照）（P1）
+### `M9-2` · 当前设备剩余协议真发收官（东京 QZSS 合播 + UB482 GAL-only 对照）（✅ 已完成 2026-12-02）
 
-- **`M9-2a` · 东京场景 `Multi L1 (GPS+GAL+QZSS)` 真实收发验证**：
-  - 使用 **`35.6762, 139.6503, 40`（Tokyo）**（先 `--dry-run` 确认星历中有 ≥1–3 颗仰角 >15° 健康 QZSS PRN，尽量不依赖 `--qzss-ignore-health`；对比加/不加差异）；
-  - `1575.42 MHz`、`5.0 Msps / 40 MHz`、`gain=85 dB`、`loop=true`、`reset + 70 s` 预热，`urban_stop_and_go` 或静态 180 s + 动态 450 s；
-  - **验收**：UB482 捕获并解出 QZSS（`#GPSEPHEMA` PRN 34/35 / `$GQGSV` / 持续定位 `matched >= 200` / `uf=0`），Mi 10 `phone_sidecar.py` 见到 GPS + GAL + QZS 三星座（写入 `dual_rx_report.py` 归档）。
-- **`M9-2b` · UB482 `Galileo E1 only` 动态对照（终判收口）**：
-  - 在 `gain=85 dB` + `reset + 70 s` 预热下，分别用 `5.0 Msps / 40 MHz` 与 `20.46 Msps / 40.92 MHz`（若 `M9-1` 已达 `uf=0`）测一轮纯 GAL E1 动态 (`urban_stop_and_go`)；
-  - 若跟踪/定位 PASS，则将 `gal_e1.ub482.dynamic` 升为 `pass`；若仍 `OBSVMA=0`，按 2 次止损正式在 `status.json` 结项：`GAL E1 在 UB482 上需 GPS+GAL 合播带起`。
+- **`M9-2a` · 东京场景 `Multi L1 (GPS+GAL+QZSS)` 真实收发验证**：✅ **PASS**
+  - 东京 `35.6762, 139.6503, 40`、`1575.42 MHz`、`5.0 Msps / 40 MHz`、`gain=85 dB`、`loop=true`、`reset + 70 s` 预热。
+  - dry-run：QZSS 6 颗可见（194/196/199/200 仰角 40.5–64.7°）；strict 与 `--qzss-ignore-health` **通道集完全相同**（strict 触发台架兜底 `using 6`），本场景不需要该开关。
+  - 静态 180 s（`s_042228`）：`matched 174`、P50 2.32 m、**P95 7.00 m / 3D 14.01 m**、速度 0.011 m/s；`#OBSVMA` QZSS PRN 34/35/36 = 170/174/128；Mi 10 旁路 **GPS 8 / GAL 4 / QZS 3**（C/N0 45.5）。
+  - 动态 `urban_stop_and_go` 400 s（`s_011625` 收口）：`used 13 / HDOP 0.9`，`ephem GPS=8 + GAL=3 + QZS=3`，**matched 327**、位移 1061.8 m、**P95 1.85 m / 3D 19.22 m**、速度 0.74 m/s；`dual_rx_report.py` Overall **PASS**。
+  - 未达项：`underflows` 静态 2 / 动态 1（两次尝试均 1），归 `M9-1`。
+- **`M9-2b` · UB482 `Galileo E1 only` 动态对照**：✅ **终判完成**
+  - 5.0 Msps：跟踪 4 星、`GALEPHEMA=4`、`$GAGSV` GAL=4、C/N0 max 47.0，但 `BESTPOSA=INSUFFICIENT_OBS/NONE (svs=4, soln=0)` → **无 PVT**。
+  - 20.46 Msps：`uf=16`，`OBSVMA=0`、`GALEPHEMA=0`。
+  - 结项：`GAL E1 在 UB482 上可独立跟踪/解星历，但定位必须由 GPS（合播）带起`；`status.json` `gal_e1.ub482.dynamic = fail`（伴随依赖），合播路径已由 `M9-2a` 证明稳定。
 
 ---
 
-### `M4-2b` · B210 TX→RX 全 8 频段传导回环物理校准（P2 · 需用户亲手接线确认）
+### `M4-2b` · B210 TX→RX 全 8 频段传导回环物理校准（P2 · 等待方法确认，未执行）
 
 - **前置硬条件**：用户亲手确认 **`B210 TX0 → ≥40 dB 固定衰减 + DC Block → B210 RX0`** + FPGA MD5 校验通过 (`f8a3511c7a2a5d13ed07a494b49c874e`)；先 `--dry-run` 再执行：
   ```bash
   python python/loopback_cal.py --execute --confirm-attenuated-loopback --out-json cal/b210_2548123.json
   ```
-- **意义**：对单台 B210 共本振或无对应硬件接收机覆盖的频段（`1176.45`、`1207.14`、`1227.60`、`1246.0`、`1268.52` 以及主频 `1561.098 / 1575.42 / 1602.0 MHz`），完成真实 B210 射频端口输出功率平坦度（dBFS）、SNR 与 TCXO 频偏（ppm）物理实测闭环（`cal/*.json` 按红线不入库，结论写入 `EVIDENCE_LOG.md` 与 `HARDWARE_AND_SAFETY.md`）。
+- **2026-12-02 状态**：已跑默认 dry-run（8 频段：1176.45 / 1207.14 / 1227.60 / 1246.0 / 1268.52 / 1561.098 / 1575.42 / 1602.0 MHz，`fs 2 Msps`、`tx 35 / rx 35 / att 20`）；`--execute` 未带确认时 **REFUSED exit=2**（未触碰 USRP）。用户说明现台架为「USRP 与接收机同在屏蔽箱」，**不做 TX0→RX0 物理回环** → 本卡保持 `pending`，需另行定义箱内链路校准方法（整链观测 ≠ 射频端口校准）。
+- **意义**：对单台 B210 共本振或无对应硬件接收机覆盖的频段，完成真实 B210 射频端口输出功率平坦度（dBFS）、SNR 与 TCXO 频偏（ppm）物理实测闭环（`cal/*.json` 按红线不入库，结论写入 `EVIDENCE_LOG.md` 与 `HARDWARE_AND_SAFETY.md`）。
 
 ---
 

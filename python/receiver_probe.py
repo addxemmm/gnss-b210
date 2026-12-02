@@ -140,6 +140,9 @@ class NmeaFix:
     hdop: float | None
     speed_mps: float | None
     course_deg: float | None
+    # GGA altitude is orthometric (MSL); truth.csv altitudes are ellipsoidal.
+    # Keep the converted height for scoring while `alt` stays MSL for display.
+    alt_ell: float | None = None
 
     @property
     def valid(self) -> bool:
@@ -165,6 +168,7 @@ class NmeaSummary:
     cn0: list[float] = field(default_factory=list)
     gst_rms: float | None = None
     rmc_status: str | None = None
+    geoid_sep: float | None = None
     fix_samples: list[NmeaFix] = field(default_factory=list)
 
     @property
@@ -240,6 +244,7 @@ def _build_fix_samples(
                 hdop=epoch.get("hdop"),
                 speed_mps=epoch.get("speed_mps"),
                 course_deg=epoch.get("course_deg"),
+                alt_ell=epoch.get("alt_ell"),
             )
         )
     return samples
@@ -284,6 +289,18 @@ def summarize_nmea(
             lat = _lat(fields[2], fields[3])
             lon = _lat(fields[4], fields[5])
             alt = _float(fields[9])
+            # GGA field 11 is the geoid separation (N): h = H + N.  truth.csv
+            # altitudes are WGS84 ellipsoidal, so keep both forms.
+            geoid_sep = _float(fields[11]) if len(fields) > 11 else None
+            if geoid_sep is not None and abs(geoid_sep) < 120.0:
+                summary.geoid_sep = geoid_sep
+            else:
+                geoid_sep = None
+            alt_ell = (
+                alt + geoid_sep
+                if alt is not None and geoid_sep is not None
+                else None
+            )
             if q >= 1 or (summary.lat is None and lat is not None):
                 summary.lat = lat if lat is not None else summary.lat
                 summary.lon = lon if lon is not None else summary.lon
@@ -298,6 +315,7 @@ def summarize_nmea(
                         lat=lat,
                         lon=lon,
                         alt=alt,
+                        alt_ell=alt_ell,
                         quality=q,
                         used=int(used or 0),
                         hdop=hdop,
@@ -696,6 +714,11 @@ def cmd_ub482(args: argparse.Namespace) -> int:
             f"position={summary.lat:.8f},{summary.lon:.8f},"
             f"{summary.alt if summary.alt is not None else 0.0:.2f} m"
         )
+        if summary.geoid_sep is not None and summary.alt is not None:
+            print(
+                f"ellipsoidal altitude={summary.alt + summary.geoid_sep:.2f} m "
+                f"(geoid sep {summary.geoid_sep:.2f} m; truth.csv is ellipsoidal)"
+            )
     gsv = ", ".join(
         f"{system}={len(prns)}" for system, prns in sorted(summary.gsv.items())
     )
@@ -827,6 +850,12 @@ def cmd_ub482(args: argparse.Namespace) -> int:
                 "lat": summary.lat,
                 "lon": summary.lon,
                 "alt": summary.alt,
+                "geoid_sep": summary.geoid_sep,
+                "alt_ellipsoidal": (
+                    summary.alt + summary.geoid_sep
+                    if summary.alt is not None and summary.geoid_sep is not None
+                    else None
+                ),
                 "gsv": {k: sorted(v) for k, v in summary.gsv.items()},
                 "cn0_max": summary.cn0_max,
                 "cn0_avg": summary.cn0_avg,
@@ -1246,7 +1275,12 @@ def compare_nmea_truth(
         if truth is None:
             continue
         east, north, up, dist3d = enu_error(
-            fix.lat, fix.lon, fix.alt or 0.0, truth.lat, truth.lon, truth.alt
+            fix.lat,
+            fix.lon,
+            fix.alt_ell if fix.alt_ell is not None else (fix.alt or 0.0),
+            truth.lat,
+            truth.lon,
+            truth.alt,
         )
         horizontal = math.hypot(east, north)
         horizontals.append(horizontal)

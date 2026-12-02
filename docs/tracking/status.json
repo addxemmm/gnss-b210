@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-01",
-  "git_baseline": "ab8cad4",
+  "updated_at": "2026-12-02",
+  "git_baseline": "e84f5db",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -11,7 +11,7 @@
   "test_counts": {
     "rust": 277,
     "backend": 233,
-    "python": 91,
+    "python": 93,
     "web": 53
   },
   "signals": [
@@ -158,8 +158,8 @@
       "ub482": {
         "static": "fail",
         "static_note": "5/20M 解星历 / OBS=0",
-        "dynamic": "partial",
-        "dynamic_note": "Multi L1 合播稳定带起（GAGSV 3 星/used 15，210–230 s 遮挡 reacq 2.0 s / P95 1.78 m）；GAL-only 动态可选"
+        "dynamic": "fail",
+        "dynamic_note": "GAL-only 终判：5.0 Msps 跟踪 4 星/解 4 条 GALEPHEMA/C-N0 max 47，但 soln=0、无 PVT；20.46 Msps OBSVMA=0（uf=16）→ 需 GPS 合播带起"
       },
       "phone": {
         "static": "pass",
@@ -167,8 +167,8 @@
         "dynamic": "pass",
         "dynamic_note": "600s 1.0m · 走停 3.8m · 900s 2.2m"
       },
-      "summary": "Mi 10 全通过；GNSS-SDR 静/动 PASS；Multi L1 让 UB482 稳定跟踪 GAL E1 并过 210–230 s 遮挡重捕 (reacq 2.0 s / P95 1.78 m)",
-      "next_action": "M8-3b 宽带三系统合播 + M9-2 可选 GAL-only 动态对照"
+      "summary": "Mi 10 与 GNSS-SDR 全 PASS；UB482 单独 GAL E1 可跟踪但不定位（soln=0），Multi L1 合播下 used 13 / HDOP 0.9 稳定出解",
+      "next_action": "独立定位归 M6（双 LO/新接收机）；合播路径已闭环"
     },
     {
       "index": 6,
@@ -497,10 +497,10 @@
         "dynamic_note": "无接收链"
       },
       "ub482": {
-        "static": "fail",
-        "static_note": "55/120 s 预热仍 0 观测（QZS eph=0）",
-        "dynamic": "na",
-        "dynamic_note": "待静态"
+        "static": "partial",
+        "static_note": "单系统无独立 PVT；东京 Multi L1 合播静态 #OBSVMA PRN34/35/36=170/174/128 + PVT",
+        "dynamic": "partial",
+        "dynamic_note": "东京合播动态 PRN34/35/36=333/325/41，matched 327 / P95 1.85 m / 3D 19.22 m"
       },
       "phone": {
         "static": "fail",
@@ -508,8 +508,8 @@
         "dynamic": "fail",
         "dynamic_note": "单系统未适配"
       },
-      "summary": "UB482 在 #GPSEPHEMA 中解码 PRN 34/35 (194/195)，无 OBSVMA；Mi 10 见 5 星 C/N0 49.8 但 eph=0；Wave 6 误用内罗毕无健康 QZSS",
-      "next_action": "M9-2: 改用东京场景 (35.6762, 139.6503) 测 Multi L1 (GPS+GAL+QZSS) 合播"
+      "summary": "东京 Multi L1 (GPS+GAL+QZSS) 合播闭环：UB482 解出 PRN34/35/36 星历与观测并持续 PVT；Mi 10 静态旁路见 QZS 3 星；单系统两台硬件仍无独立定位",
+      "next_action": "单系统归 M6；合播路线 M9-2a 已完成"
     }
   ],
   "milestones": [
@@ -583,7 +583,7 @@
       "title": "Wave 7b–8 协议全闭环：高采样率零欠载 (10–25 Msps) / GLO 900 s / 东京 QZSS 合播 / GAL-only 对照",
       "status": "partial",
       "acceptance": "M8-3c 宽带三链离线与真发闭环；M9-1 消除 10–25 Msps uf>0 并复测 GLO 900 s uf=0；M9-2 完成东京 GPS+GAL+QZSS 合播与 GAL-only 对照",
-      "note": "覆盖单台 B210 + UB482 + Mi 10 支持的全部剩余可真实收发协议；详见 docs/tracking/BACKLOG.md"
+      "note": "M8-3c 每星座独立 retime 3/3 PASS；M9-1 GLO G1 900 s（10 Msps）uf=0 PASS，但 5 Msps 动态仍 uf=1–3、宽带 20.46 Msps uf=8–16；M9-2a 东京 Multi L1 (GPS+GAL+QZSS) 静态/动态真机闭环（QZSS PRN34/35/36 + PVT，静态 P95 7.00/3D 14.01 m，动态 P95 1.85/3D 19.22 m）；M9-2b GAL-only 终判=需 GPS 合播带起；M4-2b 待方法确认"
     },
     {
       "id": "M10",
@@ -595,6 +595,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-02",
+      "item": "Wave 8 · M9-2 东京 QZSS 合播闭环 + GAL-only 终判 + 高程基准修复",
+      "mode": "真发（5.0/20.46 Msps）+ 离线评分",
+      "result": "✅ 东京 Multi L1 (GPS+GAL+QZSS) 静态 PASS（matched 174、P95 h 7.00/3D 14.01 m、QZSS PRN34/35/36 观测 170/174/128）；动态 PASS（used 13、ephem GPS8+GAL3+QZS3、matched 327、P95 1.85/3D 19.22 m），dual_rx_report Overall PASS；✅ GAL-only 终判：5 Msps 跟踪 4 星但 soln=0、20.46 Msps OBSVMA=0 → 需 GPS 合播带起；🔧 receiver_probe 增加 GGA geoid separation 换算（东京 36.83 m），修复 3D 门禁假差，Python 93 单测；🟡 5 Msps 静态/动态 uf=2/1、GAL 5M uf=3、20.46M uf=16，归 M9-1；⏸ M4-2b 仅 dry-run（用户确认箱内不接 TX0→RX0 回环）"
+    },
     {
       "date": "2026-12-01",
       "item": "Wave 7b · M8-3c 三链闭环 + M9-1 GLO 900 s uf=0",
@@ -924,20 +930,20 @@
     {
       "id": "M9-1b",
       "priority": "P0",
-      "title": "宽带 20.46 Msps 真发仍 uf=8 且 UB482 无 PVT",
-      "detail": "Mi 10 旁路已见 BDS+GPS+GAL，说明 RF 存在；需查 UB482 前端/带宽与 20.46 Msps 生成-发射竞争，先稳定 uf=0 再复测三星座锁定。"
+      "title": "5 Msps 轨迹分块与 20.46 Msps 宽带零欠载",
+      "detail": "5 Msps 动态两轮仍 uf=1（静态 2、GAL-only 5M 3），20.46 Msps GAL-only uf=16 且 UB482 0 观测；需定位轨迹分块重规划交界的单次欠载，并复测宽带 20.46/25 Msps uf=0 后再判 UB482 三星座 PVT。"
     },
     {
-      "id": "M9-2",
-      "priority": "P1",
-      "title": "东京 QZSS 合播与 GAL-only 动态收口",
-      "detail": "M9-1 通过后按东京场景验证 Multi L1 (GPS+GAL+QZSS)，并完成 UB482 GAL-only 动态终判。"
+      "id": "M4-2b",
+      "priority": "P2",
+      "title": "箱内链路校准方法确认（原 TX0→RX0 回环不适用）",
+      "detail": "用户确认 USRP 与接收机同在屏蔽箱、不接 TX0→≥40 dB→RX0；dry-run 与安全锁已验证，需定义箱内 B210→UB482/Mi 10 的功率/频偏/SNR 观测协议后再收官 8 频段认证。"
     },
     {
-      "id": "M9-2 / M4-2b",
-      "priority": "P1",
-      "title": "东京 QZSS 合播、GAL-only 对照与 8 频段回环校准",
-      "detail": "M9-2 改用东京 (35.6762, 139.6503) 实测 GPS+GAL+QZSS 并终判 GAL-only；M4-2b 在 ≥40 dB 衰减回环确认后完成 8 频段物理端口校准。"
+      "id": "M6",
+      "priority": "P4",
+      "title": "双 LO / 第二台 SDR / PocketSDR / UM980（远期）",
+      "detail": "QZSS 与 GAL E1 单系统独立定位、L1+L5 双频同发等需新硬件；未购置前暂缓。"
     }
   ]
 }

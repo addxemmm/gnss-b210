@@ -89,6 +89,59 @@ def test_summarize_nmea_merges_gga_and_rmc_epoch():
     assert first.alt == pytest.approx(50.0)
 
 
+def test_gga_geoid_separation_converts_msl_to_ellipsoidal_altitude():
+    when = datetime(2026, 12, 1, 4, 21, 0, tzinfo=UTC)
+    body = (
+        f"GNGGA,{when:%H%M%S}.00,3540.5724,N,13939.0195,E,1,10,1.2,"
+        "-10.95,M,36.83,M,,"
+    )
+    summary = receiver_probe.summarize_nmea(_nmea(body), 1.0)
+    assert summary.geoid_sep == pytest.approx(36.83)
+    fix = summary.fix_samples[0]
+    assert fix.alt == pytest.approx(-10.95)
+    assert fix.alt_ell == pytest.approx(-10.95 + 36.83)
+
+
+def test_truth_scoring_uses_ellipsoidal_altitude(tmp_path):
+    """Tokyo geoid separation must not inflate the 3-D gate by ~37 m."""
+    start = datetime(2026, 12, 1, 4, 21, 0, tzinfo=UTC)
+    nmea = tmp_path / "tokyo.nmea"
+    truth = tmp_path / "truth.csv"
+    report = tmp_path / "tokyo.json"
+    positions = [(35.6762, 139.6503) for _ in range(5)]
+    lines = []
+    for index in range(5):
+        when = datetime.fromtimestamp(start.timestamp() + index, tz=UTC)
+        lat_dm, lat_hemi = _dm(35.6762)
+        lon_dm, _ = _dm(139.6503)
+        lon_hemi = "E"
+        body = (
+            f"GNGGA,{when:%H%M%S}.00,{lat_dm},{lat_hemi},{lon_dm},{lon_hemi},"
+            "1,10,1.2,13.17,M,36.83,M,,"
+        )
+        lines.append(_nmea(body))
+        lines.append(_rmc(when, 35.6762, 139.6503, 0.0))
+    nmea.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _write_truth(truth, start, positions, 0.0)  # truth altitude is 50 m ellipsoidal
+
+    rc = receiver_probe.main(
+        [
+            "ub482",
+            "--replay",
+            str(nmea),
+            "--truth",
+            str(truth),
+            "--min-matched",
+            "5",
+            "--json-out",
+            str(report),
+        ]
+    )
+    assert rc == 0
+    score = json.loads(report.read_text(encoding="utf-8"))["truth"]
+    assert score["p95_3d_m"] <= 2.0
+
+
 def test_summarize_nmea_anchors_missing_date_and_rolls_over_midnight():
     anchor = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
     late = datetime(2026, 6, 1, 23, 59, 59, tzinfo=UTC)

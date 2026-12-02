@@ -4,6 +4,69 @@
 
 ---
 
+## -0.1 2026-12-02 Wave 8 · M9-2 东京 QZSS 合播真机闭环 + UB482 GAL-only 终判 + M4-2b 回环门禁
+
+> 全程 `gain=85 dB`、`loop=true`、`stream_storage=shm`、每轮 `reset` + 70 s 预热，结束后 `quick/stop` 并确认 `NO_TX`。
+> 服务器基线 `e84f5db`（含 `M8-3c` 每系统 retime + `M9-1` TX 缓冲/线程上限），B210 `serial=2548123`，UB482 `COM5@115200`，Mi 10 `e03e3272`。
+
+### -0.1.1 东京 `Multi L1 (GPS+GAL+QZSS)` dry-run（ZERO RF）
+
+| 星座 | 通道 | PRN（仰角° / 方位°） |
+|---|---|---|
+| GPS L1 C/A | 8 | 26 (73.1/324.0)、31 (60.9/15.9)、28 (48.2/65.0)、16 (47.1/244.1)、32 (31.4/149.9)、29 (25.4/53.3)、3 (23.6/279.4)、4 (16.8/319.7) |
+| **QZSS L1 C/A** | **6** | **194 (64.7/108.8)、196 (55.9/168.8)、199 (53.2/169.4)、200 (40.5/229.2)**、201 (14.3/104.1)、195 (8.1/161.3) |
+| Galileo E1 | 6 | 29、27、21、7、19、30（17.1–85.1°） |
+
+- `gnss-sim` 在 `strict`（不加 `--qzss-ignore-health`）下先只选出 **1 颗健康** QZSS 记录，随后触发 `build_qzss_channels` 的台架兜底（`warning: only 1 healthy QZSS L1 C/A record(s); using 6 for bench simulation`），并在电文中强制 health=0；`ignore` 模式直接 6 颗。**两种模式最终 26 通道逐通道相同**，故本场景该开关不改变输出。
+- 星历 health 位对 6 颗中的 5 颗置位属广播文件常态，**不能据此判定 QZSS 不可用**；`toe % 16 = 0`（GPS/QZSS）、`% 60 = 0`（GAL）确认每系统网格修复生效。
+
+### -0.1.2 东京静态 180 s 真发（`s_042228`）
+
+| 侧 | 结果 |
+|---|---|
+| TX | 5.0 Msps / MCR 40 MHz，`tx_sent_s=317.8`，**`underflows=2`**（~38 s 首个 chunk 边界，`send_timeouts=2` 于停止瞬间） |
+| UB482 | `GGA quality=1 / GSA fix=3 / used=11 / visible=8 / HDOP 1.2`，`BESTPOSA=SOL_COMPUTED`，`OBSVMA_max=13`，C/N0 max 43.0 / avg 42.5，GST RMS 3.07 m |
+| QZSS 观测 | `#OBSVMA` PRN **34 = 170、35 = 174、36 = 128** 历元（共 251）；`#GPSEPHEMA` 解出 **34/35/36** |
+| GAL | `GALEPHEMA=0`（本轮 251 s 未带起 GAL） |
+| 真值（修高程基准后） | matched 174，P50 **2.32 m**，P95 **7.00 m**，P95 3D **14.01 m**，速度 RMSE 0.011 m/s → PASS |
+| Mi 10 | `rf_effective=true`，C/N0 med 44.8 / max 45.5，visible 16：**GPS 8 / GAL 4 / QZS 3** / BDS 1（`used=0` 属 HAL 限制） |
+
+### -0.1.3 东京城市走停动态（`urban_stop_and_go`，400 s/轮）
+
+| 轮次 | TX / `uf` | UB482 | 真值评分 |
+|---|---|---|---|
+| `s_010604`（dynamic4） | 489.3 s / **1** | 371 历元，used 11，HDOP 1.0，`OBSVMA_max=14`，QZSS 34/35/36 = 371/138/305，非 GAL | matched 371，位移 1061.8 m，P50 0.97，**P95 1.68 / 3D 14.43**，速度 0.71 m/s |
+| `s_011625`（dynamic5） | 497.3 s / **1** | 430 历元，used **13**，visible 11，HDOP 0.9，`OBSVMA_max=15`，**ephem GPS=8 + GAL=3 + QZS=3** | matched 327，位移 1061.8 m，P50 1.70，**P95 1.85 / 3D 19.22**，速度 0.74 m/s |
+
+- `dynamic5` 为收口轮：`#OBSVMA` 同时含 GPS 8 颗 + **GAL PRN 3/5（227/246 历元）** + **QZSS PRN 34/35/36（333/325/41）**；`$GAGSV,1,1,01,05,64,084,46`（E1 PRN05，仰角 64°，C/N0 46）。
+- **结论**：单 B210 `1575.42 MHz` 合播下，UB482 可同时锁定 GPS + Galileo + QZSS 并持续 PVT（`matched ≥ 327`，P95 h ≤ 1.85 m），Mi 10 旁路在静态轮见到三星座。
+- `dual_rx_report.py`：Overall **PASS**（UB482 matched 327 / P95 1.85 / 3D 19.22 / 速度 0.739；Mi 10 45.5 dB-Hz / BDS+GAL+GPS+QZS）。
+
+### -0.1.4 UB482 `GAL-only` 动态终判（`M9-2b`）
+
+| 轮次 | TX / `uf` | UB482 结果 | 结论 |
+|---|---|---|---|
+| GAL E1 only，5.0 Msps | 497.3 s / **3** | **跟踪到 4 星**（`GALEPHEMA=4`、`$GAGSV` GAL=4、C/N0 max **47.0** avg 43.8、`OBSVMA_max=4`），但 `BESTPOSA=INSUFFICIENT_OBS/NONE (svs=4, soln=0)`、`GGA quality=0`、**无 PVT** | 跟踪/解星历可，定位不可 |
+| GAL E1 only，20.46 Msps | 497.1 s / **16** | `OBSVMA_max=0`、`GALEPHEMA=0`、GSV 0 星（`ephem=[GPS=32]` 为 NVM 缓存） | 完全未锁定 |
+
+- **正式结项**：`GAL E1` 在 UB482 上**可独立跟踪但不具备独立定位能力**，必须由 GPS（或 `GPS+GAL` 合播）带起；`gal_e1.ub482.dynamic` 记为 `fail`（伴随依赖），`M9-2a` 合播轮已证明伴随路径稳定（`used 13 / HDOP 0.9`）。
+- 两轮均未达 `uf=0`（3 / 16），20.46 Msps 的 16 次欠载是 UB482 完全失锁的直接可疑因素，归 `M9-1` 宽带欠载治理。
+
+### -0.1.5 `M4-2b` 回环校准门禁（未执行，仅 dry-run）
+
+- `python python/loopback_cal.py` → 8 频段 dry-run 计划（1176.45 / 1207.14 / 1227.60 / 1246.0 / 1268.52 / 1561.098 / 1575.42 / 1602.0 MHz，`fs 2 Msps`、`tx 35 / rx 35 / att 20`）。
+- `--execute` 未带 `--confirm-attenuated-loopback` → **REFUSED，exit=2**（未触碰 USRP）。
+- 用户确认现台架为「USRP 与接收机同在屏蔽箱」，**不做 `TX0 → ≥40 dB + DC Block → RX0` 物理回环**；因此本卡保持 `pending`，需重新定义方法（箱内 B210→UB482 属整链路观测，不等同射频端口校准）。
+
+### -0.1.6 本轮台架故障与恢复记录（可复用）
+
+1. **并发会话抢占 B210**：04:36:06 另一会话在同一台 B210 起 `GLONASS G1` 会话，后端单会话互斥把在发 TX 挤停（本轮仅发 14.5 s、`uf=1`）；随后收尾 `quick/stop` 又停掉对方仍在生成阶段的会话（无射频影响）。**教训**：多 Agent 共用台架时必须先独占确认，`quick/stop` 停的是"当前会话"而非"我的会话"。
+2. **UB482 `COM5` 全静默**：`reset` 后仍 0 字节、`VERSIONA/MODE/CONFIG` 无回显，端口仍被 Prolific 正常枚举 → **`reset` 无法恢复，必须物理断电重插**；恢复后 `#VERSIONA,9` + NMEA 正常。另发现残留 `ub482_cli_win.py --client 192.168.100.237:5001` 长期占用 TCP 5001/5002（单客户端），会遮挡备用采集通道。
+3. **B210 掉 USB**：台架断电重插后 `uhd_find_devices` 一度为空，`gnss-tx` 报 `LookupError: No devices found`；重新枚举后同一命令即可正常起播。**教训**：断电重插后先跑 `uhd_find_devices` 再开播。
+4. **5 Msps 动态仍未 `uf=0`**：两轮均为 `uf=1`（静态 2），GAL-only 5M 为 3、20.46M 为 16。轨迹分块重规划时仍有单次欠载，`M9-1` 需继续治理。
+
+---
+
 ## -0.2 2026-12-01 Wave 7b · M8-3c 每系统重定时 + 宽带三链 3/3 + M9-1 调优（`NO_TX` 离线段）
 
 ### -0.2.1 `--retime` 根因与修复

@@ -129,6 +129,7 @@ python python\receiver_probe.py ub482 --serial COM5 --seconds 120 --cold-reset `
 ```
 
 - `--json-out` 的 `truth` 字段：`matched`、`displacement_m`、`p50_horizontal_m`、`p95_horizontal_m`、`max_horizontal_m`、`last_horizontal_m`、`p95_3d_m`、`last_3d_m`、`speed_rmse_mps`、`max_speed_error_mps`、`outage_gap_epochs`、`reacq_s`，以及逐门禁 `gates`。
+- **高程基准**：`GGA` 高度是 MSL，`truth.csv` 是 WGS84 椭球高。`receiver_probe.py` 自 2026-12-02 起读取 `GGA` 第 12 字段（geoid separation `N`）并按 `h = H + N` 换算后再评分，报告同时给出 `nmea.alt`（MSL）、`nmea.geoid_sep`、`nmea.alt_ellipsoidal`。跨地域（如东京 `N ≈ 36.8 m`）务必用该换算，否则 3D 门禁会虚增约 `N` 米。
 - 门禁：`matched ≥ --min-matched`、`displacement_m ≥ --min-displacement-m`、`P95 h ≤ 15 m`（`--p95-tolerance-m`）、`P95 3D ≤ 30 m`（`--p95-3d-tolerance-m`）、`speed RMSE ≤ --truth-speed-tolerance-mps`。
 - 速度比较使用 truth 在接收机当前 1 Hz 观测区间内的均值（`speed_window_mps`），避免 RMC 1 s 平滑在走停切换处产生虚假大误差。
 - `dual_rx_report.py` 会优先读取 `ub482.truth` 的 P95/3D/位移/速度 RMSE 生成动态对比表。

@@ -79,6 +79,16 @@
 - **Wave 6 补充（2026-11-30）**：B1I 与 `Multi L1` 遮挡同样 `reacq_s=2.0 s`（P95 7.05 / 1.78 m）；200 m 平滑爬坡 30/50 m/s 的 Up P95 9.38/8.20 m，说明高程跟踪正常；10 Msps GLO 900 s 仍出现少量 underflow（13/4），位置可用但 uf 门禁未过；`B1I→B3I/B2I`、`L1→L2C` 在 gain 85 下副频仍 0 观测。
 - **宽带三星座（`M8-3` / `M8-3b` / `M8-3c`）**：`--wideband-b1i-l1` 以 1568.259 MHz 为中心（B1I `-7.161 MHz`、GPS/GAL `+7.161 MHz`）。2026-12-01 (`8890a51`) 修复了 `replan_with_baseband_offset()` 与元数据标注，离线复混频 `BDS_B1I` 已 PASS（3D 11.6/11.7 m）；复盘进一步锁定 GPS 4.9–7.3 km / GAL 0 PVT 根因为 `main.rs:403` + `rinex.rs:268` 单一 `--retime` 网格冲突（`M8-3c` 改每星座独立对齐）。**`M8-3c` 离线 3/3 闭环 + `M9-1` 消除 20–25 Msps `underflows` 后再开启真发验收**。
 
+### 4.1c 2026-12-02 东京 QZSS 合播 / GAL-only / 高程基准新增规律（Wave 8）
+
+- **QZSS 在 UB482 上只能从 `#OBSVMA` / `#GPSEPHEMA` 判读**：东京 `Multi L1 (GPS+GAL+QZSS)` 实测 `#OBSVMA` 出现 PRN **34/35/36**（对应 J01/J02/J03，静态 170/174/128 历元，动态 333/325/41），`#GPSEPHEMA` 同步解出 34/35/36；`$GPGSV` **不列** QZSS（`visible` 仅计 GPS），**不要用 GSV 星数判定 QZSS 失败**。
+- **`--qzss-ignore-health` 在东京常为「无差异」**：RINEX 广播常把 6 颗中的 5 颗标为 L1 C/A 不健康；`build_qzss_channels` 在健康记录 <4 时自动兜底到全部记录并强制 health=0（日志 `only 1 healthy QZSS L1 C/A record(s); using 6 for bench simulation`），因此 strict 与 ignore 的最终通道集相同。真正判据是 `#OBSVMA`/`#GPSEPHEMA` 与 PVT，而不是 RINEX health 位。
+- **`GAL E1` 独立不可定位（终判）**：GAL-only 5.0 Msps 动态下 UB482 能跟踪 4 星、解 4 条 `GALEPHEMA`、C/N0 max 47 dB-Hz，但 `BESTPOSA=INSUFFICIENT_OBS/NONE (svs=4, soln=0)`、`GGA quality=0`；20.46 Msps 更因 `uf=16` 完全 0 观测。**结论：GAL E1 在 UB482 上必须由 GPS 参与（合播）才能出解**，合播轮 `used=13 / HDOP 0.9`。
+- **高程基准差异会污染 3D 门禁**：UB482 `GGA` 高度是 **MSL（正高）**，`truth.csv` 是 **WGS84 椭球高**；东京 geoid separation 实测 **`36.83 m`**，直接相减会把 3D 误差虚增约 37 m（曾出现 P95 3D 50.70 m 的假失败，实际 14.01 m）。`receiver_probe.py` 已改为 `h = H + N`（读取 GGA 第 12 字段）后再评分，跨地域（内罗毕/北京/东京）3D 门禁才可比。
+- **`COM5` 假死只能断电恢复**：UB482 长时间/多轮使用后可能整体静默（0 字节、`VERSIONA` 无回显），此时 `reset` 无效，**必须物理断电重插**；恢复后 `#VERSIONA,9` 与 1 Hz NMEA 立即正常。另需注意 `ub482_cli_win.py --client <ip>:5001` 这类残留客户端会独占 TCP 5001/5002（单客户端），导致备用通道同时不可用。
+- **台架断电重插后先验 B210**：B210 可能短暂掉 USB（`gnss-tx` 报 `LookupError: No devices found`）；开播前先 `uhd_find_devices` 确认 `serial 2548123`，再发 `quick/start`。
+- **5 Msps 轨迹分块仍有单次欠载**：Wave 8 三轮 5 Msps 动态实测 `uf=1/1/3`（静态 2），20.46 Msps GAL-only `uf=16`；单次欠载集中在轨迹分块重规划交界，`M9-1` 尚未完全归零。
+
 ### 4.2 安全串口操作注意
 - **严禁执行 `CONFIG SIGNALGROUP`、`freset` 或随意 `saveconfig`**：桌面复核 Unicore 官方命令手册确认，`CONFIG SIGNALGROUP` 属于 **Nebulas-IV（UM980/UM982）** 频组指令（且全频组均包含 B3I），在 UB482（Nebulas-II R3.00）上无只读查询且修改会**自动保存并可能重启**，无法回滚，故已**永久禁用**；`freset` 亦会抹除网络/串口配置。全程仅使用 `versiona/config/mask/mode/loglist/antennaa/bestposa` 等只读指令。
 - `#ANTENNAA` 返回 `OFF,OFF,OFF,0`：无天线或接入无 DC 偏置的传导衰减链时显示 `OFF` 属常态，排查物理通路时请配合发送 GPS L1 C/A 基线观察 `OBSVMA` / `$GPGSV` 载噪比。
