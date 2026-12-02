@@ -114,26 +114,63 @@
   .num { color: var(--muted); font-variant-numeric: tabular-nums; }
   .signal { font-weight: 650; line-height: 1.35; }
   .freq-inline { color: var(--muted); font-size: 11px; font-weight: 500; margin-left: 3px; white-space: nowrap; }
-  .sys { color: var(--muted); font-size: 11px; line-height: 1.35; margin-top: 2px; }
+  .sys { color: var(--muted); font-size: 11px; line-height: 1.35; margin-top: 3px; }
+  .meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 3px; }
+  .sys-pill {
+    display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px;
+    font-size: 10.5px; font-weight: 650; line-height: 1.4;
+  }
+  .sys-gps { background: #dbeafe; color: #1d4ed8; }
+  .sys-gal { background: #ccfbf1; color: #0f766e; }
+  .sys-bds { background: #fef3c7; color: #b45309; }
+  .sys-glo { background: #e0e7ff; color: #4338ca; }
+  .sys-qzs { background: #d1fae5; color: #047857; }
   .freq { font-variant-numeric: tabular-nums; }
-  .note { text-align: left; color: #334155; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; word-break: break-word; }
-  .next { color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.4; }
+  .note { text-align: left; color: #334155; font-size: 12px; line-height: 1.48; overflow-wrap: anywhere; word-break: break-word; }
+  .summary-txt { font-weight: 600; color: #0f172a; }
+  .next-line {
+    display: flex; align-items: flex-start; gap: 5px; margin-top: 5px; padding-top: 5px;
+    border-top: 1px dashed #e2e8f0;
+  }
+  .next-k {
+    flex: 0 0 auto; font-size: 10px; font-weight: 700; color: #1d4ed8; background: #eff6ff;
+    border: 1px solid #bfdbfe; border-radius: 4px; padding: 0 4px; line-height: 1.55; margin-top: 1px;
+  }
+  .next { color: #475569; font-size: 11.5px; font-weight: 400; line-height: 1.42; }
   .tag {
-    display: inline-flex; align-items: center; justify-content: center; min-width: 26px;
-    padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 650;
-    white-space: nowrap; line-height: 1.45; flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center; min-width: 24px;
+    padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 650;
+    white-space: nowrap; line-height: 1.45; flex: 0 0 auto; cursor: help;
   }
   .ok { background: var(--ok-bg); color: var(--ok-ink); }
   .part { background: var(--part-bg); color: var(--part-ink); }
   .no { background: var(--no-bg); color: var(--no-ink); }
   .na { background: var(--na-bg); color: var(--na-ink); }
-  .duo { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
-  .duo .line { display: flex; align-items: flex-start; gap: 4px; justify-content: flex-start; text-align: left; }
-  .duo .k { width: 13px; flex: 0 0 13px; text-align: center; color: var(--muted); font-size: 11px; line-height: 1.7; }
+  .na-rx { background: #f1f5f9; color: #475569; border: 1px dashed #cbd5e1; }
+  .na-tx { background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; }
+  .na-both { background: #fce7f3; color: #9d174d; border: 1px solid #f9a8d4; }
+  .micro {
+    display: inline-flex; align-items: center; padding: 0 5px; border-radius: 999px;
+    font-size: 10px; font-weight: 650; line-height: 1.55; white-space: nowrap; flex: 0 0 auto; cursor: help;
+  }
+  .micro-tx { background: #f3e8ff; color: #6d28d9; border: 1px solid #ddd6fe; }
+  .duo { display: flex; flex-direction: column; gap: 5px; align-items: stretch; }
+  .duo .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; justify-content: flex-start; text-align: left; }
+  .duo .line-d { border-top: 1px dashed #e2e8f0; padding-top: 4px; }
+  .duo .k {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; flex: 0 0 16px; border-radius: 4px;
+    background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 700;
+  }
   .duo small {
-    flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 11px; line-height: 1.4;
+    flex: 1 1 88px; min-width: 0; color: #475569; font-size: 11px; line-height: 1.38;
     white-space: normal; overflow-wrap: anywhere; word-break: break-word; text-align: left;
   }
+  .legend-top {
+    display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 10px 20px; align-items: center;
+    font-size: 12px; color: #334155; background: #fbfdff; border-bottom: 1px solid var(--line);
+  }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
   .legend {
     display: flex; flex-wrap: wrap; gap: 14px; padding: 14px 20px; color: var(--muted);
     font-size: 12px; border-top: 1px solid var(--line); background: #fbfdff;
@@ -168,10 +205,10 @@
   <section class="summary">
     <div class="stat"><div class="label">代码实现</div><div class="value">16 / 16</div><div class="hint">全部单系统信号</div><div class="bar"><span style="width:100%"></span></div></div>
     <div class="stat"><div class="label">自研自检</div><div class="value">16 / 16</div><div class="hint">码 / 电文 / 相关峰</div><div class="bar"><span style="width:100%"></span></div></div>
-    <div class="stat accent"><div class="label">GNSS-SDR 静态</div><div class="value">11 / 16</div><div class="hint">文件级 PASS（另 5 个无接收链）</div><div class="bar"><span style="width:69%"></span></div></div>
-    <div class="stat"><div class="label">UB482 静态</div><div class="value">4 / 16</div><div class="hint">已过：GPS L1 C/A · Galileo E1 · BeiDou B1I · GLONASS G1 C/A（授权 10 项）</div><div class="bar"><span style="width:40%"></span></div></div>
-    <div class="stat"><div class="label">Mi 10 静态</div><div class="value">4 / 16</div><div class="hint">已过：GPS L1 / Galileo E1 / BeiDou B1I / GLONASS G1（支持 8 项）</div><div class="bar"><span style="width:100%"></span></div></div>
-    <div class="stat"><div class="label">Mi 10 动态</div><div class="value">4 / 16</div><div class="hint">600 s 路线 PASS 4/4；M2 推进 900 s &amp; 走停转弯</div><div class="bar"><span style="width:100%"></span></div></div>
+    <div class="stat accent"><div class="label">GNSS-SDR 静态</div><div class="value">11 / 16</div><div class="hint">文件级 PASS（另 5 项无接收链）</div><div class="bar"><span style="width:69%"></span></div></div>
+    <div class="stat"><div class="label">UB482 静态</div><div class="value">4 / 16</div><div class="hint">已过：GPS L1 C/A · Galileo E1 · BeiDou B1I · GLONASS G1 C/A（授权 10 项，其中 5 项受单 LO 限制）</div><div class="bar"><span style="width:40%"></span></div></div>
+    <div class="stat"><div class="label">Mi 10 静态</div><div class="value">4 / 16</div><div class="hint">已过：GPS L1 / Galileo E1 / BeiDou B1I / GLONASS G1（可收 8 项，其中 3 项受单 LO 限制）</div><div class="bar"><span style="width:50%"></span></div></div>
+    <div class="stat"><div class="label">Mi 10 动态</div><div class="value">4 / 16</div><div class="hint">4 信号全场景（600 s / 走停 / 900 s / TTFF）已通过</div><div class="bar"><span style="width:100%"></span></div></div>
   </section>
 
   <section class="card">
@@ -208,26 +245,34 @@
       <button class="fbtn" data-filter-sys="BeiDou">BeiDou</button>
       <button class="fbtn" data-filter-sys="GLONASS">GLONASS</button>
       <button class="fbtn" data-filter-sys="QZSS">QZSS</button>
-      <label style="margin-left:12px;">快速筛选：</label>
+      <label style="margin-left:10px;">快速筛选：</label>
       <button class="fbtn active" data-filter-focus="ALL">全部状态</button>
       <button class="fbtn" data-filter-focus="PHONE_PASS">Mi 10 已通过</button>
       <button class="fbtn" data-filter-focus="UB482_PASS">UB482 已通过</button>
       <button class="fbtn" data-filter-focus="UB482_TODO">UB482 待查/待测</button>
       <button class="fbtn" data-filter-focus="DYN_PASS">动态已通过</button>
+      <button class="fbtn" data-filter-focus="TX_LIMITED">仅发送端受限 (单LO)</button>
+      <button class="fbtn" data-filter-focus="RX_UNSUPPORTED">含接收端不支持</button>
       <button class="fbtn" data-filter-focus="SELF_ONLY">仅自检 (无 SDR 链)</button>
       <input id="sig-search" class="search-input" type="search" placeholder="搜索信号 / 频点 / 结论..." />
+    </div>
+    <div class="legend-top">
+      <span class="legend-item"><span class="tag ok">✅</span> 已通过</span>
+      <span class="legend-item"><span class="tag part">🟡</span> 部分通过 / 待测</span>
+      <span class="legend-item"><span class="tag na-rx">接收端不支持</span> 接收端硬件、授权或软件接收链不支持</span>
+      <span class="legend-item"><span class="tag na-tx">发送端受限</span> / <span class="micro micro-tx">单LO受限</span> 接收端支持或可辅助捕获，受单台 B210 单本振 (LO) 不能双频并发发射限制</span>
     </div>
     <div class="table-scroll">
       <table>
         <colgroup>
           <col style="width: 2.5%" />
-          <col style="width: 12.5%" />
-          <col style="width: 4%" />
-          <col style="width: 4%" />
+          <col style="width: 13%" />
+          <col style="width: 3.5%" />
+          <col style="width: 3.5%" />
           <col style="width: 15.5%" />
-          <col style="width: 20%" />
-          <col style="width: 16.5%" />
-          <col style="width: 25%" />
+          <col style="width: 20.5%" />
+          <col style="width: 17%" />
+          <col style="width: 24.5%" />
         </colgroup>
         <thead>
           <tr>
@@ -407,17 +452,17 @@
     </div>
     <div class="legend">
       <span>✅ 通过</span>
-      <span>🟡 部分通过 / 待测 / 需辅助</span>
+      <span>🟡 部分通过 / 待测</span>
       <span>⛔ 未通过 / 阻塞</span>
-      <span>不适配 = 该接收机不支持该协议</span>
-      <span>注意：单台 USRP B210 双 TX 共享本振，不能同时发射 L1 (1575.42) 与 L5 (1176.45)</span>
+      <span><b>接收端不支持</b>（灰虚线框）= 接收机硬件 / 授权 / 软件接收链能力限制</span>
+      <span><b>发送端受限 / 单LO受限</b>（紫框）= 接收端可用，单台 USRP B210 双 TX 共享本振限制</span>
     </div>
   </section>
 
   <section class="card">
     <div class="card-head">
       <h2>分阶段里程碑 (M1–M11)</h2>
-      <div class="sub">详细可执行任务卡见 <code>docs/tracking/BACKLOG.md</code>（优先推进 M2 Mi 10，随后 M3 UB482）</div>
+      <div class="sub">详细可执行任务卡见 <code>docs/tracking/BACKLOG.md</code></div>
     </div>
     <div class="table-scroll">
       <table>
@@ -902,6 +947,8 @@
       else if (focusFilter === 'UB482_PASS') focusOk = (r.dataset.ub482 === 'pass');
       else if (focusFilter === 'UB482_TODO') focusOk = (r.dataset.ub482 === 'partial' || r.dataset.ub482 === 'fail');
       else if (focusFilter === 'DYN_PASS') focusOk = (r.dataset.phoneDyn === 'pass' || r.dataset.ub482Dyn === 'pass');
+      else if (focusFilter === 'TX_LIMITED') focusOk = (r.dataset.txLimited === '1');
+      else if (focusFilter === 'RX_UNSUPPORTED') focusOk = (r.dataset.rxUnsupported === '1');
       else if (focusFilter === 'SELF_ONLY') focusOk = (r.dataset.sdr === 'na');
       const searchOk = (!q) || r.textContent.toLowerCase().includes(q);
       const show = sysOk && focusOk && searchOk;
