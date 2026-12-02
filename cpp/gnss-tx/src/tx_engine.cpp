@@ -154,10 +154,13 @@ void UhdB210Sink::configure() {
 
     uhd::stream_args_t stream_args("sc16", "sc16");
     stream_args.channels = std::vector<std::size_t>{opts_.channel};
-    // Larger USB3 frames reduce per-send overhead.  B210 accepts these values;
-    // they are also what keeps 10–25 Msps streams fed without gaps.
-    stream_args.args["send_frame_size"] = "2040";
-    stream_args.args["num_send_frames"] = "512";
+    // UHD send_frame_size is expressed in BYTES, not samples.  B210 caps a
+    // burst at 2040 sc16 samples (= 8160 B payload + 16 B CHDR = 8176 B), so
+    // 8192 B yields one maximum-size frame per packet.  Setting this to a small
+    // sample count (the old "2040") made UHD emit ~506-sample frames, which
+    // quadrupled packet rate and shrank kernel buffering at 20.46 Msps.
+    stream_args.args["send_frame_size"] = std::to_string(opts_.send_frame_bytes);
+    stream_args.args["num_send_frames"] = std::to_string(opts_.num_send_frames);
     tx_stream_ = usrp_->get_tx_stream(stream_args);
     max_samps_ = tx_stream_->get_max_num_samps();
 
@@ -167,7 +170,9 @@ void UhdB210Sink::configure() {
     buffer_.assign(chunk, std::complex<std::int16_t>(0, 0));
 
     std::cout << "stream: sc16, chunk=" << format_count(buffer_.size())
-              << " samples, max_num_samps=" << format_count(max_samps_) << "\n";
+              << " samples, max_num_samps=" << format_count(max_samps_)
+              << ", send_frame_size=" << format_count(opts_.send_frame_bytes)
+              << " B, num_send_frames=" << format_count(opts_.num_send_frames) << "\n";
 
     metadata_ = uhd::tx_metadata_t();
     metadata_.start_of_burst = true;
@@ -194,6 +199,11 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
     std::size_t consecutive_timeouts = 0;
     bool first_send = true;
     bool eob_sent = false;
+    // Diagnostics: how often did the sample source make us wait?  A non-zero
+    // stall count with underflows means the ring ran dry; zero stalls with
+    // underflows points at the USB/scheduler side instead.
+    std::uint64_t source_stalls = 0;
+    double max_source_stall_s = 0.0;
 
     const auto started = std::chrono::steady_clock::now();
     auto last_report = started;
@@ -228,7 +238,16 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
             const std::size_t want = static_cast<std::size_t>(
                 std::min<std::uint64_t>(buffer_.size(), remaining));
 
+            const auto read_started = std::chrono::steady_clock::now();
             const std::size_t got = src.read(buffer_.data(), want);
+            const double read_s = std::chrono::duration<double>(
+                std::chrono::steady_clock::now() - read_started).count();
+            if (read_s > 0.010) {
+                ++source_stalls;
+                if (read_s > max_source_stall_s) {
+                    max_source_stall_s = read_s;
+                }
+            }
             if (got == 0) {
                 break;  // end of file without --loop
             }
@@ -279,7 +298,7 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
                           << format_count(target_samples) << " samples ("
                           << std::fixed << std::setprecision(1) << percent << "%) | "
                           << format_sps(interval_rate) << " | underflows="
-                          << stats.underflows << std::endl;
+                          << stats.underflows << '\n';
                 last_report = now;
                 last_reported = sent_total;
             }
@@ -317,7 +336,9 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
               << " | avg=" << format_sps(average_rate)
               << " | underflows=" << stats.underflows
               << " | async_errors=" << stats.async_errors
-              << " | send_timeouts=" << stats.send_timeouts << "\n";
+              << " | send_timeouts=" << stats.send_timeouts
+              << " | source_stalls=" << source_stalls
+              << " (max " << format_seconds(max_source_stall_s) << ")\n";
     if (stats.underflows > 0) {
         std::cerr << "warning: " << stats.underflows
                   << " TX underflow(s); use USB3 direct, lower --rate, or a supported --mcr\n";

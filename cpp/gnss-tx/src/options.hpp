@@ -27,6 +27,10 @@ struct Options {
     double start_delay = 3.0;
     double mcr = 0.0;  // 0 = leave the UHD default master clock rate
     std::size_t channel = 0;  // B210 TX channel (0 = TX/RX A, 1 = TX/RX B)
+    // UHD USB3 framing.  send_frame_size is in BYTES (not samples): 8192 B
+    // covers the B210 maximum of 2040 sc16 samples (2040*4 + 16 B CHDR = 8176).
+    std::size_t send_frame_bytes = 8192;
+    std::size_t num_send_frames = 512;
     bool tx = false;
     bool loop = false;
     bool dry_run = true;

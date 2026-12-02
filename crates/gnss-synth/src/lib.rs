@@ -49,6 +49,10 @@ pub struct SimConfig {
     pub cn0_dbhz: f64,
     pub elevation_mask_deg: f64,
     pub max_satellites: usize,
+    /// Write into an existing rf.iq in place (live chunk recycling).  The file
+    /// is resized, never truncated, so tmpfs does not have to allocate a fresh
+    /// 2.4 GB of pages for every chunk while the USRP is transmitting.
+    pub reuse_out: bool,
     /// Also transmit Galileo E1-B/E1-C.
     pub galileo: bool,
     /// Also transmit Galileo E5b-I/E5b-Q (reuses the I/NAV message).
@@ -718,7 +722,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
 
     progress("synthesizing IQ", 0.12);
     let iq_path = cfg.out_dir.join("rf.iq");
-    let stats = synth::generate_iq_with_outages(
+    let stats = synth::generate_iq_with_outages_reusing(
         &iq_path,
         &channels,
         total_samples,
@@ -726,6 +730,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         cfg.seed,
         cfg.agc_target_rms * 10f64.powf(-cfg.digital_atten_db / 20.0),
         &cfg.outage_windows,
+        cfg.reuse_out,
         |f| {
             progress("synthesizing IQ", 0.12 + 0.80 * f.clamp(0.0, 1.0));
         },
@@ -1246,6 +1251,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             cn0_dbhz: 45.0,
             elevation_mask_deg: -90.0,
             max_satellites: 1,
+            reuse_out: false,
             galileo: false,
             galileo_e5a: false,
             galileo_e5b: false,
@@ -1959,6 +1965,7 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
             sample_rate: 2_500_000.0,
             rf_freq: 1_575_420_000.0,
             out_dir,
+            reuse_out: false,
             rx: RxPath::static_lla(31.2304, 121.4737, 10.0),
             cn0_dbhz: 45.0,
             elevation_mask_deg: -90.0,

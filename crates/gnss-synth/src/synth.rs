@@ -323,6 +323,34 @@ pub fn generate_iq_with_outages(
     seed: u64,
     agc_target_rms: f64,
     outage_windows: &[OutageWindow],
+    progress: impl FnMut(f64),
+) -> Result<SynthStats> {
+    generate_iq_with_outages_reusing(
+        path,
+        channels,
+        total_samples,
+        sample_rate,
+        seed,
+        agc_target_rms,
+        outage_windows,
+        false,
+        progress,
+    )
+}
+
+/// Same as [`generate_iq_with_outages`] but optionally reuses an existing file
+/// in place (`reuse_out`), which avoids a fresh tmpfs page allocation for every
+/// live chunk.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_iq_with_outages_reusing(
+    path: &Path,
+    channels: &[Channel],
+    total_samples: u64,
+    sample_rate: f64,
+    seed: u64,
+    agc_target_rms: f64,
+    outage_windows: &[OutageWindow],
+    reuse_out: bool,
     mut progress: impl FnMut(f64),
 ) -> Result<SynthStats> {
     let samples_per_ms = (sample_rate / 1000.0).round() as usize;
@@ -339,8 +367,23 @@ pub fn generate_iq_with_outages(
     let noise_rms_lsb = scale;
     let signal_rms_lsb = scale * (0.5 * signal_power).sqrt();
 
-    let file =
-        File::create(path).with_context(|| format!("cannot create IQ file {}", path.display()))?;
+    let file = if reuse_out {
+        // Live chunk recycling: keep the inode (and its tmpfs pages) and just
+        // resize/overwrite.  O_TRUNC would free the pages and force the kernel
+        // to allocate them again while the USRP is transmitting, which showed
+        // up as USB3 TX underflows at 20.46 Msps.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .with_context(|| format!("cannot open IQ file for reuse {}", path.display()))?
+    } else {
+        File::create(path).with_context(|| format!("cannot create IQ file {}", path.display()))?
+    };
+    let total_bytes = (n_ms as u64) * (samples_per_ms as u64) * 4;
+    file.set_len(total_bytes)
+        .with_context(|| format!("cannot size IQ file {}", path.display()))?;
     let mut out = BufWriter::with_capacity(8 << 20, file);
 
     let env_cap = std::env::var("GNSS_SYNTH_THREADS")
@@ -349,7 +392,9 @@ pub fn generate_iq_with_outages(
         .filter(|value| *value > 0)
         .unwrap_or(MAX_WORKERS);
     // Live TX chunks are written to tmpfs (/dev/shm).  Keep four cores free
-    // for UHD while still generating 20.46 Msps faster than real time.
+    // for UHD while still generating 20.46 Msps faster than real time.  More
+    // workers than this measurably increased 20.46 Msps TX underflows (the
+    // USB3 path is sensitive to CPU contention), so cap at 12.
     let live_cap = if path.starts_with("/dev/shm") {
         std::thread::available_parallelism()
             .map(|n| n.get().saturating_sub(2).clamp(4, 12))

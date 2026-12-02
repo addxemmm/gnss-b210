@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { SCENARIO_PRESETS, scenarioById } from '../presets'
 
 describe('scenario presets', () => {
-  it('exposes the eight requested one-click scenarios', () => {
-    expect(SCENARIO_PRESETS).toHaveLength(8)
+  it('exposes the nine requested one-click scenarios', () => {
+    expect(SCENARIO_PRESETS).toHaveLength(9)
     expect(SCENARIO_PRESETS.map((p) => p.id)).toEqual([
       'nairobi_stop_go',
       'beijing_b1i',
+      'beijing_gal_e1',
       'tokyo_qzss_multi',
       'moscow_glo',
       'highway_900s',
@@ -14,6 +15,16 @@ describe('scenario presets', () => {
       'climb_200m',
       'wideband_b1i_l1_e1',
     ])
+  })
+
+  it('ships the Beijing Galileo E1 5M/12-sat template', () => {
+    const gal = scenarioById('beijing_gal_e1')
+    expect(gal?.point).toEqual({ lat: 39.9042, lon: 116.4074, alt: 50 })
+    expect(gal?.signal).toBe('Galileo E1')
+    expect(gal?.fs).toBe(5_000_000)
+    expect(gal?.gal_max_sat).toBe(12)
+    expect(gal?.route_hold_s).toBe(120)
+    expect(gal?.mode).toBe('route')
   })
 
   it('carries the Tokyo QZSS and wideband RF parameters', () => {

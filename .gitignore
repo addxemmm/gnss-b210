@@ -70,6 +70,7 @@ config.local.json
 
 # Calibration outputs (keep templates)
 cal/*.json
+cal/*.md
 !cal/README.md
 
 # Local agent/handoff notes (never commit)

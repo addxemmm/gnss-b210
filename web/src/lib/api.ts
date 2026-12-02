@@ -119,10 +119,29 @@ export type Job = {
   disk_bytes?: number
 }
 
+export class ApiError extends Error {
+  status: number
+  detail: unknown
+
+  constructor(status: number, detail: unknown, text: string) {
+    super(`HTTP ${status}: ${text}`)
+    this.name = 'ApiError'
+    this.status = status
+    this.detail = detail
+  }
+}
+
 async function json<T>(r: Response): Promise<T> {
   if (!r.ok) {
     const text = await r.text()
-    throw new Error(`HTTP ${r.status}: ${text}`)
+    let detail: unknown = text
+    try {
+      const parsed = JSON.parse(text) as { detail?: unknown }
+      detail = parsed.detail ?? parsed
+    } catch {
+      // keep the raw text
+    }
+    throw new ApiError(r.status, detail, text)
   }
   return r.json() as Promise<T>
 }
@@ -480,6 +499,7 @@ export type QuickStartPayload = {
   signal?: string
   tx_channel?: 0 | 1
   qzss_ignore_health?: boolean
+  force?: boolean
   outage_windows?: OutageWindow[]
   lat: number
   lon: number

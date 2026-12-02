@@ -330,16 +330,53 @@ def active_ids() -> dict[str, str]:
         }
 
 
+_ACTIVE_STATES = {"queued", "generating", "starting_tx", "transmitting"}
+
+
+class SessionConflict(RuntimeError):
+    """A session already owns the transmitter (HTTP 409 unless force=true)."""
+
+    def __init__(self, session: dict[str, Any]):
+        super().__init__("a simulation is already running")
+        self.session = {
+            "id": session.get("id"),
+            "signal": session.get("signal"),
+            "state": session.get("state"),
+            "started_at": session.get("created_at") or session.get("updated_at"),
+            "tx_running": bool(session.get("tx_running")),
+        }
+
+
+class SessionMismatch(RuntimeError):
+    """The caller tried to stop a session that it does not own."""
+
+    def __init__(self, current: str | None, requested: str):
+        super().__init__("session_id does not match the active session")
+        self.current = current
+        self.requested = requested
+
+
+def _guard_active_session(req: dict[str, Any]) -> dict[str, Any] | None:
+    """Refuse a second session unless the caller explicitly forces a takeover.
+
+    Wave 8 showed two agents silently fighting over the single B210; a 409 with
+    the running session's identity is much safer than a queue.
+    """
+    with _lock:
+        if _session and _session.get("state") in _ACTIVE_STATES:
+            if not req.get("force"):
+                raise SessionConflict(_session)
+            return _session
+    return None
+
+
 def start(req: dict[str, Any]) -> dict:
     global _session
+    takeover = _guard_active_session(req)
+    if takeover is not None:
+        # force=true: stop the current session before taking the bench over.
+        stop(takeover.get("id"))
     with _lock:
-        if _session and _session.get("state") in {
-            "queued",
-            "generating",
-            "starting_tx",
-            "transmitting",
-        }:
-            raise RuntimeError("a simulation is already running")
         session: dict[str, Any] = {
             "id": "s_" + datetime.now(UTC).strftime("%H%M%S"),
             "state": "queued",
@@ -705,6 +742,79 @@ def _count_chunks(stream_dir: Path) -> int:
     return len(list(stream_dir.glob("chunk_*.iq")))
 
 
+def _taskset_prefix(kind: str) -> list[str]:
+    """Pin TX/UHD and the IQ generator to disjoint CPU sets.
+
+    At 20.46 Msps the USB3 TX path underflows whenever the generator workers
+    share cores with UHD's threads.  Bench A/B: shared cores -> 12-26
+    underflows per 4 min, TX on 0-3 + generator on 4..N-1 -> 0.
+    """
+    taskset = shutil.which("taskset")
+    if not taskset:
+        return []
+    cores = os.cpu_count() or 1
+    if cores < 8:
+        return []
+    if kind == "tx":
+        cpus = os.environ.get("GNSS_TX_CPUS", "0-3")
+    else:
+        cpus = os.environ.get("GNSS_SYNTH_CPUS", f"4-{cores - 1}")
+    return [taskset, "-c", cpus]
+
+
+def _with_taskset(cmd: list[str], kind: str = "tx") -> list[str]:
+    return _taskset_prefix(kind) + cmd
+
+
+def _chunk_pool_dir(stream_dir: Path) -> Path:
+    return stream_dir / "free"
+
+
+def _preallocate_chunk_pool(stream_dir: Path, chunk_bytes: int) -> None:
+    """Reserve the live chunk ring up front so page allocation happens before TX.
+
+    Creating a fresh multi-GB tmpfs file while the USRP is transmitting stalls
+    the USB3 path long enough to underflow at 20.46 Msps, so FollowDir returns
+    consumed chunks to `free/` and the generator rewrites them in place.
+    """
+    pool = _chunk_pool_dir(stream_dir)
+    pool.mkdir(parents=True, exist_ok=True)
+    for index in range(LIVE_MAX_AHEAD + 1):
+        slot = pool / f"chunk_{index + 1:06d}.iq"
+        if slot.exists():
+            continue
+        try:
+            fd = os.open(slot, os.O_CREAT | os.O_RDWR, 0o644)
+            try:
+                # tmpfs ftruncate() stays sparse; posix_fallocate() really
+                # allocates (and zeroes) the pages up front, before TX starts.
+                os.posix_fallocate(fd, 0, chunk_bytes)
+            finally:
+                os.close(fd)
+        except OSError:
+            try:
+                with slot.open("wb") as handle:
+                    handle.truncate(chunk_bytes)
+            except OSError:
+                return
+
+
+def _acquire_recycled_chunk(stream_dir: Path, build: Path) -> bool:
+    """Move a consumed chunk back to `build/rf.iq`; True when its pages are reused."""
+    pool = _chunk_pool_dir(stream_dir)
+    try:
+        candidates = sorted(pool.glob("chunk_*.iq"))
+    except OSError:
+        return False
+    if not candidates:
+        return False
+    try:
+        os.replace(candidates[0], build / "rf.iq")
+        return True
+    except OSError:
+        return False
+
+
 def _plan_chunk(
     rows: list[tuple[float, float, float, float]] | None,
     stream_dir: Path,
@@ -809,7 +919,8 @@ def _generate_live_chunk(
     build.mkdir(parents=True, exist_ok=True)
     chunk_s = float(params.get("chunk_s", LIVE_CHUNK_S))
     chunk_offset_s = index * chunk_s
-    cmd = [
+    reused = _acquire_recycled_chunk(stream_dir, build)
+    cmd = _with_taskset([
         str(_sim_bin()),
         "--rinex",
         str(params["rinex"]),
@@ -834,7 +945,7 @@ def _generate_live_chunk(
         str(int(params["max_sat"])),
         "--tx-backoff-db",
         str(params.get("atten_db", 0.0)),
-    ]
+    ], "synth")
     if params.get("galileo"):
         cmd += ["--galileo", "--gal-max-sat", str(int(params.get("gal_max_sat", 8)))]
     if params.get("galileo_e5a"):
@@ -881,6 +992,8 @@ def _generate_live_chunk(
         cmd += ["--outage", f"{lo:g}:{hi:g}"]
     if plan.get("trajectory"):
         cmd += ["--trajectory", str(plan["trajectory"])]
+    if reused:
+        cmd += ["--reuse-out"]
     with (stream_dir / "generate.log").open("a", encoding="utf-8") as log:
         log.write(f"=== chunk {index + 1} @ {_now()} ===\n")
         log.write("$ " + " ".join(cmd) + "\n")
@@ -966,7 +1079,7 @@ def _spawn_live_tx(
     mcr = _mcr_for_rate(fs)
     bw = sdr.bandwidth_for_rate(fs)
     tx_channel = int(params.get("tx_channel", 0))
-    cmd = [
+    cmd = _with_taskset([
         str(tx_bin),
         "--follow-dir",
         str(stream_dir),
@@ -988,8 +1101,10 @@ def _spawn_live_tx(
         f"serial={settings.device_serial}",
         "--start-delay",
         "2",
+        "--num-send-frames",
+        os.environ.get("GNSS_TX_SEND_FRAMES", "4096"),
         "--tx",
-    ]
+    ])
     safety.record_tx_audit(
         "quick_live",
         True,
@@ -1066,6 +1181,9 @@ def _run_live(session: dict[str, Any], params: dict[str, Any], gain: float) -> N
     stream_dir, stream_storage = _choose_stream_dir(shm, layout.tmp, need_bytes, stamp)
     shutil.rmtree(stream_dir, ignore_errors=True)
     stream_dir.mkdir(parents=True, exist_ok=True)
+    # Reserve the chunk ring before TX: fresh multi-GB tmpfs allocations during
+    # transmission stall USB3 and underflow at 20.46 Msps.
+    _preallocate_chunk_pool(stream_dir, chunk_bytes)
     session["stream_dir"] = str(stream_dir)
     session["stream_storage"] = stream_storage
     _note_stream_storage(stream_dir, stream_storage, need_bytes)
@@ -1262,7 +1380,7 @@ def _launch_tx(
     mcr = _mcr_for_rate(fs)
     bw = sdr.bandwidth_for_rate(fs)
     tx_channel = int(params.get("tx_channel", 0))
-    cmd = [
+    cmd = _with_taskset([
         str(tx_bin),
         "--file",
         str(iq),
@@ -1285,7 +1403,7 @@ def _launch_tx(
         "--start-delay",
         "2",
         "--tx",
-    ]
+    ])
     if params.get("loop"):
         cmd.append("--loop")
     log_path = jobs.job_dir(job["id"]) / "tx.log"
@@ -1365,11 +1483,14 @@ def _launch_tx(
     threading.Thread(target=runner, daemon=True).start()
 
 
-def stop() -> dict:
+def stop(session_id: str | None = None) -> dict:
     with _lock:
         session = _session
         if not session:
             return {"stopped": False, "reason": "no session"}
+        current_id = session.get("id")
+        if session_id and current_id and session_id != current_id:
+            raise SessionMismatch(str(current_id), session_id)
         proc = session.get("tx_proc")
         job_id = session.get("job_id")
         stop_event = session.get("stop_event")

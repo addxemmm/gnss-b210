@@ -158,7 +158,8 @@ int main(int argc, char** argv) {
     std::uint64_t target_samples = requested_samples;
     if (follow) {
         try {
-            source = std::make_unique<FollowDir>(opts.follow_dir, g_stop);
+            source = std::make_unique<FollowDir>(opts.follow_dir, g_stop,
+                                                 follow_dir_ring_bytes(opts.rate));
         } catch (const std::exception& error) {
             std::cerr << "error: " << error.what() << "\n";
             return 2;

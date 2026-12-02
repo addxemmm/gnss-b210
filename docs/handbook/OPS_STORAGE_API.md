@@ -58,8 +58,8 @@ GNSS_ROOT/
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | `GET` | `/quick/status` | 当前生成/发射会话状态、硬件与门禁状态、`defaults`；持续流会话额外暴露 `stream_storage: "shm" \| "disk"`（磁盘回落可见）。2026-12-01 起增补 `shm_free_gb` 与活跃会话的 `underflows` / `tx_rate_msps`（仅读取 `tx.log` 末 40 行，O(1) 轻量；均为可选字段，零破坏现有契约） |
-| `POST` | `/quick/start` | 启动静态或逐段路线模拟（支持单系统 16 信号、`Multi L1 (GPS+GAL)` / `Multi L1 (GPS+GAL+QZSS)` 及 `Multi Wideband (BDS+GPS+GAL)`、`loop=true` 持续分块流、`tx_channel=0\|1`、`outage_windows` 遮挡窗口、`climb_m` 三维爬坡、`with_gps` 等） |
-| `POST` | `/quick/stop` | 停止当前生成与 `gnss-tx` 发射，等待目录清理 |
+| `POST` | `/quick/start` | 启动静态或逐段路线模拟（支持单系统 16 信号、`Multi L1 (GPS+GAL)` / `Multi L1 (GPS+GAL+QZSS)` 及 `Multi Wideband (BDS+GPS+GAL)`、`loop=true` 持续分块流、`tx_channel=0\|1`、`outage_windows` 遮挡窗口、`climb_m` 三维爬坡、`with_gps` 等）。**有活跃会话时默认 409**（`detail.reason="session_active"` 且带 `active_session{id,signal,state,started_at}`），仅 `force=true` 时接管 |
+| `POST` | `/quick/stop` | 停止当前生成与 `gnss-tx` 发射，等待目录清理；可选 `?session_id=s_xxxxxx` 做归属校验，不匹配返回 409 `session_mismatch`（无参调用保持兼容） |
 | `GET` | `/quick/log?lines=60` | 读取最新发射日志 |
 | `GET/PUT` | `/quick/defaults` | 读写默认参数与 `signal_profiles` |
 | `GET/POST` | `/jobs` & `/jobs/{id}/{start,stop,artifacts/{name}}` | 离线/手动队列任务管理（同样透传 `Multi L1`、`Multi Wideband`、`climb_m` 与 `outage_windows`）与产物下载 (`rf.iq`, `truth.csv`, `rf.sigmf-meta`, `manifest.json`) |
@@ -70,8 +70,8 @@ GNSS_ROOT/
 - `outage_windows` 跨块映射：`_clip_outage_windows(windows, chunk_offset_s, chunk_s)` 自动将场景级 `[start_s, end_s)` 遮挡窗口平移裁剪到各分块相对时间并下发 `--outage`。
 - `truth.csv` 跨全部 chunk 连续拼接（首块写表头，后续块仅追加数据行，详见 [`SIGNAL_ENGINE_GUIDE.md`](SIGNAL_ENGINE_GUIDE.md) 第 4 章）；`manifest.json` / `rf.sigmf-meta` 为最后一块覆盖值。
 - `run.json` 新增 `stream_storage` 字段，与 `/quick/status` 的 `stream_storage` 一致；若回落磁盘，`generate.log` 必含 `[WARN] /dev/shm free bytes insufficient; falling back to disk tmp/`。
-- **高采样率/宽带分块与零欠载调优（2026-12-01 `M9-1` / 待 `M9-1b`）**：`chunk_s = max(10, min(300, 3e9/(4*fs)))`；20.46/25 Msps 均约 30 s/块（~3 GB），`LIVE_MAX_AHEAD=3` 需要 `/dev/shm ≥13 GB`。当前 `tx_engine.cpp:159` 实际设置了 `send_frame_size=2040 / num_send_frames=512`（⚠️ 复盘已确认 `2040` 在 UHD 中单位为字节而非样本，等效仅 ~506 样本，属 `M9-1b` 必改 Bug，目标改为 `8192` 字节 + `FollowDir` 独立读线程环形缓冲）；`gnss-synth` 对 `/dev/shm` 输出使用 `available-2`（上限 12）生成线程，离线最多 20，`GNSS_SYNTH_THREADS` 可覆盖；`backend/jobs.py` 同步传递上限。
-- **并发会话与链路模式（2026-12-02）**：`defaults.LINK_MODES` 提供 `near_field` (`45 dB`) 与 `shield_box` (`85 dB` / B1I 900 s `89.75 dB`)；多 Agent 并发互斥 (`409 Conflict` unless `force=true`) 计划在 `M11` 落地。
+- **高采样率/宽带分块与零欠载调优（2026-12-02 `M9-1b` 收口）**：`chunk_s = max(10, min(300, 3e9/(4*fs)))`；20.46/25 Msps 均约 30 s/块（~3 GB），`LIVE_MAX_AHEAD=3` 需要 `/dev/shm ≥13 GB`。现已落地：`send_frame_size=8192` **字节** + live `num_send_frames=4096`；`FollowDir` 独立预读线程 + 3 s 环形缓冲 + 预打开下一块 + 单一回收线程；chunk 池 **`posix_fallocate` 预分配 + `gnss-sim --reuse-out` 原地重写**（消费完的块由 `FollowDir` 移入 `free/` 复用）；TX 进程 `taskset` 绑 0–3 核、生成器绑 4–23 核（`GNSS_TX_CPUS` / `GNSS_SYNTH_CPUS` 覆盖）。实测 5 Msps 与 20.46 Msps（89.75 dB）均 `underflows=0`。
+- **并发会话与链路模式（2026-12-02 `M11`）**：`defaults.LINK_MODES` 提供 `near_field` (`45 dB`) 与 `shield_box` (`85 dB` / B1I 900 s `89.75 dB`)；`/quick/start` 默认 409 + `force=true` 接管、`/quick/stop?session_id=` 归属校验已落地；台架体检用 `python/bench_preflight.py`（doctor/FPGA/UHD/NO_TX/shm/COM5/TCP:5001/ADB），箱内链路标定用 `python/box_link_cal.py`（默认 dry-run，`--execute --confirm-shielded-bench`，产物 `cal/box_link_<serial>.json` 不入库）。
 - **`Galileo E1` 默认档调优（2026-12-02）**：`SIGNAL_PROFILES["Galileo E1"]` 默认从 `2.5 Msps / gal_max_sat=8` 提升至 `fs=5_000_000.0`（`mcr_hz=40_000_000`）与 `gal_max_sat=12`——既完整覆盖 `BOC(1,1)` ±2.046 MHz 主瓣，也为忽略 2019 年后新 PRN（如 `E16`/`E32`）的旧接收机（UB482 2019 固件）保留 ≥5 颗有效星余量；前端 `signalReadiness.ts` 同步将 `Galileo E1` 标为 `主真机已通`。
 
 ### 3.3 场景、路线、运动、星历与存储清理

@@ -198,3 +198,27 @@ target/release/gnss-sim --rinex nav.rnx --start 2026-11-30T09:00:00Z --duration 
 4. **`M4-2a` B210 TX→RX 回环校准（`python/loopback_cal.py`）**：
    - 默认运行仅输出 8 频段 `dry_run` 计划或用 `--input-iq <file.iq>` 离线测算单音功率 (`dBFS`)、SNR 与时钟频偏 (`ppm`)；
    - **硬件实操安全门禁**：仅当用户亲手确认 **`TX0 → ≥40 dB 固定衰减 + DC Block → RX0`** 物理链路且通过 FPGA MD5 (`f8a3511c7a2a5d13ed07a494b49c874e`) 校验时，才允许传 `--execute --confirm-attenuated-loopback`。
+
+### 4.1 台架体检与箱内链路标定（`M11` / `M4-2c`，2026-12-02）
+
+```powershell
+# 零射频：doctor/FPGA/UHD/NO_TX//dev/shm/COM5/TCP:5001/ADB 一次判定 + 恢复建议
+python python/bench_preflight.py --json-out out\preflight.json
+python python/bench_preflight.py --quiet --require-phone   # 手机掉线即判失败
+
+# 箱内零拆线多频链路标定（默认 dry-run；--execute 才真发）
+python python/box_link_cal.py
+python python/box_link_cal.py --execute --confirm-shielded-bench `
+  --bands gps_l1,bds_b1i,gal_e1 --gains 80,85,89.75 --seconds 25 `
+  --out-json cal\box_link_2548123.json --out-md cal\box_link_2548123.md
+```
+
+- `bench_preflight.py` 退出码 `0` 才允许开播；`FAIL` 项带恢复建议（FPGA 镜像、B210 USB、`quick/stop`、`/dev/shm`、UB482 物理断电、残留 `ub482_cli_win.py --client ...:5001`、Mi 10 ADB）。
+- `box_link_cal.py` 的增益档切换会重启 TX 会话，**UB482 需要约 90 s 重捕获**，因此工具对首档用 `reset + 70 s`、后续档固定 90 s 稳定窗（并对 0 观测再重试一次），否则会把「尚未重捕获」误判成「该增益不可用」。
+- 产物 `cal/*.json` 按红线不入库，结论写入 `EVIDENCE_LOG.md` 与 `HARDWARE_AND_SAFETY.md`。
+
+### 4.2 GAL-only 动态转正流程（`M9-3`）
+
+1. 北京 `39.9042, 116.4074, 50`，信号 `Galileo E1`，`5.0 Msps / MCR 40 MHz`、`gal_max_sat=12`、`gain=85 dB`、`loop=true`、`stream_storage=shm`。
+2. **`route_hold_s ≥ 120 s`**：起跑前留足 I/NAV（30 s 翻转）与 ≥6 星锁定时间，避免首 25 历元 5 星 `HDOP 7.8` 拉高全段 P95。
+3. 门禁：`underflows=0`、`matched ≥ 200`、位移 ≥ 1000 m、`P95 h ≤ 15 m`、`P95 3D ≤ 30 m`、速度 RMSE ≤ 1.5 m/s；路线直距建议 ≥1.2 km，否则采集窗截断会让 `displacement` 假失败（实测 838/964 m 两轮即为此因）。

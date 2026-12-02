@@ -45,6 +45,10 @@ struct Args {
     #[arg(long, default_value = "out", value_name = "DIR")]
     out: PathBuf,
 
+    /// Overwrite an existing <out>/rf.iq in place instead of truncating it
+    #[arg(long)]
+    reuse_out: bool,
+
     /// Static receiver latitude (deg, WGS84)
     #[arg(long, default_value_t = 31.2304, allow_hyphen_values = true)]
     lat: f64,
@@ -476,6 +480,7 @@ fn main() -> Result<()> {
         sample_rate: args.fs,
         rf_freq,
         out_dir: args.out.clone(),
+        reuse_out: args.reuse_out,
         rx,
         cn0_dbhz: args.cn0,
         elevation_mask_deg: args.elev_mask,

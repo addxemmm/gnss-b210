@@ -59,6 +59,33 @@ def test_invalid_status_raises() -> None:
         render_progress.validate_status(data)
 
 
+def test_invalid_reason_raises() -> None:
+    data = copy.deepcopy(json.loads(REAL_STATUS.read_text(encoding="utf-8")))
+    data["signals"][1]["ub482"]["static_reason"] = "magic"
+    with pytest.raises(ValueError, match="invalid reason"):
+        render_progress.validate_status(data)
+
+
+def test_rx_vs_tx_reason_badges_rendered(tmp_path: Path) -> None:
+    render_progress.run(REAL_STATUS, tmp_path, check=False)
+    html_text = (tmp_path / "PROGRESS_TABLE.html").read_text(encoding="utf-8")
+    md_text = (tmp_path / "PROGRESS_TABLE.md").read_text(encoding="utf-8")
+
+    # Distinct badges for receiver unsupported vs transmitter single-LO limitation
+    assert 'class="tag na-rx"' in html_text
+    assert "接收端不支持" in html_text
+    assert 'class="tag na-tx"' in html_text
+    assert "发送端受限" in html_text
+    assert 'class="micro micro-tx"' in html_text
+    assert "单LO受限" in html_text
+    assert "TX_LIMITED" in html_text
+    assert "RX_UNSUPPORTED" in html_text
+
+    assert "接收端不支持" in md_text
+    assert "发送端受限" in md_text
+    assert "单LO受限" in md_text
+
+
 def test_html_fits_viewport_without_horizontal_scroll(tmp_path: Path) -> None:
     render_progress.run(REAL_STATUS, tmp_path, check=False)
     html_text = (tmp_path / "PROGRESS_TABLE.html").read_text(encoding="utf-8")

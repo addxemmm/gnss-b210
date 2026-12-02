@@ -27,6 +27,8 @@ export type ScenarioPreset = {
   climb_m?: number
   outage?: string
   qzss_ignore_health?: boolean
+  gal_max_sat?: number
+  route_hold_s?: number
 }
 
 export const SCENARIO_PRESETS: ScenarioPreset[] = [
@@ -59,6 +61,26 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
     fs: 4_092_000,
     duration_s: 90,
     loop: true,
+  },
+  {
+    id: 'beijing_gal_e1',
+    label: '北京·Galileo E1',
+    emoji: '🛰️',
+    hint: 'Beijing Galileo E1-only，5 Msps / 12 星 / 120 s 起跑保持（M9-3 动态转正）',
+    mode: 'route',
+    point: { lat: 39.9042, lon: 116.4074, alt: 50 },
+    waypoints: [
+      { lat: 39.9042, lon: 116.4074 },
+      { lat: 39.9109, lon: 116.4204 },
+    ],
+    preset: 'car_city',
+    signal: 'Galileo E1',
+    fs: 5_000_000,
+    duration_s: 400,
+    loop: true,
+    stop_at_end_s: 30,
+    gal_max_sat: 12,
+    route_hold_s: 120,
   },
   {
     id: 'tokyo_qzss_multi',

@@ -19,6 +19,7 @@ class QuickStart(BaseModel):
     lon: float = Field(ge=-180, le=180)
     alt: float = Field(default=10, ge=-500, le=20000)
     geometry: dict | None = None
+    force: bool | None = None
     preset: str = "car_city"
     motion_speed_mps: float | None = Field(default=None, gt=0, le=100)
     motion_accel_mps2: float | None = Field(default=None, gt=0, le=10)
@@ -89,13 +90,33 @@ def start(req: QuickStart) -> dict:
         raise HTTPException(status_code=403, detail="GNSS_ALLOW_TX=0，真实发射被禁用")
     try:
         return quick.start(req.model_dump())
+    except quick.SessionConflict as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "reason": "session_active",
+                "message": "another session owns the transmitter; retry with force=true to take over",
+                "active_session": exc.session,
+            },
+        ) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/stop")
-def stop() -> dict:
-    return quick.stop()
+def stop(session_id: str | None = None) -> dict:
+    try:
+        return quick.stop(session_id)
+    except quick.SessionMismatch as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "reason": "session_mismatch",
+                "message": "session_id does not match the active session",
+                "active_session": exc.current,
+                "requested_session": exc.requested,
+            },
+        ) from exc
 
 
 @router.get("/log")

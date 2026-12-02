@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-12-02",
-  "git_baseline": "b5a656b",
+  "git_baseline": "c81f547",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -10,9 +10,9 @@
   },
   "test_counts": {
     "rust": 277,
-    "backend": 233,
-    "python": 93,
-    "web": 53
+    "backend": 239,
+    "python": 110,
+    "web": 58
   },
   "signals": [
     {
@@ -58,20 +58,26 @@
       "self_check": "pass",
       "gnss_sdr": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "无接收链",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无接收链"
       },
       "ub482": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "无 L1C 授权",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无 L1C 授权"
       },
       "phone": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "手机不支持",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "手机不支持"
       },
       "summary": "CNAV-2 / BCH / LDPC / TMBOC 自检 PASS",
@@ -95,14 +101,18 @@
       },
       "ub482": {
         "static": "partial",
-        "static_note": "gain 85 L1→L2C 交接 0 观测",
+        "static_reason": "tx",
+        "static_note": "单 LO 借 L1→L2C 交接 gain 85 0 观测",
         "dynamic": "na",
-        "dynamic_note": "单 LO 不可用"
+        "dynamic_reason": "tx",
+        "dynamic_note": "单 B210 单 LO 无法同发 L1+L2C"
       },
       "phone": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "无 L2 频段",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无 L2 频段"
       },
       "summary": "GNSS-SDR 静/动 PASS (1868 m / 末点 40.8 m)；UB482 单发及 gain 85 L1→L2C 交接均 OBS=0（单 B210/UB482 已判不可用）",
@@ -126,15 +136,19 @@
       },
       "ub482": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "无 L5 硬件",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无 L5 硬件"
       },
       "phone": {
         "static": "partial",
-        "static_note": "单发未捕获",
+        "static_reason": "tx",
+        "static_note": "单发未捕获，缺 L1 辅助",
         "dynamic": "na",
-        "dynamic_note": "需主频辅助"
+        "dynamic_reason": "tx",
+        "dynamic_note": "单 B210 单 LO 无法同发 L1+L5"
       },
       "summary": "GNSS-SDR 静态 PASS + 8 m/s 动态 PASS (26.2 m)；15 m/s 保留 partial；Mi 10 需 L1+L5 双 SDR",
       "next_action": "M4-2: 1176.45 MHz 回环校准；L1+L5 留待第二台 SDR (M6)"
@@ -157,9 +171,9 @@
       },
       "ub482": {
         "static": "pass",
-        "static_note": "北京 6星 · 3D 3.3 m · uf=0",
-        "dynamic": "partial",
-        "dynamic_note": "7星/417历元 收敛后389历元 P95 1.31 m；前25历元5星HDOP7.8致全段P95 23.06 m (3D 23.22 m) uf=0"
+        "static_note": "北京 6 星 3D 3.3 m（5 Msps / gal_max_sat=12）",
+        "dynamic": "pass",
+        "dynamic_note": "北京 5 Msps / gal_max_sat=12 / route_hold 120 s：uf=0、matched 507、位移 1282.7 m、P95 2.44 m / 3D 21.92 m、速度 0.78 m/s、8 星"
       },
       "phone": {
         "static": "pass",
@@ -167,8 +181,8 @@
         "dynamic": "pass",
         "dynamic_note": "600s 1.0m · 走停 3.8m · 900s 2.2m"
       },
-      "summary": "Mi 10 与 GNSS-SDR 全 PASS；UB482 默认改为 5.0 Msps / gal_max_sat=12（避开 2019 固件忽略 E16/E32 并满足 ≥5 星门禁）后静态 3D 3.3 m PASS、动态 7 星 P50 0.97 m（收敛后 P95 1.31 m）",
-      "next_action": "已纳入主真机验证矩阵（静态 PASS / 动态 PARTIAL）；如后续复测动态全段 <15 m 门禁，可适当延长静态起跑停留待 ≥6 星稳定后再出发"
+      "summary": "GNSS-SDR / Mi 10 / UB482 三平台静+动全 PASS；UB482 4/4 主星座静+动全满贯",
+      "next_action": "已完结（可选 GAL 遮挡 / 900 s 长稳）"
     },
     {
       "index": 6,
@@ -188,15 +202,19 @@
       },
       "ub482": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "仅支持 E5b",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无 E5a 硬件"
       },
       "phone": {
         "static": "partial",
-        "static_note": "单发未捕获",
+        "static_reason": "tx",
+        "static_note": "单发未捕获，缺 E1 辅助",
         "dynamic": "na",
-        "dynamic_note": "需 E1 辅助"
+        "dynamic_reason": "tx",
+        "dynamic_note": "单 B210 单 LO 无法同发 E1+E5a"
       },
       "summary": "GNSS-SDR 静/动双 PASS (15 m/s 末点 22.2 m)；Mi 10 需 E1+E5a 双 SDR",
       "next_action": "M4-2: 1176.45 MHz 回环校准；E1+E5a 留待第二台 SDR (M6)"
@@ -219,14 +237,18 @@
       },
       "ub482": {
         "static": "partial",
-        "static_note": "单发 OBS=0 (5 uf)",
+        "static_reason": "tx",
+        "static_note": "单发 OBS=0 (5 uf)，需 E1 辅助",
         "dynamic": "partial",
-        "dynamic_note": "待静态"
+        "dynamic_reason": "tx",
+        "dynamic_note": "单 LO 受限，待静态突破"
       },
       "phone": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "无 E5b",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无 E5b"
       },
       "summary": "GNSS-SDR 静/动双 PASS (末点 14.2 m)；UB482 单发 OBSVMA=0",
@@ -275,20 +297,26 @@
       "self_check": "pass",
       "gnss_sdr": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "无接收链",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无接收链"
       },
       "ub482": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "无 B1C 授权",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无 B1C 授权"
       },
       "phone": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "证据不足",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无接收链"
       },
       "summary": "B-CNAV1 / LDPC / QMBOC 自检 PASS",
@@ -306,21 +334,27 @@
       "self_check": "pass",
       "gnss_sdr": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "无接收链",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无接收链"
       },
       "ub482": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "无 B2a 授权",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无 B2a 授权"
       },
       "phone": {
         "static": "partial",
-        "static_note": "单发未捕获",
+        "static_reason": "tx",
+        "static_note": "单发未捕获，缺 B1I 辅助",
         "dynamic": "na",
-        "dynamic_note": "需 B1I 辅助"
+        "dynamic_reason": "tx",
+        "dynamic_note": "单 B210 单 LO 无法同发 B1I+B2a"
       },
       "summary": "B-CNAV2 / GF(64) LDPC 自检 PASS；Mi 10 需双 SDR B1I+B2a",
       "next_action": "M6: PocketSDR / 双 SDR"
@@ -337,20 +371,26 @@
       "self_check": "pass",
       "gnss_sdr": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "无接收链",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无接收链"
       },
       "ub482": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "B2I ≠ B2b",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无 B2b"
       },
       "phone": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "手机不支持",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "手机不支持"
       },
       "summary": "B-CNAV3 / GF(64) LDPC 自检 7/7 帧 PASS",
@@ -374,14 +414,18 @@
       },
       "ub482": {
         "static": "partial",
-        "static_note": "单发及 gain 85 B1I→B2I 交接均 0 观测",
+        "static_reason": "tx",
+        "static_note": "单发及 B1I→B2I 交接 gain 85 均 0 观测",
         "dynamic": "na",
-        "dynamic_note": "单 LO 不可用"
+        "dynamic_reason": "tx",
+        "dynamic_note": "单 B210 单 LO 无法同发 B1I+B2I"
       },
       "phone": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "1207 未见",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "不支持 B2I"
       },
       "summary": "GNSS-SDR 基带等效静/动双 PASS (末点 51.4 m)；UB482 单发及 gain 85 B1I→B2I 交接 (20.7 s gap) 均 OBS=0；Mi 10 不支持",
@@ -405,14 +449,18 @@
       },
       "ub482": {
         "static": "partial",
-        "static_note": "禁 SIGNALGROUP；gain 85 B1I→B3I 交接 0 观测",
+        "static_reason": "tx",
+        "static_note": "禁 SIGNALGROUP；B1I→B3I 交接 0 观测",
         "dynamic": "na",
-        "dynamic_note": "单 LO 不可用"
+        "dynamic_reason": "tx",
+        "dynamic_note": "单 B210 单 LO 无法同发 B1I+B3I"
       },
       "phone": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "手机不支持",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "手机不支持"
       },
       "summary": "GNSS-SDR 静态 + 8 m/s 动态 PASS (21.6 m，15 m/s 滞后保留 partial)；UB482 禁 SIGNALGROUP 且 gain 85 B1I→B3I 交接 0 观测",
@@ -467,14 +515,18 @@
       },
       "ub482": {
         "static": "partial",
-        "static_note": "单发 0；G1→G2 交接 7 星观测",
+        "static_reason": "tx",
+        "static_note": "单发 0；G1→G2 交接 7 星",
         "dynamic": "partial",
-        "dynamic_note": "待静态"
+        "dynamic_reason": "tx",
+        "dynamic_note": "单 LO 受限，待静态方案"
       },
       "phone": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "1246 未见",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "不支持 L2"
       },
       "summary": "GNSS-SDR PASS；UB482 单发 G2 OBS=0，但 G1 预热后 13.7 s 间隙交接可出现 7 颗 G2 观测（16 历元）",
@@ -492,8 +544,10 @@
       "self_check": "pass",
       "gnss_sdr": {
         "static": "na",
+        "static_reason": "rx",
         "static_note": "无接收链",
         "dynamic": "na",
+        "dynamic_reason": "rx",
         "dynamic_note": "无接收链"
       },
       "ub482": {
@@ -543,7 +597,7 @@
       "title": "GNSS-SDR 动态批量验证（11 信号）与 B210 TX→RX 传导回环校准",
       "status": "partial",
       "acceptance": "11 个 GNSS-SDR 静态 PASS 信号全部补齐动态轨迹 PASS；B210 全频段（含 1176.45 MHz）回环频偏/增益校准表生成",
-      "note": "M4-1b：15 m/s 严格门禁 9/11 PASS；BDS B1I/GAL E5A 修复，GPS L5/BDS B3I 8 m/s 通过但 15 m/s 保留 partial；B210 回环待衰减链"
+      "note": "M4-1b 15 m/s 9/11 PASS；M4-2b 的 TX0→RX0 回环不适用于同箱拓扑，改由 M4-2c `python/box_link_cal.py` 做箱内零拆线 80/85/89.75 dB 链路标定（产物 cal/*.json 不入库）。"
     },
     {
       "id": "M5",
@@ -581,9 +635,9 @@
       "id": "M9",
       "priority": "P1",
       "title": "Wave 7b–10 协议全闭环：零欠载调优 / GLO 900 s / 东京 QZSS 合播 / GAL E1 4/4 满贯",
-      "status": "partial",
+      "status": "pass",
       "acceptance": "M9-1 消除 5–20.46 Msps uf>0 并通过 GLO 900 s 与宽带真发；M9-2 完成东京 GPS+GAL+QZSS 合播；M9-3 完成 UB482 GAL E1 动态转正实现 4/4 主星座静+动全满贯",
-      "note": "GLO G1 900 s (10 Msps) 已 uf=0 PASS；M9-2a 东京 Multi L1 静/动双 PASS（P95 7.00 / 1.85 m）；b5a656b 已打通 UB482 纯 GAL E1 独立定位（静态 3D 3.3 m PASS / 动态收敛后 P95 1.31 m partial）；剩余 M9-1b (TX 字节单位+环形缓冲) 与 M9-3 (GAL 动态转正)"
+      "note": "M9-1b：send_frame_size 按字节（8192 B）+ FollowDir 预读线程/3 s 环形缓冲/预打开/回收线程 + tmpfs chunk 池 fallocate 预分配与 --reuse-out 复用 + TX/生成器 taskset 隔离 + num_send_frames=4096；5 Msps 动态 uf=0（matched 429 / P95 2.75 m），20.46 Msps 宽带 uf=0（gain 89.75，UB482 used=23 / HDOP 0.7 / GPS12+BDS11+GAL6）。M9-3：北京 GAL E1-only 动态 uf=0、matched 507、P95 2.44 / 3D 21.92 m → UB482 4/4 主星座全满贯。"
     },
     {
       "id": "M10",
@@ -603,6 +657,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-02",
+      "item": "Wave 10–11 · M9-1b 零欠载 + M9-3 GAL 动态转正 + M11 运维加固 + M4-2c 箱内标定",
+      "mode": "真发（5/20.46 Msps）+ 纯软件",
+      "result": "✅ M9-1b：send_frame_size 8192 字节 + FollowDir 异步环形缓冲 + tmpfs 页复用 + CPU 隔离 + 4096 帧缓冲；5 Msps 动态 uf=0（matched 429 / P95 2.75 m），20.46 Msps 宽带 uf=0（UB482 used=23 / HDOP 0.7 / ephem GPS12+BDS11+GAL6，Mi 10 C/N0 45.4）；✅ M9-3：北京 GAL E1-only 动态 uf=0、matched 507、位移 1282.7 m、P95 2.44 / 3D 21.92 m、速度 0.78 m/s → UB482 4/4 主星座静+动全满贯；✅ M11：/quick/start 409 + force 接管、/quick/stop?session_id= 归属校验、bench_preflight.py、Web「北京·Galileo E1」模板与 409 接管确认；✅ M4-2c：box_link_cal.py 箱内零拆线链路标定与建档"
+    },
     {
       "date": "2026-12-02",
       "item": "Wave 9 后全面复盘、技术手册修编与 Wave 10–11 计划发布",
@@ -948,28 +1008,22 @@
   ],
   "next_up": [
     {
-      "id": "M9-1b",
-      "priority": "P0",
-      "title": "修 TX send_frame_size 字节 Bug + FollowDir 异步环形缓冲（5/20.46 Msps 零欠载 + 宽带 89.75 dB）",
-      "detail": "tx_engine.cpp:159 设 2040 实为字节（缩水 4×）且 FollowDir 在 TX 线程调 stat()/pthread_create/endl；改 8192 字节 + 独立读线程 16-32 MB 环形缓冲，复测 5M uf=0 及宽带 20.46M uf=0 + gain 89.75 dB 补 4.5 dB 稀释。"
+      "id": "M6",
+      "priority": "P4",
+      "title": "双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）",
+      "detail": "QZSS 与 GAL E1 单系统独立定位、L1+L5 双频同发等需新硬件；未购置前暂缓。"
     },
     {
-      "id": "M9-3",
-      "priority": "P1",
-      "title": "UB482 Galileo E1 动态转正（实现 4/4 主星座静+动全满贯）",
-      "detail": "COM5 断电恢复并过 M9-1b 后，北京 5.0 Msps / gal_max_sat=12 / route_hold_s=120 s 复测动态路线，消除起跑前 25 历元 5 星 HDOP=7.8，达成全段 P95_h ≤ 15 m 转 PASS。"
-    },
-    {
-      "id": "M11",
-      "priority": "P1",
-      "title": "并发会话 409 互斥锁、bench_preflight.py 台架体检与 Web 小体验补全",
-      "detail": "/quick/start 默认 409 防多 Agent 抢占误杀，/quick/stop 校验 session_id；新增 bench_preflight.py 一键核验 FPGA/B210/SHM/COM5/TCP5001/ADB；Web 补「北京 Galileo E1」场景模板。"
-    },
-    {
-      "id": "M4-2c",
+      "id": "M9-3+",
       "priority": "P2",
-      "title": "屏蔽箱内零拆线多频链路标定（box_link_cal.py 替代回环 M4-2b）",
-      "detail": "在同箱现网拓扑下自动采测 4 主频段 80/85/89.75 dB 增益响应、等效箱内损耗与 TCXO ppm 频偏，生成 cal/box_link_<serial>.json（不入库）与标定档案。"
+      "title": "GAL 可选加测：210–230 s 遮挡 / 900 s 高速",
+      "detail": "4/4 主星座已全满贯；如需与 GPS/B1I/GLO 对齐长稳档案，可补 GAL 遮挡重捕与 900 s 高速各一轮。"
+    },
+    {
+      "id": "M4-2c+",
+      "priority": "P2",
+      "title": "箱内链路标定补全 4 频段 × 3 增益",
+      "detail": "已建工具与首轮档案；可补 glo_g1 频段与重复轮次以平滑 C/N0 斜率。"
     }
   ]
 }

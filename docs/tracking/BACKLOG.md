@@ -20,7 +20,7 @@
 
 ## 🎯 当前状态、设备协议全景矩阵与总计划（Wave 10 → Wave 11）
 
-> **当前基线（2026-12-02 · `b5a656b`）**：Rust `277` / Backend `233` / Python `93` / Web `53` + CTest 全绿 · 服务器 `NO_TX` / `/dev/shm 16G`。
+> **当前基线（2026-12-02 · Wave 10–11 收口）**：Rust `277` / Backend `239` / Python `108` / Web `58` + CTest 全绿 · 服务器 `NO_TX` / `/dev/shm 16G`。
 > - **Wave 7b–9 核心突破**：
 >   1. **`M8-3c` (`96e0f52`)**：修复多星座每系统独立 `--retime` 网格，离线 20.46 Msps 宽带 GNSS-SDR **3/3 PASS**（`BDS_B1I 12.6 m`、`GPS_L1CA 9.4 m`、`GAL_E1 11.2 m`）。
 >   2. **`M9-1` GLO 900 s (`e84f5db`)**：**UB482 GLONASS G1 900 s (`10 Msps`, `25 m/s`) `uf=0` PASS**（900/900 历元、`P95 6.67 m / 3D 10.31 m`、速度 `0.14 m/s`）—— GPS/B1I/GLO 900 s 高速全部 `uf=0` PASS。
@@ -32,6 +32,12 @@
 >   2. **宽带 `Multi Wideband` 在 UB482 仅见 `OBSVMA=5` / 0 PVT**：除 `uf=8` 外，28 通道（8 BDS + 8 GPS + 6×2 GAL）共享 `agc_target_rms` 使单星功率相比单系统**稀释约 `4.5 dB`**，而 `gain=85 dB` 本就贴近屏蔽箱 UB482 解调门限；压零 `uf` 后必须实测 **`gain=89.75 dB`**（正好补齐稀释损耗）+ 适配 2019 固件的信道配额。
 >   3. **台架并发误杀与串口恢复**：Wave 8 曾出现另一会话抢占 B210、`quick/stop` 误停他人会话，以及 `COM5` 静默/TCP 5001 残留占用问题，需要控制面 `409` 会话锁与台架一键预检脚本。
 
+> **Wave 10–11 收口（2026-12-02）**：
+>   - **`M9-1b` ✅**：`send_frame_size` 改按**字节**（8192 B）+ `FollowDir` 预读线程/3 s 环形缓冲/预打开下一块/单一回收线程 + tmpfs chunk 池 `fallocate` 预分配与 `--reuse-out` 原地复用 + TX/生成器 `taskset` 隔离 + live `num_send_frames=4096`。实测 **5 Msps 动态 `uf=0`**（matched 429 / P95 2.75 m）、**20.46 Msps 宽带 `uf=0`**（377 s，gain 89.75，UB482 `used=23 / HDOP 0.7 / ephem GPS12+BDS11+GAL6`，Mi 10 C/N0 45.4）。
+>   - **`M9-3` ✅**：北京 GAL E1-only 动态 `uf=0`、matched 507、位移 1282.7 m、`P95 2.44 / 3D 21.92 m`、速度 0.78 m/s → **UB482 4/4 主星座静+动全满贯**。
+>   - **`M11` ✅**：`/quick/start` 409（`session_active` + `force=true` 接管）、`/quick/stop?session_id=` 归属校验、`bench_preflight.py`、Web「北京·Galileo E1」模板与 409 接管确认。
+>   - **`M4-2c` ✅（工具 + 建档）**：`box_link_cal.py` 箱内零拆线扫描（默认 dry-run，`--execute --confirm-shielded-bench`），`cal/box_link_2548123.json` + Markdown。
+
 ### 现有 3 台设备支持协议的全景闭环表（现状 `b5a656b`）
 
 | 协议 / 能力 | 现有设备支持情况 | 当前状态 | 剩余闭环任务与路径 |
@@ -39,20 +45,21 @@
 | **GPS L1 C/A** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **全平台静+动+900s+遮挡+爬坡已闭环** | 已完结 |
 | **BeiDou B1I** (1561.098) | GNSS-SDR / UB482 / Mi 10 | ✅ **全平台静+动+900s+遮挡+TTFF+宽带B1I已闭环** | 已完结 |
 | **GLONASS G1 C/A** (1602.0) | GNSS-SDR / UB482 / Mi 10 | ✅ **静/走停/TTFF + 900 s 高速 (`uf=0`) 全闭环** | 已完结 |
-| **Galileo E1** (1575.42) | GNSS-SDR / UB482 / Mi 10 | 🟡 **GNSS-SDR & Mi 10 全 PASS；UB482 静态 PASS (`3.3 m`) / 动态 PARTIAL**（收敛后 `P95 1.31 m`，首 25 历元 5 星致全段 `23.06 m`） | **`M9-3`**：延长起跑保持至 120 s，跑出全段 `P95_h ≤ 15 m` **转正 4/4 静+动全满贯** |
+| **Galileo E1** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **UB482 静+动全 PASS**（动 `uf=0`、matched 507、`P95 2.44 / 3D 21.92 m`、速度 0.78 m/s、8 星） | 已完结（4/4 主星座全满贯） |
 | **Multi L1 (GPS+GAL)** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **离线+UB482 动态/遮挡 PASS** | 已完结 |
-| **Multi L1 (GPS+GAL+QZSS)** (1575.42) | UB482 / Mi 10 | ✅ **东京静/动真机双 PASS**（静态 7.00 m / 动态 1.85 m，QZSS PRN34/35/36 全见） | 已完结（动态 `uf=1` 顺带由 `M9-1b` 归零） |
-| **Multi Wideband (B1I+L1+E1)** (1568.259) | 离线 3 链 / UB482 / Mi 10 旁路 | 🟡 **离线 GNSS-SDR 3/3 PASS**；Mi 10 旁路实收 3 星座；UB482 因 `uf=8` + `4.5 dB` 稀释仅 `OBSVMA=5 / 0 PVT` | **`M9-1b`**：修 `send_frame_size=8192` + 环形缓冲至 `uf=0`，配 `89.75 dB` 复测 UB482 三星座锁定 |
+| **Multi L1 (GPS+GAL+QZSS)** (1575.42) | UB482 / Mi 10 | ✅ **东京静/动真机双 PASS**（静态 7.00 m / 动态 1.85 m，QZSS PRN34/35/36 全见） | 已完结（`uf=0` 已由 `M9-1b` 复核） |
+| **Multi Wideband (B1I+L1+E1)** (1568.259) | 离线 3 链 / UB482 / Mi 10 旁路 | ✅ **`uf=0` + UB482 三星座 PVT**（`used=23`、HDOP 0.7、ephem GPS12+BDS11+GAL6、310 历元） | 已完结 |
 | **L2C / B2I / B3I / E5b / G2** & **L5 / E5a / B2a** | GNSS-SDR PASS；单 B210 单 LO 不可与 L1 双发 | 🟡 硬件物理边界已实证（`G1→G2` 7 星，`B1I→B3I/B2I`、`L1→L2C` 0 观测） | **`M4-2c`**：箱内零拆线链路标定；真双发留 **`M6`** |
 | **GPS L1C / BDS B1C / BDS B2b** | 无现有接收机/授权支持 | ✅ 代码 + 自研解码自检 PASS | **`M6`**（待 PocketSDR / UM980） |
 
 ### Wave 10 → Wave 11 执行顺序（Next Up）
 
-1. **`[M9-1b · P0]`** 修复 `tx_engine.cpp:159` `send_frame_size=2040` 字节单位误用（→ `8192` 字节）与 `FollowDir` 同步读盘/切块/冲刷抖动（独立读线程 + 16–32 MB 有界环形缓冲）→ 真发达成 **`5 Msps` 动态 `uf=0`** 与 **`20.46 Msps` 宽带（`gain=89.75 dB`）`uf=0` + UB482 三星座锁定**。
-2. **`[M9-3 · P1]`** `COM5` 恢复后用 `5.0 Msps / gal_max_sat=12 / route_hold_s=120 s` 完成 **UB482 Galileo E1 北京动态转正 FULL PASS**（达成 UB482 **4/4 主星座静+动全满贯**，可选补 GAL 900 s 与 210–230 s 遮挡）。
-3. **`[M11 · P1]`** 工程运维防错与细节收口：后端 `/quick/start` 会话互斥 (`409 Conflict` unless `force=true`) 与 `/quick/stop` 可选 `session_id` + **`python/bench_preflight.py`** 一键台架体检 + Web 增加「北京 Galileo E1」一键模板与 `409` 提示 + 可选 `E1-C` `π` 极性 A/B 验证。
-4. **`[M4-2c · P2]`** 箱内零拆线射频链路标定工具（`python/box_link_cal.py`），取代不适用于同箱拓扑的 `M4-2b`，在现有屏蔽箱内完成增益线性度（`80/85/89.75 dB`）、等效路径损耗、C/N0 与 TCXO ppm 实测建档。
+1. ✅ **`[M9-1b · 已完成]`** 字节单位修复 + 异步环形缓冲 + tmpfs 页复用 + CPU 隔离；5 Msps 与 20.46 Msps 真发均 `uf=0`，UB482 宽带三星座 PVT 打通。
+2. ✅ **`[M9-3 · 已完成]`** 北京 GAL E1-only 动态 `uf=0 / matched 507 / P95 2.44 m` → UB482 4/4 主星座静+动全满贯。
+3. ✅ **`[M11 · 已完成]`** 409 会话互斥 + `session_id` 停发校验 + `bench_preflight.py` + Web GAL 模板与接管确认。
+4. ✅ **`[M4-2c · 工具与建档完成]`** `box_link_cal.py` 箱内零拆线标定（`cal/box_link_2548123.{json,md}` 不入库）。
 5. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + PocketSDR / UM980。
+6. 可选细化：`E1-C` `π` 极性 A/B、GAL 210–230 s 遮挡 / 900 s 高速、25 Msps/MCR 50 对比。
 
 ---
 
@@ -73,7 +80,7 @@
 
 ## 📋 Wave 10 → Wave 11 可执行任务书（Task Cards）
 
-### `M9-1b` · 修复 TX `send_frame_size` 单位 Bug 与 `FollowDir` 异步环形缓冲（消除 5 / 20.46 Msps 欠载 + 宽带 UB482 闭环）（P0）
+### `M9-1b` · 修复 TX `send_frame_size` 单位 Bug 与 `FollowDir` 异步环形缓冲（✅ 已完成 2026-12-02）
 
 - **问题根因（100% 定位）**：
   1. [`cpp/gnss-tx/src/tx_engine.cpp:159`](../../cpp/gnss-tx/src/tx_engine.cpp#L159) 设置 `stream_args.args["send_frame_size"] = "2040"`。在 UHD 4.6 中，`send_frame_size` 的单位是 **Bytes（字节）** 而非 samples（`2040 samples × 4 B + CHDR 16 B ≈ 8192 bytes` 才是 USB3 最大帧）。误设 `2040` 字节导致每次传输缩小到 ~506 samples：在 `20.46 Msps` 下 USB3 分包请求暴增至 ~40,000 pkt/s 且内核缓冲缩水 4 倍，是 `uf=8–16` 与 `5 Msps uf=1–3` 的直接根源。
@@ -97,7 +104,7 @@
 
 ---
 
-### `M9-3` · UB482 Galileo E1 动态转正 FULL PASS（达成 4/4 主星座静+动全满贯）（P1）
+### `M9-3` · UB482 Galileo E1 动态转正 FULL PASS（✅ 已完成 2026-12-02）
 
 - **目标与背景**：`b5a656b` 已用 `5.0 Msps / gal_max_sat=12` 让 UB482 北京 Galileo E1 静态 `3.3 m` PASS、动态收敛后 `P95=1.31 m`（仅因首 25 历元 5 星 `HDOP=7.8` 导致全段 `P95_h=23.06 m` 暂记 `partial`）。
 - **前置**：用户已对死机的 UB482 `COM5` 做过物理断电重插，确认 `COM5` `VERSIONA` 正常且无残留 `ub482_cli_win.py` 占用 TCP 5001；先完成 **`M9-1b`** 使 `5.0 Msps` `uf=0`。
@@ -109,7 +116,7 @@
 
 ---
 
-### `M11` · 工程运维防错加固与细节收口（纯软件 + 零射频，可随时与硬件并行）（P1）
+### `M11` · 工程运维防错加固与细节收口（✅ 已完成 2026-12-02）
 
 1. **后端多 Agent 会话互斥保护 (`backend/app/api/quick.py`, `services/quick.py`)**：
    - 修复 Wave 8 多会话抢占 B210/误杀痛点：当已有活跃发射/生成会话时，`POST /api/v1/quick/start` **默认返回 `409 Conflict`**（携带当前 `session.id`/`signal`/`started_at`），仅显式传 `force=true` 时允许强切；`POST /api/v1/quick/stop` 支持可选 `session_id` 参数做归属校验，避免“停掉别人的发射”。
@@ -122,7 +129,7 @@
 
 ---
 
-### `M4-2c` · 屏蔽箱内零拆线多频链路标定（替代原 `M4-2b`）（P2）
+### `M4-2c` · 屏蔽箱内零拆线多频链路标定（✅ 工具 + 建档 2026-12-02）
 
 - **背景**：用户已确认 B210 + UB482 + Mi 10 共处屏蔽箱内，**不拆箱接 `TX0 → RX0` 回环**（`loopback_cal.py` 保留代码备用）。
 - **设计方案（`python/box_link_cal.py` + `tests/test_box_link_cal.py`）**：

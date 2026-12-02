@@ -23,6 +23,68 @@
 
 ---
 
+## -0.05 2026-12-02 Wave 10–11 · M9-1b 零欠载、M9-3 GAL 动态转正、M11 运维加固、M4-2c 箱内标定
+
+> 服务器基线 `c81f547` + 本波改动；B210 `serial=2548123`，UB482 `COM5`，Mi 10 `e03e3272`；
+> 全程 `gain=85 dB`（宽带 `89.75 dB`）、`loop=true`、`stream_storage=shm`，每轮 `reset` + 70 s 预热，结束 `NO_TX`。
+
+### -0.05.1 `M9-1b` TX 欠载根治（三段式定位）
+
+| 实验 | 现象 | 结论 |
+|---|---|---|
+| 原 `send_frame_size="2040"`（被当作 **字节**） | 5 Msps 动态 `uf=1–3`，20.46 Msps `uf=20+` | 每帧仅 ~506 样本，包频 ×4 |
+| 改 `8192` 字节（= 2040 sc16 + 16 B CHDR） | **5 Msps 动态 `uf=0`**（495 s，matched 429 / P95 2.75 m / 3D 14.31 m）；20.46 Msps 仍 `uf=20+` | 5 Msps 根因消除 |
+| `source_stalls=0`（新增诊断） | 环形缓冲从未空，但 UHD 仍报 underflow | 不是数据饥饿，是主机侧停顿 |
+| 预写 4 块后 follow（`uf=0`） vs 每块新建 tmpfs 文件（`uf=1–2`） | 新建 2.4 GB tmpfs 页分配 = 停顿源 | 改为**复用已分配 chunk**（`--reuse-out` + `free/` 回收池 + `fallocate` 预热） |
+| 生成器 18 线程（`uf=21–26`） vs 12 线程（`uf=12`） vs TX 独占 0–3 核 + 生成器 4–23 核（**`uf=0`**） | CPU 争用是第二因素 | 后端 `taskset` 隔离 |
+| `num_send_frames=4096`（≈409 ms 缓冲） | 吸收 ~2 s 级偶发停顿 | **20.46 Msps `uf=0`** |
+
+最终代码改动：
+- `cpp/gnss-tx`：`send_frame_size` 默认 `8192` **字节**（新增 `--send-frame-size/--num-send-frames`）；`FollowDir` 重构为「专用预读线程 + 3 s 有界环形缓冲（16–512 MB 自适应）+ 预打开下一块 + 单一后台回收线程」，`read()` 不再含 `stat()/open()/线程创建`；进度输出 `'\n'`；新增 `source_stalls` 诊断。
+- `crates/gnss-synth`：`--reuse-out`（原地重写 rf.iq，`set_len` 不截断，保持 tmpfs 页）；live worker 上限回 12（多于 12 会加重 USB 欠载）。
+- `backend quick.py`：chunk 池预分配（`posix_fallocate`，truncate 在 tmpfs 上是稀疏的，**不分配页**，实测无效）+ 复用；TX 绑定 0–3 核、生成器绑定 4–23 核（`GNSS_TX_CPUS/GNSS_SYNTH_CPUS` 可覆盖）；live TX `--num-send-frames 4096`。
+
+真发验收：
+
+| 轮次 | 参数 | `underflows` | 接收结果 |
+|---|---|---:|---|
+| 5 Msps `Multi L1 (GPS+GAL+QZSS)` 东京动态 400 s | 85 dB | **0** | matched 429、P95 **2.75 m** / 3D **14.31 m**、速度 0.79 m/s、ephem GPS12+BDS11+GAL6+QZS3 |
+| 20.46 Msps 宽带 240 s | 89.75 dB | **0** | UB482 `used=23`、HDOP **0.7**、`SOL_COMPUTED (svs=22)`、**ephem GPS12+BDS11+GAL6**、310 历元、C/N0 44.0/41.1；Mi 10 C/N0 45.4 |
+| 20.46 Msps 宽带（前序未过关轮） | 89.75 dB | 21–26 | `used=21` 但 PVT 断续 → 用于定位停顿源 |
+
+### -0.05.2 `M9-3` UB482 Galileo E1 动态转正（4/4 主星座静+动全满贯）
+
+北京 `39.9042, 116.4074, 50`，`Galileo E1` only，`5.0 Msps / MCR 40 MHz`、`gal_max_sat=12`、`gain=85 dB`、`route_hold_s=120`。
+
+| 轮次 | `uf` | matched | 位移 | P50 | P95 h | P95 3D | 速度 RMSE | 结果 |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `m9_3_gal_c` | **0** | **507** | **1282.7 m** | 2.34 m | **2.44 m** | **21.92 m** | **0.78 m/s** | ✅ PASS |
+
+- UB482：`GGA quality=1 / GSA fix=3 / used=8 / HDOP 0.8`，`$GAGSV` GAL=8、C/N0 max 48.0、ephem `GAL=8`（GPS/BDS 为 NVM 缓存，非本轮信号）。
+- 前两轮仅 `displacement` 门禁未达（838.5 / 964.3 m，采集窗截断），信号与精度均正常；第三轮把路线直距扩到 1222 m 后全门禁通过。
+- **结论**：UB482 对 GPS / BDS / GLO / GAL 四大主星座**静态+动态全部 PASS**；GAL-only 的可行条件为 `5 Msps + gal_max_sat=12 + ≥120 s 起跑保持`。
+
+### -0.05.3 `M11` 多 Agent 工程加固（纯软件）
+
+- **后端会话互斥**：`POST /api/v1/quick/start` 在活跃会话存在时返回 **409**，`detail={reason:"session_active", active_session:{id,signal,state,started_at}}`；`force=true` 才接管（先 `stop(旧 id)`）。`POST /api/v1/quick/stop?session_id=...` 校验归属，不匹配返回 409 `session_mismatch`；无参调用保持兼容。`backend/tests/test_quick_session_guard.py` 6 项通过。
+- **一键台架体检** `python/bench_preflight.py`：doctor.sh / FPGA MD5 / `uhd_find_devices 2548123` / `NO_TX` / `/dev/shm ≥13 GB` / COM5 `#VERSIONA` / 残留 `:5001` 客户端 / Mi 10 ADB，输出 JSON + 阻塞项与恢复建议；实测 `bench preflight: OK`（仅把残留 `ub482_cli_win.py` 记为 WARN）。
+- **Web**：`presets.ts` 新增「北京·Galileo E1 (5M/12星)」模板（`gal_max_sat=12`、`route_hold_s=120`）；`ApiError` 带 `status/detail`，`useQuickRunner` 收到 409 时弹「台架正被其它会话占用 → 强制接管」确认，确认后带 `force=true` 重试。Vitest 新增场景/冲突解析用例。
+
+### -0.05.4 `M4-2c` 屏蔽箱内零拆线链路标定
+
+- 新增 `python/box_link_cal.py`（默认 dry-run；`--execute` 需 `--confirm-shielded-bench`，并校验 FPGA MD5）：按 GPS L1 / BDS B1I / GAL E1 / GLO G1 × `80/85/89.75 dB` 短采 UB482 `OBSVMA/GSV` 与 Mi 10 sidecar，输出 C/N0 斜率、起锁门限、双机 C/N0 差与 `cal/box_link_<serial>.json` + Markdown 汇总（`cal/*.json` 不入库）。
+- **2026-12-02 首轮实测（GPS L1 / BDS B1I / GAL E1 × 80/85/89.75，25 s 采样，产物 `cal/box_link_2548123.{json,md}`）**：
+
+| 频段 | 80 dB | 85 dB | 89.75 dB | 观察 |
+|---|---|---|---|---|
+| GPS L1 | ✅ used 12，C/N0 44.0 | ✅ used 12，C/N0 44.0 | ⛔ 未重捕获 | 80→85 dB **C/N0 完全饱和**（斜率 0 dB/dB），说明当前增益已远超起锁门限 |
+| BDS B1I | ✅ used 10，C/N0 46.0 | ⛔ 未重捕获 | ✅ used 9，C/N0 46.0 | 同上饱和；85 dB 缺口为重启后重捕获超时 |
+| GAL E1 | ⛔ | ⛔ | ⛔（仅 Mi 10 C/N0 43.7） | 与 `M9-3`（85 dB、8 星、`uf=0` 稳定 PASS）矛盾，判定为扫描协议问题而非射频问题 |
+
+- **结论与工具修正**：增益档切换会重启 TX 会话，UB482 从零重捕获在 90 s 稳定窗内仍不可靠（表现为「隔档成功」），且 80 dB 以上 C/N0 已饱和，无法拟合线性度。工具已改为首档 `reset + 70 s`、后续档 90 s + 失败重试一次；**正式标定建议每频段固定单一增益单独成轮（沿用 M9-3 的 120 s 保持），或让后端支持不中断地改增益**。首轮档案保留为「C/N0 饱和 + 重捕获方差」证据，不据此改写 85 dB 主基线。
+
+---
+
 ## -0.1 2026-12-02 Wave 8 · M9-2 东京 QZSS 合播真机闭环 + UB482 GAL-only 终判 + M4-2b 回环门禁
 
 > 全程 `gain=85 dB`、`loop=true`、`stream_storage=shm`、每轮 `reset` + 70 s 预热，结束后 `quick/stop` 并确认 `NO_TX`。

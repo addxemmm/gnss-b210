@@ -112,6 +112,8 @@ export default function Console() {
     tx.setDuration(scenario.duration_s ?? null)
     tx.setLoop(scenario.loop ?? true)
     tx.setQzssIgnoreHealth(Boolean(scenario.qzss_ignore_health))
+    tx.setGalMaxSat(scenario.gal_max_sat ?? null)
+    tx.setRouteHold(scenario.route_hold_s ?? null)
     tx.setOutageRaw(scenario.outage ?? '')
     route.setClimbM(scenario.climb_m ?? null)
     route.setPreset(scenario.preset ?? 'car_city')

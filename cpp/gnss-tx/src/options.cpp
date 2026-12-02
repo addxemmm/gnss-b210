@@ -109,6 +109,18 @@ Options parse_options(int argc, char** argv) {
             opts.start_delay = parse_number("--start-delay", take_value("--start-delay"));
         } else if (name == "--mcr") {
             opts.mcr = parse_number("--mcr", take_value("--mcr"));
+        } else if (name == "--send-frame-size") {
+            const double bytes = parse_number("--send-frame-size", take_value("--send-frame-size"));
+            if (bytes != static_cast<double>(static_cast<std::size_t>(bytes))) {
+                throw UsageError("--send-frame-size must be a whole number of bytes");
+            }
+            opts.send_frame_bytes = static_cast<std::size_t>(bytes);
+        } else if (name == "--num-send-frames") {
+            const double frames = parse_number("--num-send-frames", take_value("--num-send-frames"));
+            if (frames != static_cast<double>(static_cast<std::size_t>(frames))) {
+                throw UsageError("--num-send-frames must be a whole number");
+            }
+            opts.num_send_frames = static_cast<std::size_t>(frames);
         } else if (name == "--channel") {
             const double channel = parse_number("--channel", take_value("--channel"));
             if (channel != 0.0 && channel != 1.0) {
@@ -185,6 +197,12 @@ void validate_options(const Options& opts) {
     if (!(opts.mcr >= 0.0)) {
         throw UsageError("--mcr must be >= 0 (0 = UHD default)");
     }
+    if (opts.send_frame_bytes < 512 || opts.send_frame_bytes > 65536) {
+        throw UsageError("--send-frame-size (bytes) must be within 512 .. 65536");
+    }
+    if (opts.num_send_frames < 16 || opts.num_send_frames > 4096) {
+        throw UsageError("--num-send-frames must be within 16 .. 4096");
+    }
 }
 
 std::vector<std::string> option_warnings(const Options& opts) {
@@ -259,6 +277,9 @@ std::string usage_text() {
         "  --duration <s>     Transmission duration (default: 30)\n"
         "  --start-delay <s>  Timed-start delay from now (default: 3)\n"
         "  --mcr <hz>         Master clock rate; 0 or omitted = UHD default\n"
+        "  --send-frame-size <bytes>  UHD USB3 frame size in BYTES (default: 8192;\n"
+        "                     B210 max 2040 sc16 samples = 8176 B + 16 B CHDR)\n"
+        "  --num-send-frames <n>      UHD TX buffered frames (default: 512)\n"
         "  --channel <0|1>    TX channel (0 = TX/RX A, 1 = TX/RX B; default 0)\n"
         "  --loop             Repeat the file until --duration is reached\n"
         "  --tx               Actually transmit (requires GNSS_ALLOW_TX=1)\n"

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 VALID_STATUSES = ("pass", "partial", "fail", "na")
+VALID_REASONS = ("rx", "tx", "both")
 REQUIRED_TOP_KEYS = ("schema", "updated_at", "git_baseline", "devices", "test_counts", "signals", "milestones", "changelog")
 REQUIRED_SIGNAL_KEYS = (
     "index",
@@ -42,7 +43,7 @@ BADGE_MAP = {
     "pass": ("ok", "✅"),
     "partial": ("part", "🟡"),
     "fail": ("no", "⛔"),
-    "na": ("na", "不适配"),
+    "na": ("na-rx", "接收端不支持"),
 }
 
 MD_SYMBOL_MAP = {
@@ -50,6 +51,14 @@ MD_SYMBOL_MAP = {
     "partial": "🟡",
     "fail": "⛔",
     "na": "—",
+}
+
+SYS_CLASS_MAP = {
+    "GPS": "sys-gps",
+    "Galileo": "sys-gal",
+    "BeiDou": "sys-bds",
+    "GLONASS": "sys-glo",
+    "QZSS": "sys-qzs",
 }
 
 
@@ -93,6 +102,9 @@ def validate_status(data: dict) -> SummaryMetrics:
                 val = block.get(mode)
                 if val not in VALID_STATUSES:
                     raise ValueError(f"Signal {sig['id']}.{rx}.{mode} invalid status: {val}")
+                reason = block.get(f"{mode}_reason")
+                if reason is not None and reason not in VALID_REASONS:
+                    raise ValueError(f"Signal {sig['id']}.{rx}.{mode}_reason invalid reason: {reason}")
 
     if not data["milestones"]:
         raise ValueError("milestones must not be empty")
@@ -126,15 +138,47 @@ def _esc(val: object) -> str:
     return html.escape(str(val), quote=True)
 
 
+def _md_cell(block: dict, which: str) -> str:
+    """Markdown cell with the same RX/TX limitation labels as the HTML badges."""
+    status = block[which]
+    reason = block.get(f"{which}_reason")
+    parts = [MD_SYMBOL_MAP[status]]
+    if status == "na":
+        parts.append({"tx": "发送端受限", "both": "收发均受限"}.get(reason or "", "接收端不支持"))
+    elif status == "partial" and reason == "tx":
+        parts.append("单LO受限")
+    note = block.get(f"{which}_note", "")
+    if note:
+        parts.append(note)
+    return " ".join(parts)
+
+
+def _status_badge_html(status: str, reason: str | None = None) -> str:
+    """Render status badge, clearly separating RX-unsupported vs TX-single-LO-limited."""
+    if status == "na":
+        if reason == "tx":
+            return '<span class="tag na-tx" title="接收端硬件支持或可配合主频捕获，受限于当前单台 B210 单 LO 无法并发/协同发射 (TX_LIMITED)">发送端受限</span>'
+        if reason == "both":
+            return '<span class="tag na-both" title="接收端与当前单 LO 发射端均存在限制 (RX_UNSUPPORTED + TX_LIMITED)">收发均受限</span>'
+        return '<span class="tag na-rx" title="接收端硬件、授权或软件接收链不支持该信号 (RX_UNSUPPORTED)">接收端不支持</span>'
+    if status == "partial" and reason == "tx":
+        return (
+            '<span class="tag part">🟡</span>'
+            '<span class="micro micro-tx" title="受单台 USRP B210 单本振 (Single LO) 限制：不能同时发射主频+副频，需交接或暂无法并发 (TX_LIMITED)">单LO受限</span>'
+        )
+    cls, lbl = BADGE_MAP[status]
+    return f'<span class="tag {cls}">{lbl}</span>'
+
+
 def _duo_cell_html(block: dict) -> str:
-    s_cls, s_lbl = BADGE_MAP[block["static"]]
-    d_cls, d_lbl = BADGE_MAP[block["dynamic"]]
+    s_badge = _status_badge_html(block["static"], block.get("static_reason"))
+    d_badge = _status_badge_html(block["dynamic"], block.get("dynamic_reason"))
     s_note = f'<small>{_esc(block.get("static_note", ""))}</small>' if block.get("static_note") else ""
     d_note = f'<small>{_esc(block.get("dynamic_note", ""))}</small>' if block.get("dynamic_note") else ""
     return (
         '<div class="duo">'
-        f'<div class="line"><span class="k">静</span><span class="tag {s_cls}">{s_lbl}</span>{s_note}</div>'
-        f'<div class="line"><span class="k">动</span><span class="tag {d_cls}">{d_lbl}</span>{d_note}</div>'
+        f'<div class="line line-s"><span class="k">静</span>{s_badge}{s_note}</div>'
+        f'<div class="line line-d"><span class="k">动</span>{d_badge}{d_note}</div>'
         "</div>"
     )
 
@@ -152,8 +196,19 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
     signals = data["signals"]
     ub482_pass_names = [s["name"] for s in signals if s["ub482"]["static"] == "pass"]
     ub482_supported = sum(1 for s in signals if s["ub482"]["static"] != "na")
+    ub482_tx_limited = sum(
+        1 for s in signals
+        if s["ub482"]["static"] != "pass" and s["ub482"].get("static_reason") == "tx"
+    )
     phone_pass_names = [s["name"] for s in signals if s["phone"]["static"] == "pass"]
-    phone_supported = sum(1 for s in signals if s["phone"]["static"] != "na")
+    phone_rx_capable = sum(
+        1 for s in signals
+        if s["phone"]["static"] != "na" or s["phone"].get("static_reason") == "tx"
+    )
+    phone_tx_limited = sum(
+        1 for s in signals
+        if s["phone"]["static"] != "pass" and s["phone"].get("static_reason") == "tx"
+    )
     ub482_pass_label = " · ".join(ub482_pass_names) if ub482_pass_names else "暂无"
     phone_pass_label = " / ".join(n.replace(" C/A", "") for n in phone_pass_names) if phone_pass_names else "暂无"
     milestones = data["milestones"]
@@ -178,16 +233,27 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
         ub_st = sig["ub482"]["static"]
         ub_dyn = sig["ub482"]["dynamic"]
         sdr_st = sig["gnss_sdr"]["static"]
+        has_tx_limit = "1" if any(
+            sig[rx].get(rk) == "tx"
+            for rx in ("gnss_sdr", "ub482", "phone")
+            for rk in ("static_reason", "dynamic_reason")
+        ) else "0"
+        has_rx_unsup = "1" if any(
+            sig[rx].get(rk) == "rx"
+            for rx in ("gnss_sdr", "ub482", "phone")
+            for rk in ("static_reason", "dynamic_reason")
+        ) else "0"
+        sys_cls = SYS_CLASS_MAP.get(sig["constellation"], "sys-gps")
         signal_rows.append(
-            f"""          <tr class="sig-row" data-sys="{_esc(sig['constellation'])}" data-phone="{_esc(phone_st)}" data-phone-dyn="{_esc(phone_dyn)}" data-ub482="{_esc(ub_st)}" data-ub482-dyn="{_esc(ub_dyn)}" data-sdr="{_esc(sdr_st)}">
+            f"""          <tr class="sig-row" data-sys="{_esc(sig['constellation'])}" data-phone="{_esc(phone_st)}" data-phone-dyn="{_esc(phone_dyn)}" data-ub482="{_esc(ub_st)}" data-ub482-dyn="{_esc(ub_dyn)}" data-sdr="{_esc(sdr_st)}" data-tx-limited="{has_tx_limit}" data-rx-unsupported="{has_rx_unsup}">
             <td class="num">{sig['index']}</td>
-            <td class="left"><div class="signal">{_esc(sig['name'])} <span class="freq-inline">{_esc(sig['freq_mhz'])} MHz</span></div><div class="sys">{_esc(sig['constellation'])} · min {_esc(sig['min_fs_msps'])} Msps / MCR {_esc(sig['mcr_mhz'])}</div></td>
+            <td class="left"><div class="signal">{_esc(sig['name'])}</div><div class="meta-line"><span class="sys-pill {sys_cls}">{_esc(sig['constellation'])}</span><span class="freq-inline">{_esc(sig['freq_mhz'])} MHz</span></div><div class="sys">min {_esc(sig['min_fs_msps'])} Msps · MCR {_esc(sig['mcr_mhz'])}</div></td>
             <td><span class="tag {c_cls}">{c_lbl}</span></td>
             <td><span class="tag {sc_cls}">{sc_lbl}</span></td>
             <td>{_duo_cell_html(sig['gnss_sdr'])}</td>
             <td>{_duo_cell_html(sig['ub482'])}</td>
             <td>{_duo_cell_html(sig['phone'])}</td>
-            <td class="note"><b>{_esc(sig['summary'])}</b><br><span class="next">下一步：{_esc(sig['next_action'])}</span></td>
+            <td class="note"><div class="summary-txt">{_esc(sig['summary'])}</div><div class="next-line"><span class="next-k">下一步</span><span class="next">{_esc(sig['next_action'])}</span></div></td>
           </tr>"""
         )
 
@@ -404,7 +470,7 @@ def render_html(data: dict, metrics: SummaryMetrics) -> str:
     <div class="stat"><div class="label">自研自检</div><div class="value">{metrics.self_check_pass} / {metrics.total}</div><div class="hint">码 / 电文 / 相关峰</div><div class="bar"><span style="width:{_pct(metrics.self_check_pass, metrics.total)}%"></span></div></div>
     <div class="stat accent"><div class="label">GNSS-SDR 静态</div><div class="value">{metrics.gnss_sdr_static_pass} / {metrics.total}</div><div class="hint">文件级 PASS（另 {metrics.total - metrics.gnss_sdr_static_pass} 个无接收链）</div><div class="bar"><span style="width:{_pct(metrics.gnss_sdr_static_pass, metrics.total)}%"></span></div></div>
     <div class="stat"><div class="label">UB482 静态</div><div class="value">{metrics.ub482_static_pass} / {metrics.total}</div><div class="hint">已过：{_esc(ub482_pass_label)}（授权 {ub482_supported} 项）</div><div class="bar"><span style="width:{_pct(metrics.ub482_static_pass, ub482_supported)}%"></span></div></div>
-    <div class="stat"><div class="label">Mi 10 静态</div><div class="value">{metrics.phone_static_pass} / {metrics.total}</div><div class="hint">已过：{_esc(phone_pass_label)}（支持 {phone_supported} 项）</div><div class="bar"><span style="width:{_pct(metrics.phone_static_pass, 4)}%"></span></div></div>
+    <div class="stat"><div class="label">Mi 10 静态</div><div class="value">{metrics.phone_static_pass} / {metrics.total}</div><div class="hint">已过：{_esc(phone_pass_label)}（支持 {phone_rx_capable} 项）</div><div class="bar"><span style="width:{_pct(metrics.phone_static_pass, 4)}%"></span></div></div>
     <div class="stat"><div class="label">Mi 10 动态</div><div class="value">{metrics.phone_dynamic_pass} / {metrics.total}</div><div class="hint">600 s 路线 PASS {metrics.phone_dynamic_pass}/4；M2 推进 900 s &amp; 走停转弯</div><div class="bar"><span style="width:{_pct(metrics.phone_dynamic_pass, 4)}%"></span></div></div>
   </section>
 {next_up_section}
@@ -626,8 +692,8 @@ def render_markdown(data: dict, metrics: SummaryMetrics) -> str:
         c_sym = MD_SYMBOL_MAP[sig["code"]]
         sc_sym = MD_SYMBOL_MAP[sig["self_check"]]
         gs = f"{MD_SYMBOL_MAP[sig['gnss_sdr']['static']]} {sig['gnss_sdr'].get('static_note', '')} / {MD_SYMBOL_MAP[sig['gnss_sdr']['dynamic']]} {sig['gnss_sdr'].get('dynamic_note', '')}"
-        ub = f"{MD_SYMBOL_MAP[sig['ub482']['static']]} {sig['ub482'].get('static_note', '')} / {MD_SYMBOL_MAP[sig['ub482']['dynamic']]} {sig['ub482'].get('dynamic_note', '')}"
-        ph = f"{MD_SYMBOL_MAP[sig['phone']['static']]} {sig['phone'].get('static_note', '')} / {MD_SYMBOL_MAP[sig['phone']['dynamic']]} {sig['phone'].get('dynamic_note', '')}"
+        ub = f"{_md_cell(sig['ub482'], 'static')} / {_md_cell(sig['ub482'], 'dynamic')}"
+        ph = f"{_md_cell(sig['phone'], 'static')} / {_md_cell(sig['phone'], 'dynamic')}"
         lines.append(
             f"| {sig['index']} | **{sig['name']}**<br>{sig['freq_mhz']} MHz | {c_sym} | {sc_sym} | {gs} | {ub} | {ph} | {sig['summary']}；下一步：{sig['next_action']} |"
         )

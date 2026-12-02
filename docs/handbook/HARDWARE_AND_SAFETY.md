@@ -88,6 +88,14 @@
 - **台架断电重插后先验 B210**：B210 可能短暂掉 USB（`gnss-tx` 报 `LookupError: No devices found`）；开播前先 `uhd_find_devices` 确认 `serial 2548123`，再发 `quick/start`。
 - **并发会话互斥与箱内校准规则（2026-12-02）**：①多 Agent 共用同一台 B210 时禁止未经确认直接 `quick/start` 挤停或盲调 `quick/stop`（`M11` 将落地 `/quick/start` `409 Conflict` 与 `session_id` 校验）；②当前台架为 USRP 与接收机共处屏蔽箱，**不做 `TX0→RX0` 物理拆线回环（`M4-2b` 暂停）**，改走 `M4-2c` 箱内零拆线链路标定（`box_link_cal.py`）。
 
+### 4.1d 2026-12-02 Wave 10 新增：USB3 帧长 / CPU 隔离 / tmpfs 页复用
+
+- **`send_frame_size` 的单位是字节**：UHD `stream_args.args["send_frame_size"]` 以 **Bytes** 计。B210 单次最多 2040 个 sc16 样本（`2040×4 + 16 B CHDR = 8176 B`），旧值 `"2040"` 等于每帧仅 ~506 样本，包频 ×4、内核缓冲 ÷4，是 5/20.46 Msps 欠载的直接原因。默认已改 **`8192`**，可 CLI `--send-frame-size <bytes>` / `--num-send-frames <n>` 覆盖；live 20.46 Msps 建议 `num_send_frames=4096`（≈409 ms 硬件缓冲）。
+- **`gnss-tx --follow-dir` 现在是「预读线程 + 3 s 环形缓冲 + 预打开下一块 + 单一回收线程」**：`read()` 只做内存拷贝，绝不在实时线程里 `stat()/open()/建线程`；chunk 消费完不删除，而是移到 `free/` 供后端复用。诊断字段 `source_stalls`（>10 ms 的取数等待计数）若与 `underflows` 同时出现，才是真正的数据饥饿。
+- **tmpfs 新建大文件会打断 USB3 发射**：每 30 s 新建 2.4 GB 的 `/dev/shm` chunk 会触发页分配停顿，实测 20.46 Msps `uf=1–2/95 s`；改为**预分配 + 原地重写**（`posix_fallocate` 预热池、`gnss-sim --reuse-out`）后消失。注意 **tmpfs 上 `ftruncate()` 是稀疏的、不分配页**，必须用 `fallocate` 才真正落页。
+- **CPU 隔离是必需的**：生成器 18 线程时 20.46 Msps `uf=21–26`，12 线程 `uf=12`，**TX/UHD 独占 0–3 核 + 生成器 4–23 核 → `uf=0`**（后端已用 `taskset` 固化，`GNSS_TX_CPUS/GNSS_SYNTH_CPUS` 可覆盖）。
+- **5 Msps 与 20.46 Msps 最终门限**：5 Msps 动态 `uf=0`（495 s）；20.46 Msps 宽带 `uf=0`（377 s，`gain=89.75 dB`，UB482 `used=23/HDOP 0.7`）。这是当前台架（无 GPSDO、USB3 直连）的稳定上限基线。
+
 ### 4.2 安全串口操作注意
 - **严禁执行 `CONFIG SIGNALGROUP`、`freset` 或随意 `saveconfig`**：桌面复核 Unicore 官方命令手册确认，`CONFIG SIGNALGROUP` 属于 **Nebulas-IV（UM980/UM982）** 频组指令（且全频组均包含 B3I），在 UB482（Nebulas-II R3.00）上无只读查询且修改会**自动保存并可能重启**，无法回滚，故已**永久禁用**；`freset` 亦会抹除网络/串口配置。全程仅使用 `versiona/config/mask/mode/loglist/antennaa/bestposa` 等只读指令。
 - `#ANTENNAA` 返回 `OFF,OFF,OFF,0`：无天线或接入无 DC 偏置的传导衰减链时显示 `OFF` 属常态，排查物理通路时请配合发送 GPS L1 C/A 基线观察 `OBSVMA` / `$GPGSV` 载噪比。
