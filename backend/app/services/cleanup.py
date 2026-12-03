@@ -234,6 +234,9 @@ def _job_entries() -> list[dict[str, Any]]:
                 "meta_bytes": max(0, size_bytes - iq),
                 "files": files,
                 "has_iq": iq > 0,
+                # Jobs write truth.csv under out/, live runs keep it at the root.
+                "has_truth": (path / "truth.csv").is_file()
+                or (path / "out" / "truth.csv").is_file(),
                 "iq_purged": bool(doc.get("iq_purged")) and iq == 0,
                 "artifacts": artifacts,
                 "params": {

@@ -24,6 +24,7 @@ import {
   ClearOutlined,
   DatabaseOutlined,
   DeleteOutlined,
+  EnvironmentOutlined,
   FileZipOutlined,
   FolderOutlined,
   HddOutlined,
@@ -33,9 +34,11 @@ import {
 } from '@ant-design/icons'
 import PageHeader from '../components/common/PageHeader'
 import StatCard from '../components/common/StatCard'
+import TruthSpark from '../components/common/TruthSpark'
 import {
   deleteStorageJob,
   getStorageReport,
+  getTruthSample,
   purgeStorageIq,
   runStorageCleanup,
   saveStoragePolicy,
@@ -44,6 +47,7 @@ import {
   type StorageJobEntry,
   type StoragePolicy,
   type StorageReport,
+  type TruthSample,
 } from '../lib/api'
 import { JOB_STATE_META, QUICK_STATE_META, formatBytes, formatTime } from '../lib/format'
 
@@ -64,6 +68,15 @@ const kindTag: Record<string, { color: string; text: string }> = {
   job: { color: 'geekblue', text: '任务' },
   live: { color: 'purple', text: '持续' },
   stray: { color: 'default', text: '遗留' },
+}
+
+function canShowTruth(row: StorageJobEntry): boolean {
+  if (row.kind === 'stray') return false
+  if (typeof row.has_truth === 'boolean') return row.has_truth
+  return (
+    Boolean(row.artifacts?.some((a) => a.toLowerCase().includes('truth'))) ||
+    row.kind === 'live'
+  )
 }
 
 const EXTRA_STATE_META: Record<string, { label: string; color: string }> = {
@@ -96,6 +109,11 @@ export default function Storage() {
   const [planOpen, setPlanOpen] = useState(false)
   const [kindFilter, setKindFilter] = useState<string>('all')
   const [search, setSearch] = useState('')
+  const [truthOpen, setTruthOpen] = useState(false)
+  const [truthTarget, setTruthTarget] = useState<StorageJobEntry | null>(null)
+  const [truthSample, setTruthSample] = useState<TruthSample | null>(null)
+  const [truthLoading, setTruthLoading] = useState(false)
+  const [truthError, setTruthError] = useState<string | null>(null)
   const [form] = Form.useForm<StoragePolicy>()
 
   const load = async () => {
@@ -180,6 +198,30 @@ export default function Storage() {
       await load()
     } catch (e) {
       message.error(String(e))
+    }
+  }
+
+  const openTruth = async (row: StorageJobEntry) => {
+    setTruthTarget(row)
+    setTruthOpen(true)
+    setTruthSample(null)
+    setTruthError(null)
+    if (!canShowTruth(row)) {
+      setTruthError('该运行目录没有 truth.csv')
+      return
+    }
+    setTruthLoading(true)
+    try {
+      const doc = await getTruthSample(
+        row.kind === 'live' ? 'run' : 'job',
+        row.kind === 'live' ? row.dir : row.id,
+        120,
+      )
+      setTruthSample(doc)
+    } catch (e) {
+      setTruthError(`无法读取真值轨迹：${String(e)}`)
+    } finally {
+      setTruthLoading(false)
     }
   }
 
@@ -571,9 +613,17 @@ export default function Storage() {
             {
               title: '操作',
               key: 'actions',
-              width: 190,
+              width: 250,
               render: (_: unknown, row: StorageJobEntry) => (
                 <Space>
+                  <Button
+                    size="small"
+                    icon={<EnvironmentOutlined />}
+                    disabled={!canShowTruth(row)}
+                    onClick={() => void openTruth(row)}
+                  >
+                    轨迹
+                  </Button>
                   <Popconfirm
                     title="清理该任务的 IQ？"
                     description="保留 truth.csv / manifest / 日志，只删除大文件。"
@@ -664,6 +714,26 @@ export default function Storage() {
             {formatBytes(totals?.iq_bytes ?? 0)}。
           </Text>
         </Space>
+      </Modal>
+
+      <Modal
+        open={truthOpen}
+        title={truthTarget ? `真值轨迹 · ${truthTarget.dir}` : '真值轨迹'}
+        width={640}
+        onCancel={() => setTruthOpen(false)}
+        footer={
+          <Button onClick={() => setTruthOpen(false)}>关闭</Button>
+        }
+      >
+        {truthLoading ? (
+          <Text type="secondary">正在读取真值轨迹…</Text>
+        ) : truthError ? (
+          <Alert type="warning" showIcon message={truthError} />
+        ) : truthSample && truthSample.points.length >= 2 ? (
+          <TruthSpark truth={truthSample} />
+        ) : truthSample ? (
+          <Alert type="info" showIcon message="truth.csv 已存在，但可用轨迹点不足（至少需要 2 点）" />
+        ) : null}
       </Modal>
     </Space>
   )

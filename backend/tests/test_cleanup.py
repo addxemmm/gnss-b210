@@ -123,6 +123,20 @@ def test_delete_and_purge_single_job(root: Path) -> None:
     assert running.exists()
 
 
+def test_entries_expose_has_truth(root: Path) -> None:
+    job = make_job(root, "j_truth000001", age_hours=1)
+    live = root / "jobs" / "live_20261203_000000"
+    live.mkdir()
+    (live / "truth.csv").write_text("utc,lat_deg,lon_deg\n0,1,2\n", encoding="utf-8")
+    empty_live = root / "jobs" / "live_20261203_000001"
+    empty_live.mkdir()
+
+    assert (job / "out" / "truth.csv").is_file()
+    assert cleanup.get_entry("j_truth000001")["has_truth"] is True
+    assert cleanup.get_entry(live.name)["has_truth"] is True
+    assert cleanup.get_entry(empty_live.name)["has_truth"] is False
+
+
 def test_report_shape(root: Path) -> None:
     make_job(root, "j_rep0000001", age_hours=1, iq_mb=2)
     doc = cleanup.report()

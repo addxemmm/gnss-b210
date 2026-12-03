@@ -159,7 +159,11 @@ def _resolve_truth(kind: str, run_id: str) -> Path:
         candidate = base / run_id / "truth.csv"
     else:
         base = layout.runs
-        candidate = jobs.job_dir(run_id) / "truth.csv"
+        job = jobs.job_dir(run_id)
+        candidate = job / "truth.csv"
+        # gnss-sim writes truth.csv into the job's out/ directory.
+        if not candidate.is_file():
+            candidate = job / "out" / "truth.csv"
     base_resolved = base.resolve()
     try:
         resolved = candidate.resolve()

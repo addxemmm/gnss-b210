@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-12-03` · 基线提交：`df5c26b` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-12-03` · 基线提交：`db3ee4f` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,7 +17,6 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M13-1 · P1] 配置漂移收口与 Storage Live 轨迹预览（NO_TX 纯软件）**：对齐 defaults.py/presets/scenes 宽带基线至 20.46M/89.75 dB、更新 signalReadiness 文案、复用 TruthSpark 支持 runs/live_* 轨迹预览、补齐 telemetry.ts stalls/gain_online。
 - **[M13-2 · P1] Rust 算法边界与极限速率摸底（E1-C π A/B / 25 Msps / GNAV 历书）**：离线 GNSS-SDR 验证 E1-C π vs 0.0、在 M9-1b 基础上实测 25 Msps/MCR 50 零欠载边界、评估 GNAV 字 6–15 历书实现。
 - **[M13-3 · P2] 宽带三星座复合压力验收（遮挡+爬坡 / 900 s 30 块复用 / 动态调增益）**：验证 20.46 Msps Multi Wideband 在 210:230 遮挡+200 m 爬坡、900 s 连续 30 chunk 复用及动态在线调增益下 uf=0 / stalls=0。
 - **[M13-4 · P2] 全仓配置/进度一致性门禁与 AGY+OMP 自动化脚本化**：补充 status.json/presets/scenes 交叉校验单测，加固 check_all.sh 跨平台执行与日志落盘。
@@ -68,6 +67,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-12-03 | Wave 13 · M13-1 配置漂移收口与 Storage Live 轨迹预览（AGY 调度 + omp 执行） | NO_TX 纯软件 | ✅ defaults/presets/multiband_wideband 对齐至 20.46M/89.75 dB；cleanup 暴露 has_truth 且 bench/truth/job 兼容 out/truth.csv；抽取共享 TruthSpark.tsx 接入 Storage.tsx；telemetry.ts 补齐 sourceStalls/gainOnline 解析；Backend 257 / Web 60 / Python 112 / Rust 277 全绿 |
 | 2026-12-03 | Wave 12 审校收口、全手册同步与 Wave 13 立项 | 审校 + 文档/SSOT + 门禁 | ✅ 核验 df5c26b 实测数据与 check_all.sh 9/9 全绿（NO_TX、FPGA MD5 f8a3511c...）；✅ 修复 status.json（M12 pass、gal_e1/glo_g1 状态、git_baseline）、BACKLOG、INDEX、README 与全部手册/SOP 漂移；✅ 发布 Wave 13 规划（M13-1~M13-4）与 Antigravity + oh-my-pi (omp) 双 Agent 协同工作流 |
 | 2026-12-03 | Wave 12 · 在线调增益 + 宽带动态满贯 + 台架体检 API + 全栈门禁脚本 | 真发（5/20.46 Msps）+ 纯软件 | ✅ M12-1：SdrSink::set_tx_gain / --control-file（100 ms 监听、send 批次间应用）/ POST /quick/gain（原子写 + 审计 + 409 归属），4 频段 85→50 dB 单会话扫频 uf=0/stalls=0，真实门限 60 dB、C/N0 斜率 0.55–1.00 dB/dB；✅ M12-2：宽带 20.46M 北京动态 uf=0、matched 571、位移 1337.6 m、P95 4.00 / 3D 11.35 m、ephem GPS16+BDS10+GAL5；GAL 210–230 s 遮挡与 900 s 高速见 EVIDENCE；✅ M12-3：/bench/preflight、/bench/truth 抽样（≤300 点，防穿越）、Web 台架胶囊/在线增益/Runs 轨迹；✅ M12-4：scripts/check_all.sh（--skip-web / --quick） |
 | 2026-12-02 | 进度表 rx vs tx 边界可视区分 + Wave 10–11 手册同步 + Wave 12 计划发布 | 文档 + SSOT 渲染 | ✅ PROGRESS_TABLE 新增「接收端不支持（灰虚线框）」与「发送端受限 / 单LO受限（紫框）」区分、星座彩色标签、顶部图例与 TX_LIMITED/RX_UNSUPPORTED 筛选，保持零横向滚动；✅ 同步 SDR_ABSTRACTION / SIGNAL_ENGINE_GUIDE / HARDWARE_AND_SAFETY 消除 M9-1b/M9-3/M11 漂移；✅ 结项 M8/M11 并立项 Wave 12（M12-1 在线调增益 → M12-2 宽带动态与 GAL 900 s → M12-3 Web 体检与轨迹复盘 → M12-4 check_all.sh） |

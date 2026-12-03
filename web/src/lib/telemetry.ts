@@ -9,19 +9,27 @@ export type TxTelemetry = {
   underflows?: number
   rateMsps?: number
   sentS?: number
+  sourceStalls?: number
+  gainOnline?: number
 }
 
 const PROGRESS_RE = /progress:\s*([0-9.]+)\s*s\s*\//
 const UNDERFLOW_RE = /underflows=(\d+)/
+const STALLS_RE = /(?:source_)?stalls=(\d+)/
+const GAIN_RE = /\[control\] set_tx_gain=([0-9.]+)/
 const RATE_RE = /([0-9]+(?:\.[0-9]+)?)\s*Msps/
 
 export function parseTxLogLine(line: string): TxTelemetry | null {
-  if (!line.includes('underflows=') && !PROGRESS_RE.test(line)) return null
-  const out: TxTelemetry = {}
   const progress = PROGRESS_RE.exec(line)
-  if (progress) out.sentS = Number(progress[1])
   const uf = UNDERFLOW_RE.exec(line)
+  const stalls = STALLS_RE.exec(line)
+  const gain = GAIN_RE.exec(line)
+  if (!progress && !uf && !stalls && !gain) return null
+  const out: TxTelemetry = {}
+  if (progress) out.sentS = Number(progress[1])
   if (uf) out.underflows = Number(uf[1])
+  if (stalls) out.sourceStalls = Number(stalls[1])
+  if (gain) out.gainOnline = Number(gain[1])
   const rate = RATE_RE.exec(line)
   if (rate) out.rateMsps = Number(rate[1])
   return out
@@ -39,6 +47,8 @@ export function mergeTelemetry(
     ...(next.sentS !== undefined ? { sentS: next.sentS } : {}),
     ...(next.underflows !== undefined ? { underflows: next.underflows } : {}),
     ...(next.rateMsps !== undefined ? { rateMsps: next.rateMsps } : {}),
+    ...(next.sourceStalls !== undefined ? { sourceStalls: next.sourceStalls } : {}),
+    ...(next.gainOnline !== undefined ? { gainOnline: next.gainOnline } : {}),
   }
 }
 
@@ -46,6 +56,7 @@ export type LogLineKind = 'error' | 'warn' | 'underflow' | 'info' | 'normal'
 
 export function classifyLogLine(line: string): LogLineKind {
   const lower = line.toLowerCase()
+  if (lower.includes('[control]')) return 'info'
   if (lower.includes('underflow')) return 'underflow'
   if (/\berror\b|traceback|exception|failed|exit code/.test(lower)) return 'error'
   if (/\bwarn(ing)?\b|note:/.test(lower)) return 'warn'

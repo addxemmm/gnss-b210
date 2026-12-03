@@ -81,6 +81,8 @@ def test_link_modes_expose_shield_box_and_near_field() -> None:
 
 
 def test_wideband_profile_and_cli_flags() -> None:
+    from app.services import defaults
+
     profile = _signal_defaults("Multi Wideband (BDS+GPS+GAL)")
     assert profile["wideband"] is True
     assert profile["galileo"] is True
@@ -88,6 +90,9 @@ def test_wideband_profile_and_cli_flags() -> None:
     assert profile["carrier"] == 1_568_259_000.0
     assert profile["min_fs"] == 20_460_000.0
     assert SIGNAL_RF["Multi Wideband (BDS+GPS+GAL)"] == (1_568_259_000.0, 20_460_000.0)
+    assert defaults.SIGNAL_PROFILES["Multi Wideband (BDS+GPS+GAL)"]["fs"] == 20_460_000.0
+    assert defaults.SIGNAL_PROFILES["Multi Wideband (BDS+GPS+GAL)"]["mcr_hz"] == 40_920_000
+    assert defaults.SIGNAL_PROFILES["Multi Wideband (BDS+GPS+GAL)"]["gain"] == 89.75
     assert _mcr_for_rate(25_000_000.0) == 50_000_000
     flags = jobs._SIGNAL_FLAGS["Multi Wideband (BDS+GPS+GAL)"]
     assert flags["wideband_b1i_l1"] is True

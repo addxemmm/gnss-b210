@@ -197,8 +197,8 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 df5c26b</span>
-      <span class="chip">单测 Rust 277 / BE 255 / Py 112 / Web 59</span>
+      <span class="chip">16 信号 · 基线 db3ee4f</span>
+      <span class="chip">单测 Rust 277 / BE 257 / Py 112 / Web 60</span>
     </div>
   </header>
 
@@ -217,10 +217,6 @@
       <div class="sub">每次完成功能或实测后必须同步 <code>EVIDENCE_LOG.md</code> + <code>BACKLOG.md</code> + <code>status.json</code> → 重跑 <code>render_progress.py --check</code></div>
     </div>
     <div class="next-grid">
-      <div class="next-item">
-        <div class="ntop"><span class="tag part">M13-1 · P1</span><span>配置漂移收口与 Storage Live 轨迹预览（NO_TX 纯软件）</span></div>
-        <div class="ndet">对齐 defaults.py/presets/scenes 宽带基线至 20.46M/89.75 dB、更新 signalReadiness 文案、复用 TruthSpark 支持 runs/live_* 轨迹预览、补齐 telemetry.ts stalls/gain_online。</div>
-      </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M13-2 · P1</span><span>Rust 算法边界与极限速率摸底（E1-C π A/B / 25 Msps / GNAV 历书）</span></div>
         <div class="ndet">离线 GNSS-SDR 验证 E1-C π vs 0.0、在 M9-1b 基础上实测 25 Msps/MCR 50 零欠载边界、评估 GNAV 字 6–15 历书实现。</div>
@@ -594,6 +590,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-12-03</td>
+            <td class="left"><b>Wave 13 · M13-1 配置漂移收口与 Storage Live 轨迹预览（AGY 调度 + omp 执行）</b></td>
+            <td>NO_TX 纯软件</td>
+            <td class="note">✅ defaults/presets/multiband_wideband 对齐至 20.46M/89.75 dB；cleanup 暴露 has_truth 且 bench/truth/job 兼容 out/truth.csv；抽取共享 TruthSpark.tsx 接入 Storage.tsx；telemetry.ts 补齐 sourceStalls/gainOnline 解析；Backend 257 / Web 60 / Python 112 / Rust 277 全绿</td>
+          </tr>
           <tr>
             <td class="num">2026-12-03</td>
             <td class="left"><b>Wave 12 审校收口、全手册同步与 Wave 13 立项</b></td>

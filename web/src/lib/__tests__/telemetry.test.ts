@@ -21,6 +21,12 @@ describe('tx log telemetry parsing', () => {
     expect(parseTxLogLine(line)).toEqual({ rateMsps: 20.46, underflows: 0 })
   })
 
+  it('parses source stalls and online gain control lines', () => {
+    expect(parseTxLogLine('stalls=0')).toEqual({ sourceStalls: 0 })
+    expect(parseTxLogLine('source_stalls=3')).toEqual({ sourceStalls: 3 })
+    expect(parseTxLogLine('[control] set_tx_gain=89.75')).toEqual({ gainOnline: 89.75 })
+  })
+
   it('ignores unrelated lines', () => {
     expect(parseTxLogLine('tx0: rate=10.000 Msps freq=1602.000 MHz')).toBeNull()
     expect(parseTxLogLine('')).toBeNull()
@@ -30,6 +36,9 @@ describe('tx log telemetry parsing', () => {
     expect(mergeTelemetry({ underflows: 0 }, { sentS: 12 })).toEqual({ underflows: 0, sentS: 12 })
     expect(mergeTelemetry({ underflows: 2 }, null)).toEqual({ underflows: 2 })
     expect(mergeTelemetry(null, { rateMsps: 5 })).toEqual({ rateMsps: 5 })
+    expect(
+      mergeTelemetry({ sourceStalls: 0, gainOnline: 85 }, { gainOnline: 89.75 }),
+    ).toEqual({ sourceStalls: 0, gainOnline: 89.75 })
   })
 })
 
@@ -39,6 +48,7 @@ describe('log line classification', () => {
     expect(classifyLogLine('error: device lost')).toBe('error')
     expect(classifyLogLine('warning: actual TX rate differs')).toBe('warn')
     expect(classifyLogLine('$ gnss-tx --follow-dir')).toBe('info')
+    expect(classifyLogLine('[control] set_tx_gain=89.75')).toBe('info')
     expect(classifyLogLine('progress: 1 s / 10 s')).toBe('normal')
   })
 })

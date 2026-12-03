@@ -33,7 +33,7 @@ export function signalReadiness(signal: string): SignalReadiness {
       key: 'multi',
       label: '合播支持',
       color: 'cyan',
-      title: 'UB482 已过 B1I 宽带链；GPS/GAL 链依赖 M8-3c 网格修复与 20.46/25 Msps uf=0',
+      title: '20.46 Msps 静+动双 PASS (uf=0)：屏蔽箱 89.75 dB；25 Msps 待 M13-2 摸底',
     }
   }
   if (signal.startsWith('Multi ')) {

@@ -170,9 +170,9 @@ python python\phone_sidecar.py --log out\phone_wave6\b1i_tunnel   # 离线汇总
 python python\dynamic_trajectory.py --lat -1.2864 --lon 36.8172 --alt 1795 `
   --duration 420 --static-s 60 --speed 30 --climb-m 200 --out out\climb30.csv
 
-# 单 B210 宽带：B1I + GPS L1 + Galileo E1（1568.259 MHz，25 Msps / MCR 50）
+# 单 B210 宽带：B1I + GPS L1 + Galileo E1（1568.259 MHz，已验证基线 20.46 Msps / MCR 40.92 MHz / gain 89.75 dB）
 target/release/gnss-sim --rinex nav.rnx --start 2026-11-30T09:00:00Z --duration 120 `
-  --fs 25000000 --freq 1568259000 --beidou --galileo --with-gps --wideband-b1i-l1 `
+  --fs 20460000 --freq 1568259000 --beidou --galileo --with-gps --wideband-b1i-l1 `
   --bds-max-sat 8 --gal-max-sat 6 --max-sat 8 --retime --out /tmp/wb
 ```
 

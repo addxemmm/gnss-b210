@@ -99,6 +99,26 @@ def test_truth_sample_evenly_sampled(runs_root: Path) -> None:
     assert len(doc["sha256_16"]) == 16
 
 
+def test_truth_sample_reads_a_job_out_directory(
+    runs_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bench.jobs, "job_dir", lambda jid: runs_root / jid)
+    job = runs_root / "j_20261203_000000"
+    (job / "out").mkdir(parents=True)
+    rows = [
+        f"2026-12-03T00:00:{i % 60:02d}.000Z,2447,100000.000,{i}.0,"
+        f"39.9,116.4,50.0,0,0,0,0.0,0.0,0.0,GPS,L1 C/A,12,10,45,39000000,0,0,45,0,0"
+        for i in range(50)
+    ]
+    (job / "out" / "truth.csv").write_text(
+        HEADER + "\n" + "\n".join(rows) + "\n", encoding="utf-8"
+    )
+
+    doc = bench.truth_sample("job", job.name, points=20)
+    assert doc["total_rows"] == 50
+    assert doc["sampled"] == 20
+
+
 def test_truth_sample_rejects_traversal(runs_root: Path) -> None:
     with pytest.raises(HTTPException) as exc:
         bench.truth_sample("run", "../etc", points=50)

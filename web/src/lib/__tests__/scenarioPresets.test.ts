@@ -46,7 +46,9 @@ describe('scenario presets', () => {
 
     const wide = scenarioById('wideband_b1i_l1_e1')
     expect(wide?.signal).toBe('Multi Wideband (BDS+GPS+GAL)')
-    expect(wide?.fs).toBe(25_000_000)
+    expect(wide?.fs).toBe(20_460_000)
+    expect(wide?.gain).toBe(89.75)
+    expect(wide?.min_shm_gb).toBe(13)
   })
 
   it('fills climb and outage for the profile scenarios', () => {

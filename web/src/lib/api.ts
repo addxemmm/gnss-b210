@@ -751,6 +751,7 @@ export type StorageJobEntry = {
   meta_bytes: number
   files: number
   has_iq: boolean
+  has_truth?: boolean
   iq_purged: boolean
   protected: boolean
   artifacts: string[]

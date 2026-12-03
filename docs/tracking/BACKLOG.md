@@ -43,7 +43,7 @@
 
 ### Wave 13 执行顺序（Next Up · AGY 规划审查 + `omp` 执行验证）
 
-1. **`[M13-1 · P1 · 纯软件 NO_TX]`** **配置漂移收口与 Storage Live 轨迹预览**：将 `defaults.py` / `presets.ts` / `multiband_wideband.json` 宽带默认值统一至已验证的 `20.46 Msps / MCR 40.92 MHz / gain=89.75 dB`；更新 `signalReadiness.ts`；抽取公共 `<TruthSpark>` 组件并接入 `Storage.tsx` 的 `live` 运行记录预览（真正打通 `/bench/truth/run/{id}`）；补全 `telemetry.ts` 对 `stalls=` / `[control] set_tx_gain=` 的解析高亮。
+1. **`[M13-1 · P1 · ✅ 已完成 2026-12-03]`** **配置漂移收口与 Storage Live 轨迹预览（`omp` 执行 + AGY 审查）**：已将 `defaults.py` / `presets.ts` / `multiband_wideband.json` 宽带默认值统一至 `20.46 Msps / MCR 40.92 MHz / gain=89.75 dB`，更新 `signalReadiness.ts`；`cleanup.py` 增 `has_truth` 且 `/bench/truth/job/{id}` 兼容 `out/truth.csv`；抽取共享 `TruthSpark.tsx` 接入 `Jobs.tsx` 与 `Storage.tsx`（支持 `runs/live_*` 与普通任务轨迹预览）；`telemetry.ts` 补齐 `sourceStalls` / `gainOnline` 解析与 `[control]` 分类。
 2. **`[M13-2 · P1 · 离线优先 + 受控压测]`** **Rust 算法边界与极限速率摸底**：① 离线 GNSS-SDR 验证 `E1-C` 相偏置 `π` vs `0.0`（`plan.rs:768`）；② 在 `M9-1b` 零欠载基础上实测 `25 Msps / MCR 50 MHz` 240 s `uf` 极限；③ 评估 `gnav.rs` 字 6–15 历书实现与双机冷启动影响。
 3. **`[M13-3 · P2 · 授权真发]`** **宽带三星座复合压力验收**：① 宽带 20.46M 动态 + `210:230` 隧道遮挡 + `200 m` 爬坡（验证 GPS+BDS 辅助下重捕延迟与三维精度）；② 宽带 20.46M **900 s 长稳**（验证 `/dev/shm` 30 块连续 `free/` 复用全程 `uf=0 / stalls=0`）；③ 动态发射中 `POST /quick/gain`（`89.75→75→85 dB`）回归。
 4. **`[M13-4 · P2 · 纯软件 NO_TX]`** **全仓配置/进度一致性单测与协同脚本化**：增加 `status.json` / `presets` / `scenes` 一致性测试，确保 `scripts/check_all.sh` 跨 Linux/Git Bash 稳健并留存 `out/omp/` 运行审计模板。
@@ -214,7 +214,9 @@
 
 > **双 Agent 协作分工**：由 **Antigravity (AGY)** 负责任务规划、代码/实测审查、文档与 SSOT 同步及最终提交推送；由 **oh-my-pi (`omp`)** 在 `gnss-b210/`（`--add-dir ..`）承担实现、构建与离线/真机动态验证（禁止未授权真发）。
 
-### `M13-1` · 配置漂移收口与 Storage Live 轨迹预览（P1 · 纯软件 NO_TX）
+### `M13-1` · 配置漂移收口与 Storage Live 轨迹预览（✅ 已完成 2026-12-03 · `omp` 执行 + AGY 审查）
+
+> **结果（NO_TX）**：`defaults.py` / `presets.ts` / `multiband_wideband.json` 对齐至 `20.46 Msps / 40.92 MHz / 89.75 dB`；`cleanup.py` 暴露 `has_truth` 且 `bench.py` 兼容 `job/out/truth.csv`；抽取 `TruthSpark.tsx` 接入 `Jobs.tsx` 与 `Storage.tsx`（含 `canShowTruth` 拦截 `stray` 并校验 `has_truth`）；`telemetry.ts` 补齐 `sourceStalls`/`gainOnline` 与 `[control]` 分类。
 
 - **问题背景（Wave 12 审校发现）**：
   1. `backend/app/services/defaults.py` 中 `SIGNAL_PROFILES["Multi Wideband (BDS+GPS+GAL)"]` 仍保留 `fs=25_000_000.0 / mcr_hz=50_000_000 / gain=85.0`，`presets.ts` 的 `wideband_b1i_l1_e1` 与 `presets/scenes/multiband_wideband.json` 亦仍以未过零欠载验算的 `25 Msps / 85 dB` 为主，而 `M9-1b` 与 `M12-2` 实际闭环基线为 **`20.46 Msps / MCR 40.92 MHz / gain=89.75 dB`**；

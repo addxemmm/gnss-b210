@@ -4,20 +4,21 @@
   "name": "Single-B210 Wideband B1I + GPS L1 + Galileo E1",
   "mode": "static",
   "signal": "Multi Wideband (BDS+GPS+GAL)",
-  "fs_hz": 25000000,
-  "mcr_hz": 50000000,
+  "fs_hz": 20460000,
+  "mcr_hz": 40920000,
   "center_freq_hz": 1568259000,
   "b1i_offset_hz": -7161000,
   "l1_e1_offset_hz": 7161000,
   "cn0_dbhz": 45.0,
-  "gain_db": 85.0,
+  "gain_db": 89.75,
   "loop": true,
   "max_sat": 8,
   "gal_max_sat": 6,
   "bds_max_sat": 8,
-  "fallback": {
-    "fs_hz": 20460000,
-    "mcr_hz": 40920000
+  "optional_high_rate": {
+    "fs_hz": 25000000,
+    "mcr_hz": 50000000,
+    "note": "25 Msps / MCR 50 MHz 保留为高采样率选项，待 M13-2 摸底后再转默认"
   },
-  "notes": "M8-3: 1568.259 MHz centre, 22 channels, clipped=0 offline. Real TX at 25 Msps showed underflows=8 and 20.46 Msps showed 3; verify USB3/stream stability before claiming a lock."
+  "notes": "M9-1b static + M12-2 dynamic: 20.46 Msps / MCR 40.92 MHz / 89.75 dB, uf=0 closed loop (matched 571, P95 4.00 m / 3D 11.35 m). 1568.259 MHz centre, 22 channels."
 }

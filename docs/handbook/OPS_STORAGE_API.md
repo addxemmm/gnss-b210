@@ -64,7 +64,7 @@ GNSS_ROOT/
 | `GET` | `/quick/log?lines=60` | 读取最新发射日志 |
 | `POST` | `/quick/gain` | **在线调增益（M12-1）**：`{gain: 0..89.75, session_id?}`；校验归属（不匹配 409 `session_mismatch`），原子写控制文件、更新 `session.gain` 并写 `tx_audit.ndjson`；发射流不中断 |
 | `GET` | `/bench/preflight` | **台架体检（M12-3）**：FPGA MD5 / UHD / NO_TX / `/dev/shm` / 活跃会话；本地 COM5 与 ADB 标 `local_only` |
-| `GET` | `/bench/truth/{kind}/{id}?points=200` | **真值轨迹抽样**：`kind ∈ run\|job`，`points ≤ 300`，严格 id 白名单 + 根目录逃逸校验，返回 `points/total_rows/sha256_16` |
+| `GET` | `/bench/truth/{kind}/{id}?points=200` | **真值轨迹抽样**：`kind ∈ run\|job`，`points ≤ 300`，严格 id 白名单 + 根目录逃逸校验，`job` 自动兼容 `truth.csv` 与 `out/truth.csv`，返回 `points/total_rows/sha256_16` |
 | `GET/PUT` | `/quick/defaults` | 读写默认参数与 `signal_profiles` |
 | `GET/POST` | `/jobs` & `/jobs/{id}/{start,stop,artifacts/{name}}` | 离线/手动队列任务管理（同样透传 `Multi L1`、`Multi Wideband`、`climb_m` 与 `outage_windows`）与产物下载 (`rf.iq`, `truth.csv`, `rf.sigmf-meta`, `manifest.json`) |
 | `WS` | `/ws/jobs/{id}` | 任务实时事件流 |
@@ -77,6 +77,7 @@ GNSS_ROOT/
 - **高采样率/宽带分块与零欠载调优（2026-12-02 `M9-1b` 收口）**：`chunk_s = max(10, min(300, 3e9/(4*fs)))`；20.46/25 Msps 均约 30 s/块（~3 GB），`LIVE_MAX_AHEAD=3` 需要 `/dev/shm ≥13 GB`。现已落地：`send_frame_size=8192` **字节** + live `num_send_frames=4096`；`FollowDir` 独立预读线程 + 3 s 环形缓冲 + 预打开下一块 + 单一回收线程；chunk 池 **`posix_fallocate` 预分配 + `gnss-sim --reuse-out` 原地重写**（消费完的块由 `FollowDir` 移入 `free/` 复用）；TX 进程 `taskset` 绑 0–3 核、生成器绑 4–23 核（`GNSS_TX_CPUS` / `GNSS_SYNTH_CPUS` 覆盖）。实测 5 Msps 与 20.46 Msps（89.75 dB）均 `underflows=0`。
 - **并发会话与链路模式（2026-12-02 `M11`）**：`defaults.LINK_MODES` 提供 `near_field` (`45 dB`) 与 `shield_box` (`85 dB` / B1I 900 s `89.75 dB`)；`/quick/start` 默认 409 + `force=true` 接管、`/quick/stop?session_id=` 归属校验已落地；台架体检用 `python/bench_preflight.py`（doctor/FPGA/UHD/NO_TX/shm/COM5/TCP:5001/ADB），箱内链路标定用 `python/box_link_cal.py`（默认 dry-run，`--execute --confirm-shielded-bench`，产物 `cal/box_link_<serial>.json` 不入库）。
 - **在线调增益（2026-12-03 `M12-1`）**：live TX 会接收 `--control-file <stream>/control.txt`；`POST /quick/gain` 原子写 `gain=<dB>`，C++ 侧 `GainControl` 线程每 100 ms 读取并只更新原子量，UHD 送样循环在 `send()` 批次间应用。`/quick/status` 的新增字段：`underflows`、`source_stalls`、`tx_rate_msps`、`gain_online`。停发时删除控制文件。**不要手工编辑控制文件**（并发写会与后端原子写竞争），统一走 API。
+- **`Multi Wideband (BDS+GPS+GAL)` 默认档对齐（2026-12-03 `M13-1`）**：`SIGNAL_PROFILES["Multi Wideband (BDS+GPS+GAL)"]` 默认参数由未摸底的 `25 Msps / 85 dB` 切换至已实测闭环的 `fs=20_460_000.0`、`mcr_hz=40_920_000`、`gain=89.75`；`/storage` 运行记录列表新增 `has_truth` 字段，支持普通任务与 `runs/live_*` 持续流轨迹预览。
 - **`Galileo E1` 默认档调优（2026-12-02）**：`SIGNAL_PROFILES["Galileo E1"]` 默认从 `2.5 Msps / gal_max_sat=8` 提升至 `fs=5_000_000.0`（`mcr_hz=40_000_000`）与 `gal_max_sat=12`——既完整覆盖 `BOC(1,1)` ±2.046 MHz 主瓣，也为忽略 2019 年后新 PRN（如 `E16`/`E32`）的旧接收机（UB482 2019 固件）保留 ≥5 颗有效星余量；前端 `signalReadiness.ts` 同步将 `Galileo E1` 标为 `主真机已通`。
 
 ### 3.3 场景、路线、运动、星历与存储清理
