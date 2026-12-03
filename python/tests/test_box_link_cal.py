@@ -91,3 +91,106 @@ def test_markdown_summary_lists_each_band():
     }
     text = box_link_cal.render_markdown(report)
     assert "| gps_l1 | 1.0 | 85.0 | 6.0 |" in text
+
+
+class FakeQuick:
+    def __init__(self, gain_reply=None):
+        self.started = []
+        self.stopped = 0
+        self.gain_calls = []
+        self.gain_reply = gain_reply
+        self._session = {"id": "s_120000"}
+
+    def ensure_no_tx(self):
+        return None
+
+    def start(self, payload):
+        self.started.append(payload)
+        return self._session
+
+    def wait_transmitting(self, timeout=120.0):
+        return self._session
+
+    def stop(self):
+        self.stopped += 1
+        return {"stopped": True}
+
+    def _curl(self, method, path, payload=None):
+        if path == "/api/v1/quick/gain":
+            self.gain_calls.append(payload)
+            if self.gain_reply == "error":
+                return '{"detail": "boom"}'
+            return '{"ok": true, "session_id": "s_120000", "gain": %s}' % payload["gain"]
+        if path == "/api/v1/quick/status":
+            return (
+                '{"session": {"underflows": 0, "source_stalls": 0, '
+                '"tx_rate_msps": 5.0, "gain_online": 75.0}}'
+            )
+        raise AssertionError(path)
+
+
+def _patch_measurements(monkeypatch):
+    monkeypatch.setattr(box_link_cal.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(
+        box_link_cal,
+        "_measure_ub482",
+        lambda serial, seconds: {
+            "fix_epochs": 20,
+            "fix_quality": 1,
+            "used": 8,
+            "visible": 9,
+            "cn0_max": 40.0,
+            "cn0_avg": 39.0,
+            "obsvma_max": 9,
+            "seconds": seconds,
+        },
+    )
+    monkeypatch.setattr(
+        box_link_cal,
+        "_phone_detail",
+        lambda serial, seconds: {
+            "connected": True,
+            "visible_max": 9,
+            "used_max": 7,
+            "cn0_median_dbhz": 41.0,
+            "cn0_max_dbhz": 43.0,
+            "systems": {"GPS": {}},
+        },
+    )
+    monkeypatch.setattr(
+        box_link_cal.receiver_probe, "read_ub482_serial", lambda *a, **k: ("", 1.0)
+    )
+
+
+def test_run_uses_one_session_and_live_gain(monkeypatch):
+    _patch_measurements(monkeypatch)
+    quick = FakeQuick()
+    report = box_link_cal.run(
+        quick,
+        ["gps_l1"],
+        [85.0, 80.0, 75.0],
+        5.0,
+        "COM5",
+        "phone",
+        warmup_s=0.0,
+        settle_s=0.0,
+    )
+    assert len(quick.started) == 1, "gain sweep must not restart the session"
+    assert quick.stopped == 1
+    assert [c["gain"] for c in quick.gain_calls] == [80.0, 75.0]
+    assert all(c["session_id"] == "s_120000" for c in quick.gain_calls)
+    band = report["bands"][0]
+    assert [s["gain_db"] for s in band["samples"]] == [85.0, 80.0, 75.0]
+    assert band["analysis"]["max_underflows"] == 0
+    assert band["analysis"]["max_source_stalls"] == 0
+    assert report["mode"] == "executed_live_gain_sweep"
+
+
+def test_set_gain_rejects_backend_error():
+    quick = FakeQuick(gain_reply="error")
+    try:
+        box_link_cal._set_gain(quick, 70.0, "s_120000")
+    except RuntimeError as exc:
+        assert "rejected" in str(exc)
+    else:
+        raise AssertionError("expected RuntimeError")

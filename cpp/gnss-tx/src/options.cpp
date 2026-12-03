@@ -95,6 +95,11 @@ Options parse_options(int argc, char** argv) {
             if (opts.follow_dir.empty()) {
                 throw UsageError("--follow-dir must not be empty");
             }
+        } else if (name == "--control-file") {
+            opts.control_file = take_value("--control-file");
+            if (opts.control_file.empty()) {
+                throw UsageError("--control-file must not be empty");
+            }
         } else if (name == "--rate") {
             opts.rate = parse_number("--rate", take_value("--rate"));
         } else if (name == "--freq") {
@@ -253,8 +258,53 @@ bool serial_is_whitelisted(const std::string& serial) {
     return serial == kWhitelistedSerial;
 }
 
-std::string usage_text() {
-    return
+std::optional<double> parse_gain_command(const std::string& line) {
+    std::string text;
+    text.reserve(line.size());
+    for (char ch : line) {
+        if (ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n') {
+            text.push_back(ch);
+        }
+    }
+    constexpr const char* kPrefix = "gain=";
+    if (text.size() <= 4) {
+        return std::nullopt;
+    }
+    for (int i = 0; i < 5; ++i) {
+        char c = text[i];
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+        if (c != kPrefix[i]) {
+            return std::nullopt;
+        }
+    }
+    try {
+        std::size_t used = 0;
+        const double value = std::stod(text.substr(5), &used);
+        if (used != text.size() - 5) {
+            return std::nullopt;
+        }
+        return value;
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+double clamp_tx_gain(double gain_db) {
+    if (!(gain_db == gain_db)) {  // NaN
+        return 0.0;
+    }
+    if (gain_db < 0.0) {
+        return 0.0;
+    }
+    if (gain_db > 89.75) {
+        return 89.75;
+    }
+    return gain_db;
+}
+
+std::string usage_text() {    return
         "gnss-tx - IQ16 file replay to an SDR (active: uhd / USRP B210)\n"
         "\n"
         "Usage:\n"
@@ -270,6 +320,8 @@ std::string usage_text() {
         "  --file <path>      IQ16 input: interleaved int16 little-endian I/Q\n"
         "  --follow-dir <dir> Play chunk_000001.iq, chunk_000002.iq, ... as they appear;\n"
         "                     chunks are deleted after playback (live mode)\n"
+        "  --control-file <path>  Live control file polled off the send path;\n"
+        "                     `gain=<dB>` changes TX gain without restarting the stream\n"
         "  --rate <hz>        TX sample rate (default: 5000000)\n"
         "  --freq <hz>        TX center frequency (default: 1575420000)\n"
         "  --gain <db>        TX gain, 0 .. 89.75 (default: 0)\n"

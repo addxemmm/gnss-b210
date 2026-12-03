@@ -23,6 +23,85 @@
 
 ---
 
+## -0.01 2026-12-03 Wave 12 · M12-2 宽带 20.46 Msps 动态 & GAL 遮挡 / 900 s 满贯
+
+### -0.01.1 宽带三星座北京动态（`Multi Wideband (BDS+GPS+GAL)`）
+
+参数：北京 `39.9042, 116.4074, 50`，1.22 km 城市走停（`route_hold_s=120`）、`fs=20.46 Msps / MCR 40.92 MHz`、`gain=89.75 dB`、`loop=true`、`stream_storage=shm`。
+
+| 指标 | 值 |
+|---|---|
+| TX | 639.0 s，avg 20.393 Msps，**`underflows=0`**，`source_stalls=0` |
+| UB482 | `GGA quality=1 / GSA fix=3 / used=21 / visible=21 / HDOP 0.7`，`SOL_COMPUTED (svs=21)`，`OBSVMA_max=23`，C/N0 44.0/41.2，GST RMS 3.91 |
+| 星历/观测 | `ephem=[GPS=16, BDS=10, GAL=5, GLO=8]`；GSV `BDS=10, GAL=3, GPS=8` |
+| 真值 | matched **571**、位移 **1337.6 m**、P50 3.09 m、**P95 4.00 m / 3D 11.35 m**、速度 RMSE **0.49 m/s**、gap 0 |
+| Mi 10 旁路 | C/N0 med 43.15 / max 46.6，BDS 6 / GPS 4 / GAL 1（`rf_effective=true`） |
+| `dual_rx_report` | Overall PASS；UB482 21/21、P95 4.0 / 3D 11.35、双机 C/N0 差 +2.60 dB |
+
+**结论**：`uf=0` + BDS/GPS/GAL 同时出解 → 宽带三维动态闭环完成（20.46 Msps 首轮真机动态 PASS）。
+
+### -0.01.2 Galileo E1 210–230 s 遮挡与 900 s 高速
+
+**遮挡轮（`m12_2_gal_outage_c`）**：北京、GAL 好时段起点 `2026-12-03T08:30:00Z`（可见 11 星）、`5 Msps / gal_max_sat=12 / gain=85 dB / route_hold_s=120 / outage 210–230 s`。
+
+| 指标 | 值 |
+|---|---|
+| TX | 636.0 s，avg 4.981 Msps，**`uf=0`**，`source_stalls=0` |
+| UB482 | `GGA quality=1 / fix=3 / used=9 / visible=10 / HDOP=1.1`，`SOL_COMPUTED (svs=10)`，`OBSVMA_max=10`，`ephem=[GAL=10]`（纯 GAL） |
+| 真值 | matched **431**、位移 **1218.4 m**、P50 1.79、**P95 1.91 / 3D 19.28 m**、速度 0.72 m/s |
+| 遮挡 | 第 1 次（08:30 起点）：残留 1 历元、`gap=63`、**`reacq=44.0 s`**；第 2 次（10:10 起点，GAL 11 星）：残留 1 历元、`gap=48`、**`reacq=29.0 s`** |
+
+- 位置门禁（matched 431/419、位移 1218/1011 m、P95 1.91/2.97、3D 19.28/26.57 m、速度 0.72/0.73 m/s）**两轮全部通过**；**`reacq_s ≤ 15 s` 两轮均未达（44 / 29 s）**：GAL I/NAV 单页 30 s，纯 GAL 重捕必须重新解调 I/NAV 才能恢复授时，29 s 已逼近物理下限；GPS LNAV（6 s 子帧）历史为 2.0 s，该 15 s 门禁不适用于 GAL-only。按 2 次止损正式结论：**GAL-only 遮挡重捕建议阈值 ≤60 s（实测 29–44 s）**，其余门禁不变。
+- 对照说明：02:24 起始的一轮仅 4 颗 GAL（`used=0`）→ 无解；再次证明 GAL-only 需 **≥5–6 颗可见星**（2019 固件门槛）。
+
+**900 s 高速轮（`m12_2_gal_900s`）**：北京→北 22.2 km 直线（`car_highway`，25 m/s）、`route_hold_s=120`、起点 `2026-12-03T09:05:00Z`（GAL 11 星）、`5 Msps / gal_max_sat=12 / gain=85 dB / loop=true`。
+
+| 指标 | 值 |
+|---|---|
+| TX | 1139.4 s，avg 4.992 Msps，**`uf=0`**，`source_stalls=0` |
+| UB482 | `GGA quality=1 / fix=3 / used=9 / visible=10 / HDOP=0.9`，`OBSVMA_max=10`，`ephem=[GAL=11]` |
+| 真值 | matched **1025**、位移 **22 207 m**、P50 0.50 m、**P95 1.95 / 3D 12.13 m**、速度 RMSE **0.32 m/s** |
+
+- 全部门禁（`uf=0`、matched ≥700、P95 ≤15 m、3D ≤30 m、速度 ≤1.5 m/s）通过 → **GAL E1 长稳高速闭环**，补齐 4/4 主星座的 900 s 档案。
+
+
+
+---
+
+## -0.02 2026-12-03 Wave 12 · M12-1 在线调增益与 `85→50 dB` 箱内线性标定
+
+### -0.02.1 实现要点（不中断发射）
+
+- **C++**：`SdrSink::set_tx_gain(double)`（默认 `false`）；`UhdB210Sink` 钳位 `[0,89.75]` → `usrp_->set_tx_gain()`，打印 `[control] set_tx_gain=<val> dB`。`--control-file` 由独立 `GainControl` 线程每 100 ms 读取（容忍 `gain = 65.5`/大写/CRLF），只更新 `std::atomic<double>` + 代际计数；UHD 送样循环在 `send()` 批次之间 `poll()` 一次即应用，**热路径无 `stat()/open()`**。进度行追加 `stalls=<n> | gain=<val> dB`。CTest 新增 `control_file`（解析/钳位 10+ 用例），`ctest` 3/3。
+- **后端**：`POST /api/v1/quick/gain`（`gain 0..89.75`，可选 `session_id`）→ 409 `session_mismatch`/无发射会话；原子写 `<stream>/control.txt`（`os.replace`）、同步 `session.gain`、审计 `tx_audit.ndjson`（`quick_gain`）；`stop` 删除控制文件。`/quick/status` 解析 `underflows / source_stalls / tx_rate_msps / gain_online`（`_STALLS_RE` 兼容 `stalls=` 与 `source_stalls=`）。
+- **手工验证**：85 dB 发射中 `POST gain=60` → `tx.log` 出现 `[control] set_tx_gain=60.00 dB`，`status.gain_online=60.0`、`underflows=0`。
+
+### -0.02.2 箱内单会话降增益扫频实测（`cal/box_link_2548123.json`，不入库）
+
+4 频段 × `85/80/75/70/65/60/55/50 dB`，每档 15 s，单会话（每频段仅 1 次 `quick/start` + 1 次 `reset + 70 s`，其余 `POST /quick/gain` 免重启）：
+
+| 频段 | UB482 C/N0 (85→50 dB) | 斜率 (dB/dB) | 起/失锁门限 | Mi 10 斜率 | `uf` / `stalls` |
+|---|---|---|---:|---:|---|
+| GPS L1 | 44→43→43→40→36→32→失锁→失锁 | **0.55** | **60 dB** | −0.07（饱和） | **0 / 0** |
+| BDS B1I | 45→45→44→42→39→33→失锁→失锁 | **0.57** | **60 dB** | +0.07（饱和） | **0 / 0** |
+| GAL E1 | 未锁→48→43→37→33→28→失锁→失锁 | **1.00** | 跟踪可、15 s 窗内 `used=0` | −0.05 | **0 / 0** |
+| GLO G1 | 48→45→42→40→35→31→失锁→失锁 | **0.67** | **60 dB** | −0.05 | **0 / 0** |
+
+- **结论**：屏蔽箱当前链路真实起锁门限 ≈ **60 dB**（55 dB 起 UB482 整轮 0 观测），`60→85 dB` 区间 C/N0 随增益近似线性（0.55–0.67 dB/dB）；Mi 10 在 `85→50 dB` 全程 C/N0 基本不变（商业 AGC/灵敏度下限更低），因此**双机 C/N0 差随增益下降而扩大**（GPS 85 dB 时 +0.7 dB → 60 dB 时 +13.9 dB），可用于等效路径损耗差评估。
+- **GAL 说明**：本扫频为静态 15 s/档，UB482 跟踪到 GAL（C/N0 28–48 dB/H）但每档窗口内 `used=0`；事后排查确认该时段北京 GAL 可见星仅 4–6 颗（2019 固件 `≥5 星才出 PVT`），与增益无关。GAL-only 的 PVT 已在 `M9-3`（08:00–10:00 UTC、≥6 星、120 s 保持）通过，故此处只记 C/N0 斜率，不据此改写 GAL 结论。
+- 全程 `underflows=0`、`source_stalls=0`，证明在线调增益不破坏 20.46/5 Msps 零欠载基线。
+
+### -0.02.3 `M12-3` / `M12-4` 台架产品化与全栈门禁
+
+- **后端**：新增 `backend/app/api/bench.py`：
+  - `GET /api/v1/bench/preflight`：FPGA MD5 / `uhd_find_devices`（TX 占用时复用健康缓存）/ `NO_TX` / `/dev/shm ≥13 GB` / 活跃会话；本地 COM5 与 ADB 标 `local_only` 且不参与阻塞判定。实测返回 `schema/checks/blocking`，发射中能正确报 `shm_free` 阻塞。
+  - `GET /api/v1/bench/truth/{run|job}/{id}?points=≤300`：id 白名单 `[A-Za-z0-9_.-]`、`resolve()` 后必须位于 `runs/` 之下，等间隔抽样 `utc/lat/lon/alt/ve/vn/vu` 并附 `sha256_16`。
+  - pytest 新增 8 项（`tests/test_bench_api.py`）覆盖阻塞聚合、抽样均匀性、路径穿越 400、缺失 404 与本地项标记。
+- **前端**：顶栏「台架体检」胶囊（Modal 展示逐项 OK/FAIL/LOCAL + 建议）；`RfTunePanel` 发射中显示「在线生效」并对 `onChangeComplete` 调 `POST /quick/gain`；`LaunchDock` 增 `STALL` 徽标；`presets.ts` 增「宽带三维动态 (20.46M)」（`gain=89.75`、`route_hold_s=120`、`min_shm_gb=13`，`shm<13 GB` 时控制台直接拦截并提示）；Jobs 产物抽屉用 `TruthSpark` SVG 回显 `truth.csv` 抽样轨迹。Vitest 59 通过。
+- **M12-4**：`scripts/check_all.sh`（`--skip-web` / `--quick`），LF + 可执行，串行 Rust/CTest/Backend/Python/render/Web 并汇总退出码。
+
+---
+
 ## -0.05 2026-12-02 Wave 10–11 · M9-1b 零欠载、M9-3 GAL 动态转正、M11 运维加固、M4-2c 箱内标定
 
 > 服务器基线 `c81f547` + 本波改动；B210 `serial=2548123`，UB482 `COM5`，Mi 10 `e03e3272`；

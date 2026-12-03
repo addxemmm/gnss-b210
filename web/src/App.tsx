@@ -15,7 +15,7 @@ import {
   UnorderedListOutlined,
   UsbOutlined,
 } from '@ant-design/icons'
-import { App as AntApp, Button, Layout, Menu, Popconfirm, Tooltip, type MenuProps } from 'antd'
+import { App as AntApp, Button, Layout, Menu, Modal, Popconfirm, Tag, Tooltip, type MenuProps } from 'antd'
 import Console from './pages/Console'
 import Dashboard from './pages/Dashboard'
 import Scene from './pages/Scene'
@@ -25,7 +25,11 @@ import Ephemeris from './pages/Ephemeris'
 import Jobs from './pages/Jobs'
 import Settings from './pages/Settings'
 import Storage from './pages/Storage'
-import { stopQuickSim } from './lib/api'
+import {
+  getBenchPreflight,
+  stopQuickSim,
+  type BenchPreflight,
+} from './lib/api'
 import { QUICK_STATE_META } from './lib/format'
 import { useAppStore, type PageKey } from './store/appStore'
 
@@ -142,6 +146,9 @@ export default function App() {
   const quickStatus = useAppStore((s) => s.quickStatus)
   const refreshQuickStatus = useAppStore((s) => s.refreshQuickStatus)
   const [stoppingTx, setStoppingTx] = useState(false)
+  const [bench, setBench] = useState<BenchPreflight | null>(null)
+  const [benchOpen, setBenchOpen] = useState(false)
+  const [benchLoading, setBenchLoading] = useState(false)
 
   useEffect(() => {
     void refreshQuickStatus()
@@ -161,6 +168,19 @@ export default function App() {
   const diskFreeGb = quickStatus?.disk_free_gb
   const shmFreeGb = quickStatus?.shm_free_gb
   const shmLow = typeof shmFreeGb === 'number' && shmFreeGb < 13
+
+  const runBenchPreflight = async () => {
+    setBenchLoading(true)
+    try {
+      const doc = await getBenchPreflight()
+      setBench(doc)
+      setBenchOpen(true)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '台架体检失败')
+    } finally {
+      setBenchLoading(false)
+    }
+  }
 
   const handleStopTx = async () => {
     setStoppingTx(true)
@@ -342,6 +362,37 @@ export default function App() {
               </Tooltip>
             )}
 
+            <Tooltip title="台架体检：FPGA / UHD / NO_TX / /dev/shm / 活跃会话（本地 COM5/ADB 由脚本检查）">
+              <button
+                type="button"
+                className={`status-pill ${
+                  benchLoading
+                    ? 'status-pill-muted'
+                    : bench
+                      ? bench.ok
+                        ? 'status-pill-success'
+                        : 'status-pill-danger'
+                      : 'status-pill-muted'
+                }`}
+                onClick={() => void runBenchPreflight()}
+              >
+                <span
+                  className={`status-dot ${
+                    benchLoading ? 'muted' : bench ? (bench.ok ? 'success' : 'danger') : 'muted'
+                  }`}
+                />
+                <span>
+                  {benchLoading
+                    ? '体检中…'
+                    : bench
+                      ? bench.ok
+                        ? '台架 OK'
+                        : '台架异常'
+                      : '台架体检'}
+                </span>
+              </button>
+            </Tooltip>
+
             <Tooltip title="查看磁盘与存储清理">
               <button
                 type="button"
@@ -412,6 +463,36 @@ export default function App() {
           ) : null}
         </Content>
       </Layout>
+
+      <Modal
+        open={benchOpen}
+        onCancel={() => setBenchOpen(false)}
+        footer={null}
+        title="台架体检"
+        width={640}
+      >
+        {bench ? (
+          <div className="bench-checks">
+            {bench.checks.map((check) => (
+              <div key={check.id} className="bench-check-row">
+                <Tag
+                  color={
+                    check.ok === null ? 'default' : check.ok ? 'green' : 'red'
+                  }
+                  style={{ minWidth: 52, textAlign: 'center' }}
+                >
+                  {check.ok === null ? 'LOCAL' : check.ok ? 'OK' : 'FAIL'}
+                </Tag>
+                <b className="mono-num">{check.id}</b>
+                <span style={{ flex: 1 }}>{check.detail}</span>
+                {check.advice && check.ok === false ? (
+                  <div className="bench-advice">→ {check.advice}</div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </Modal>
     </Layout>
   )
 }

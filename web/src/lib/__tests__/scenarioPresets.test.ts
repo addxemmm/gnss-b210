@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { SCENARIO_PRESETS, scenarioById } from '../presets'
 
 describe('scenario presets', () => {
-  it('exposes the nine requested one-click scenarios', () => {
-    expect(SCENARIO_PRESETS).toHaveLength(9)
+  it('exposes the ten requested one-click scenarios', () => {
+    expect(SCENARIO_PRESETS).toHaveLength(10)
     expect(SCENARIO_PRESETS.map((p) => p.id)).toEqual([
       'nairobi_stop_go',
       'beijing_b1i',
@@ -14,7 +14,18 @@ describe('scenario presets', () => {
       'tunnel_outage',
       'climb_200m',
       'wideband_b1i_l1_e1',
+      'wideband_dynamic_20m',
     ])
+  })
+
+  it('ships the 20.46M wideband dynamic preset with the shm guard', () => {
+    const wide = scenarioById('wideband_dynamic_20m')
+    expect(wide?.signal).toBe('Multi Wideband (BDS+GPS+GAL)')
+    expect(wide?.fs).toBe(20_460_000)
+    expect(wide?.gain).toBe(89.75)
+    expect(wide?.route_hold_s).toBe(120)
+    expect(wide?.min_shm_gb).toBe(13)
+    expect(wide?.mode).toBe('route')
   })
 
   it('ships the Beijing Galileo E1 5M/12-sat template', () => {

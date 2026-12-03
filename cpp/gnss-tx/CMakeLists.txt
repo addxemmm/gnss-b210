@@ -33,6 +33,18 @@ target_link_libraries(follow_dir_test PRIVATE Threads::Threads)
 target_compile_options(follow_dir_test PRIVATE -Wall -Wextra)
 add_test(NAME follow_dir COMMAND follow_dir_test)
 
+add_executable(control_file_test
+  tests/test_control_file.cpp
+  src/options.cpp
+  src/sdr_sink.cpp
+  src/tx_engine.cpp
+  src/iq_file.cpp
+)
+target_include_directories(control_file_test PRIVATE src ${UHD_INCLUDE_DIRS})
+target_link_libraries(control_file_test PRIVATE ${UHD_LIBRARIES} Threads::Threads)
+target_compile_options(control_file_test PRIVATE -Wall -Wextra)
+add_test(NAME control_file COMMAND control_file_test)
+
 if(GNSS_TX_ENABLE_HACKRF)
   find_package(PkgConfig QUIET)
   if(PkgConfig_FOUND)

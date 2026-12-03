@@ -73,6 +73,7 @@ FPGA_MD5 = "f8a3511c7a2a5d13ed07a494b49c874e"
 def plan(bands: list[str], gains: list[float], seconds: float) -> dict[str, Any]:
     return {
         "mode": "dry_run",
+        "strategy": "single_session_live_gain_sweep",
         "bands": [
             {
                 "band": name,
@@ -81,6 +82,8 @@ def plan(bands: list[str], gains: list[float], seconds: float) -> dict[str, Any]
                 "gains_db": gains,
                 "sample_s": seconds,
                 "warmup_s": 70.0,
+                "settle_s": 15.0,
+                "note": "first gain starts the session; later gains use POST /api/v1/quick/gain",
             }
             for name in bands
         ],
@@ -123,11 +126,23 @@ def analyse_band(samples: list[dict[str, Any]]) -> dict[str, Any]:
 
     ub_points.sort()
     phone_points.sort()
+    underflows = [
+        int(s["tx"]["underflows"])
+        for s in samples
+        if isinstance((s.get("tx") or {}).get("underflows"), int)
+    ]
+    stalls = [
+        int(s["tx"]["source_stalls"])
+        for s in samples
+        if isinstance((s.get("tx") or {}).get("source_stalls"), int)
+    ]
     return {
         "ub482_cn0_slope_db_per_db": _round(_slope(ub_points)),
         "phone_cn0_slope_db_per_db": _round(_slope(phone_points)),
         "ub482_lock_threshold_db": lock_threshold,
         "phone_minus_ub482_cn0_db": _round(sum(deltas) / len(deltas)) if deltas else None,
+        "max_underflows": max(underflows) if underflows else None,
+        "max_source_stalls": max(stalls) if stalls else None,
         "points": {
             "ub482": [{"gain_db": g, "cn0_max_dbhz": c} for g, c in ub_points],
             "phone": [{"gain_db": g, "cn0_median_dbhz": c} for g, c in phone_points],
@@ -207,6 +222,28 @@ def _phone_detail(serial: str, seconds: float) -> dict[str, Any]:
     return {"connected": False, "status": "no_report"}
 
 
+def _tx_telemetry(quick: SshQuick) -> dict[str, Any]:
+    """Live TX telemetry exposed by /quick/status (underflows, stalls, gain)."""
+    try:
+        doc = json.loads(quick._curl("GET", "/api/v1/quick/status"))  # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        return {}
+    session = doc.get("session") or {}
+    keys = ("underflows", "source_stalls", "tx_rate_msps", "gain_online")
+    return {key: session[key] for key in keys if session.get(key) is not None}
+
+
+def _set_gain(quick: SshQuick, gain: float, session_id: str | None) -> float:
+    """Change TX gain through /api/v1/quick/gain without restarting the stream."""
+    payload: dict[str, Any] = {"gain": float(gain)}
+    if session_id:
+        payload["session_id"] = session_id
+    doc = json.loads(quick._curl("POST", "/api/v1/quick/gain", payload))  # noqa: SLF001
+    if "detail" in doc:
+        raise RuntimeError(f"quick/gain rejected: {doc}")
+    return float(doc.get("gain", gain))
+
+
 def run(
     quick: SshQuick,
     bands: list[str],
@@ -215,32 +252,29 @@ def run(
     serial: str,
     phone_serial: str,
     warmup_s: float = 70.0,
+    settle_s: float = 15.0,
 ) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
     for band in bands:
         cfg = BANDS[band]
         samples: list[dict[str, Any]] = []
+        quick.ensure_no_tx()
+        session = quick.start(_payload(band, gains[0], seconds))
+        session_id = session.get("id") if isinstance(session, dict) else None
+        quick.wait_transmitting()
+        # One reset + warm-up per band; every later gain is applied live so the
+        # UB482 never has to re-acquire from scratch (M12-1).
+        receiver_probe.read_ub482_serial(
+            serial, 115200, 1.0, cold_reset=True, query_ephem=False
+        )
+        time.sleep(max(0.0, warmup_s - 5.0))
         for index, gain in enumerate(gains):
-            quick.ensure_no_tx()
-            quick.start(_payload(band, gain, seconds))
-            quick.wait_transmitting()
-            if index == 0:
-                # One non-destructive reset per band, then give the receiver the
-                # full warm-up window before the first measurement.
-                receiver_probe.read_ub482_serial(
-                    serial, 115200, 1.0, cold_reset=True, query_ephem=False
-                )
-                settle = max(0.0, warmup_s - 5.0)
-            else:
-                # Gain changes restart the TX session; UB482 needs a long
-                # re-acquisition window from scratch (~90 s measured).
-                settle = 90.0
-            time.sleep(settle)
+            if index > 0:
+                applied = _set_gain(quick, gain, session_id)
+                time.sleep(max(0.0, settle_s))
+                if abs(applied - float(gain)) > 1e-6:
+                    print(f"warning: transmitter clamped gain {gain} -> {applied}")
             ub = _measure_ub482(serial, seconds)
-            if ub["fix_epochs"] == 0 and ub.get("obsvma_max") in (0, None) and index > 0:
-                # One retry with a longer window before declaring "no lock".
-                time.sleep(20.0)
-                ub = _measure_ub482(serial, seconds)
             phone = _phone_detail(phone_serial, min(60.0, seconds))
             phone_summary = {
                 "connected": phone.get("connected"),
@@ -250,18 +284,22 @@ def run(
                 "cn0_max_dbhz": phone.get("cn0_max_dbhz"),
                 "systems": phone.get("systems"),
             }
-            samples.append({"gain_db": gain, "ub482": ub, "phone": phone_summary})
+            samples.append(
+                {"gain_db": gain, "ub482": ub, "phone": phone_summary,
+                 "tx": _tx_telemetry(quick)}
+            )
             print(
                 f"{band} {gain:g} dB: ub482 c/n0={ub['cn0_max']} used={ub['used']} "
                 f"fix={ub['fix_epochs']} | phone c/n0={phone_summary['cn0_median_dbhz']}"
             )
-            quick.stop()
-            quick.ensure_no_tx()
+        quick.stop()
+        quick.ensure_no_tx()
         results.append(
             {
                 "band": band,
                 "signal": cfg["signal"],
                 "fs": cfg["fs"],
+                "session_id": session_id,
                 "samples": samples,
                 "analysis": analyse_band(samples),
             }
@@ -270,7 +308,7 @@ def run(
         "schema": 1,
         "generated_utc": datetime.now(UTC).isoformat(),
         "device": "serial=2548123",
-        "mode": "executed_shielded_box_sweep",
+        "mode": "executed_live_gain_sweep",
         "bands": results,
     }
 

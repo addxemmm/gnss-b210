@@ -29,6 +29,10 @@ export type ScenarioPreset = {
   qzss_ignore_health?: boolean
   gal_max_sat?: number
   route_hold_s?: number
+  /** Refuse to launch when /dev/shm free space is below this (GB). */
+  min_shm_gb?: number
+  /** Explicit TX gain; when omitted the persisted link mode decides. */
+  gain?: number
 }
 
 export const SCENARIO_PRESETS: ScenarioPreset[] = [
@@ -172,6 +176,28 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
     fs: 25_000_000,
     duration_s: 120,
     loop: true,
+  },
+  {
+    id: 'wideband_dynamic_20m',
+    label: '宽带三维动态 (20.46M)',
+    emoji: '🚀',
+    hint: '北京 1.2 km 走停 + 120 s 保持，20.46 Msps / MCR 40.92 / 屏蔽箱 89.75 dB',
+    mode: 'route',
+    point: { lat: 39.9042, lon: 116.4074, alt: 50 },
+    waypoints: [
+      { lat: 39.9042, lon: 116.4074 },
+      { lat: 39.9109, lon: 116.4204 },
+    ],
+    preset: 'car_city',
+    signal: 'Multi Wideband (BDS+GPS+GAL)',
+    fs: 20_460_000,
+    duration_s: 400,
+    loop: true,
+    stop_at_end_s: 30,
+    gal_max_sat: 6,
+    route_hold_s: 120,
+    min_shm_gb: 13,
+    gain: 89.75,
   },
 ]
 

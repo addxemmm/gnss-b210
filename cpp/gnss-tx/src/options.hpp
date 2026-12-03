@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -19,6 +20,9 @@ struct Options {
     std::string args = "serial=2548123";
     std::string file;
     std::string follow_dir;
+    /// Optional live-control file (M12-1): one `gain=<dB>` line, polled off the
+    /// UHD send path and applied through SdrSink::set_tx_gain().
+    std::string control_file;
     double rate = 5'000'000.0;
     double freq = 1'575'420'000.0;
     double gain = 0.0;
@@ -50,6 +54,13 @@ bool args_has_serial(const std::string& args, std::string* serial);
 bool serial_is_whitelisted(const std::string& serial);
 
 std::string usage_text();
+
+/// Parses one control-file line (`gain=65.5`, tolerant to spaces/case).
+/// Returns std::nullopt for blank/comment/unknown lines.
+std::optional<double> parse_gain_command(const std::string& line);
+
+/// Clamps a requested TX gain into the B210-supported range [0.0, 89.75].
+double clamp_tx_gain(double gain_db);
 
 std::string format_count(std::uint64_t value);
 std::string format_hz(double hz);

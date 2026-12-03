@@ -217,7 +217,33 @@ python python/box_link_cal.py --execute --confirm-shielded-bench `
 - `box_link_cal.py` 的增益档切换会重启 TX 会话，**UB482 需要约 90 s 重捕获**，因此工具对首档用 `reset + 70 s`、后续档固定 90 s 稳定窗（并对 0 观测再重试一次），否则会把「尚未重捕获」误判成「该增益不可用」。
 - 产物 `cal/*.json` 按红线不入库，结论写入 `EVIDENCE_LOG.md` 与 `HARDWARE_AND_SAFETY.md`。
 
-### 4.2 GAL-only 动态转正流程（`M9-3`）
+### 4.3 在线增益标定（`M12-1`，单会话 `85→50 dB`）
+
+```powershell
+# 默认 dry-run；--execute 才真发（需确认同箱拓扑）
+python python\box_link_cal.py --bands gps_l1,bds_b1i,gal_e1,glo_g1 `
+  --gains 85,80,75,70,65,60,55,50
+python python\box_link_cal.py --execute --confirm-shielded-bench `
+  --bands gps_l1,bds_b1i,gal_e1,glo_g1 --gains 85,80,75,70,65,60,55,50 `
+  --seconds 15 --out-json cal\box_link_2548123.json --out-md cal\box_link_2548123.md
+```
+
+- 工具每频段只 `quick/start` 一次：首档 `reset + 70 s` 预热稳定，随后通过 `POST /api/v1/quick/gain` **不重启发射**逐级降增益（每档 15 s 稳态），因此 UB482 不需要从零重捕获。
+- 采样期间从 `/quick/status` 读取 `underflows` / `source_stalls` / `gain_online`；`analysis` 输出 C/N0 斜率、起锁门限与逐档样本，`max_underflows` 必须为 0。
+- 手工验证在线增益：
+
+```bash
+curl -s -X POST localhost:8080/api/v1/quick/gain \
+  -H 'Content-Type: application/json' -d '{"gain":65,"session_id":"s_xxxxxx"}'
+tail -3 /dev/shm/gnss_live_*/tx.log     # 应出现 [control] set_tx_gain=65.00 dB
+```
+
+### 4.4 台架体检 API 与真值轨迹抽样（`M12-3`）
+
+- `GET /api/v1/bench/preflight` 返回服务端检查项（FPGA/UHD/NO_TX/`/dev/shm`/会话），本地项（COM5/ADB）标 `local_only`；Web 顶栏「台架体检」胶囊即调用此端点。
+- `GET /api/v1/bench/truth/{run|job}/{id}?points=120` 返回等间隔抽样轨迹（≤300 点）与 `sha256_16`，用于 Jobs 抽屉迷你地图；id 只接受 `[A-Za-z0-9_.-]` 且路径必须落在存储根内。
+
+### 4.5 GAL-only 动态转正流程（`M9-3`）
 
 1. 北京 `39.9042, 116.4074, 50`，信号 `Galileo E1`，`5.0 Msps / MCR 40 MHz`、`gal_max_sat=12`、`gain=85 dB`、`loop=true`、`stream_storage=shm`。
 2. **`route_hold_s ≥ 120 s`**：起跑前留足 I/NAV（30 s 翻转）与 ≥6 星锁定时间，避免首 25 历元 5 星 `HDOP 7.8` 拉高全段 P95。

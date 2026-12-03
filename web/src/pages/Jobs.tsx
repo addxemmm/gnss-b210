@@ -56,7 +56,9 @@ import {
   renameJob,
   startJob,
   stopJob,
+  getTruthSample,
   type Job,
+  type TruthSample,
 } from '../lib/api'
 import { JOB_STATE_META, formatBytes, formatTime } from '../lib/format'
 
@@ -71,8 +73,34 @@ const STATE_OPTIONS = [
   { value: 'stopped', label: '已停止' },
 ]
 
-function getArtifactMeta(name: string): { label: string; color: string } {
-  const lower = name.toLowerCase()
+function TruthSpark({ truth }: { truth: TruthSample | null }) {
+  if (!truth || truth.points.length < 2) return null
+  const lats = truth.points.map((p) => p.lat)
+  const lons = truth.points.map((p) => p.lon)
+  const minLat = Math.min(...lats)
+  const minLon = Math.min(...lons)
+  const spanLat = Math.max(Math.max(...lats) - minLat, 1e-6)
+  const spanLon = Math.max(Math.max(...lons) - minLon, 1e-6)
+  const points = truth.points
+    .map((p) => {
+      const x = 10 + ((p.lon - minLon) / spanLon) * 260
+      const y = 120 - ((p.lat - minLat) / spanLat) * 100
+      return `${x.toFixed(1)},${y.toFixed(1)}`
+    })
+    .join(' ')
+  return (
+    <div className="truth-spark">
+      <Text type="secondary" style={{ fontSize: 12 }}>
+        真值轨迹（{truth.sampled} / {truth.total_rows} 点，sha {truth.sha256_16}）
+      </Text>
+      <svg viewBox="0 0 280 130" width="100%" height="130" role="img" aria-label="truth trajectory">
+        <polyline points={points} fill="none" stroke="#2563eb" strokeWidth="2" />
+      </svg>
+    </div>
+  )
+}
+
+function getArtifactMeta(name: string): { label: string; color: string } {  const lower = name.toLowerCase()
   if (lower.endsWith('.iq')) return { label: 'IQ 基带', color: 'geekblue' }
   if (lower.includes('truth') || lower.endsWith('.csv')) return { label: '真值轨迹', color: 'cyan' }
   if (lower.endsWith('.log') || lower.endsWith('.txt')) return { label: '日志', color: 'default' }
@@ -98,6 +126,7 @@ export default function Jobs() {
   const [cleaning, setCleaning] = useState(false)
   const [artifactsJob, setArtifactsJob] = useState<Job | null>(null)
   const [artifactsOpen, setArtifactsOpen] = useState(false)
+  const [truthPreview, setTruthPreview] = useState<TruthSample | null>(null)
   const [preview, setPreview] = useState<{ name: string; text: string } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [editForm] = Form.useForm()
@@ -176,6 +205,12 @@ export default function Jobs() {
   const openArtifacts = (job: Job) => {
     setArtifactsJob(job)
     setArtifactsOpen(true)
+    setTruthPreview(null)
+    if (job.artifacts.some((name) => name.toLowerCase().includes('truth'))) {
+      void getTruthSample('job', job.id, 120)
+        .then((doc) => setTruthPreview(doc))
+        .catch(() => setTruthPreview(null))
+    }
   }
 
   const previewArtifact = async (job: Job, name: string) => {
@@ -698,9 +733,11 @@ export default function Jobs() {
         }
       >
         {artifactsJob?.artifacts.length ? (
-          <List
-            size="small"
-            bordered
+          <>
+            <TruthSpark truth={truthPreview} />
+            <List
+              size="small"
+              bordered
             dataSource={artifactsJob.artifacts}
             renderItem={(name) => {
               const meta = getArtifactMeta(name)
@@ -755,6 +792,7 @@ export default function Jobs() {
               )
             }}
           />
+          </>
         ) : (
           <Text type="secondary">该任务还没有产物（可能尚未启动）。</Text>
         )}

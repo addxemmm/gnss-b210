@@ -192,6 +192,17 @@ export default function LaunchDock({
                     </Tag>
                   </Tooltip>
                 ) : null}
+                {sessionState === 'transmitting' && session?.source_stalls !== undefined ? (
+                  <Tooltip title="取数等待 >10 ms 的次数（0 = 环形缓冲从未饿死）">
+                    <Tag
+                      className="mono-num"
+                      color={session.source_stalls === 0 ? 'green' : 'orange'}
+                      style={{ marginInlineEnd: 0 }}
+                    >
+                      STALL: {session.source_stalls}
+                    </Tag>
+                  </Tooltip>
+                ) : null}
                 {isLive && session?.stream_storage === 'shm' ? (
                   <Tag color="green" style={{ marginInlineEnd: 0 }}>
                     SHM tmpfs

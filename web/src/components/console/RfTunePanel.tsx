@@ -35,6 +35,9 @@ export type RfTunePanelProps = {
   driverName?: string
   plannedDrivers?: string[]
   linkMode: RfLinkMode
+  running?: boolean
+  onlineGain?: number
+  onApplyGain?: (gain: number) => void
   onChangeCn0: (v: number) => void
   onChangeGain: (v: number) => void
   onChangeAtten: (v: number) => void
@@ -65,6 +68,9 @@ export default function RfTunePanel({
   driverName,
   plannedDrivers,
   linkMode,
+  running = false,
+  onlineGain,
+  onApplyGain,
   onChangeCn0,
   onChangeGain,
   onChangeAtten,
@@ -153,16 +159,26 @@ export default function RfTunePanel({
           <Text type="secondary" style={{ fontSize: 12 }}>
             发射增益（{gainMin}–{gainMax} dB）
           </Text>
-          <Tag color="geekblue" className="mono-num" style={{ marginInlineEnd: 0 }}>
-            {effGain} dB
-          </Tag>
+          <Space size={4}>
+            {running ? (
+              <Tooltip title="发射中：拖动结束即通过 POST /quick/gain 在线生效（不重启流）">
+                <Tag color="processing" style={{ marginInlineEnd: 0 }}>
+                  在线生效
+                </Tag>
+              </Tooltip>
+            ) : null}
+            <Tag color="geekblue" className="mono-num" style={{ marginInlineEnd: 0 }}>
+              {running && typeof onlineGain === 'number' ? `${onlineGain} dB` : `${effGain} dB`}
+            </Tag>
+          </Space>
         </Space>
         <Slider
           min={gainMin}
           max={gainMax}
           step={0.25}
-          value={effGain}
+          value={running && typeof onlineGain === 'number' ? onlineGain : effGain}
           onChange={onChangeGain}
+          onChangeComplete={running ? onApplyGain : undefined}
           tooltip={{ formatter: (v) => `${v} dB` }}
         />
         <Space size={4} wrap style={{ marginTop: 2 }}>
@@ -172,7 +188,10 @@ export default function RfTunePanel({
               size="small"
               type={effGain === preset.value ? 'primary' : 'default'}
               disabled={preset.value > gainMax}
-              onClick={() => onChangeGain(preset.value)}
+              onClick={() => {
+                onChangeGain(preset.value)
+                if (running) onApplyGain?.(preset.value)
+              }}
             >
               {preset.label}
             </Button>

@@ -97,6 +97,13 @@
 - **5 Msps 与 20.46 Msps 最终门限**：5 Msps 动态 `uf=0`（495 s）；20.46 Msps 宽带 `uf=0`（377 s，`gain=89.75 dB`，UB482 `used=23/HDOP 0.7`）。这是当前台架（无 GPSDO、USB3 直连）的稳定上限基线。
 - **屏蔽箱 C/N0 饱和与重捕获方差（`M4-2c` 首轮实测，2026-12-02）**：`box_link_cal.py` 在 `80/85/89.75 dB` 实测 GPS L1（used 12，C/N0 44.0 dB-Hz）与 BDS B1I（used 10，C/N0 46.0 dB-Hz）均已**完全饱和（斜率 0 dB/dB）**，且切换增益档位会重启 TX 会话导致 UB482 从零重捕获在 90 s 窗口出现随机超时（「隔档成功」）。因此正式标定线性斜率与起锁门限应使用 **`M12-1` 单会话在线免重启降增益扫频（`85 → 50 dB`）**。
 
+### 4.1e 2026-12-03 Wave 12 新增：在线调增益与台架体检
+
+- **在线调增益（`M12-1`）**：`gnss-tx --control-file` 由独立线程每 100 ms 读一次 `gain=<dB>`（原子量 + 代际计数），UHD 送样循环只在 `send()` 批次间应用，**热路径无文件系统调用**；`POST /api/v1/quick/gain` 原子写控制文件并审计，停发即删。验收要求单会话 85→50 dB 逐级降档全程 `underflows=0`（实测数据见 `EVIDENCE_LOG.md`）。
+- **降增益的真实语义**：B210 `set_tx_gain` 只改变 TX 链增益；在屏蔽箱 + 固定衰减下，`80 dB` 以上 UB482 C/N0 已饱和（斜率≈0 dB/dB），真正失锁通常出现在 `≤60 dB`，所以标定必须一次会话从高到低扫，不要重启流。
+- **台架体检**：开播前跑 `python/bench_preflight.py`（或点 Web「台架体检」）；它聚合 FPGA MD5、UHD、NO_TX、`/dev/shm`、COM5、残留 `:5001` 与 ADB，任何 FAIL 都带恢复建议（断电重插 / quick/stop / 清理 /dev/shm / 关掉残留客户端）。
+- **全栈门禁**：`scripts/check_all.sh`（`--skip-web` / `--quick`）串行跑 Rust fmt/clippy/test、CTest、Backend pytest、Python pytest、`render_progress --check`、Web vitest + build。
+
 ### 4.2 安全串口操作注意
 - **严禁执行 `CONFIG SIGNALGROUP`、`freset` 或随意 `saveconfig`**：桌面复核 Unicore 官方命令手册确认，`CONFIG SIGNALGROUP` 属于 **Nebulas-IV（UM980/UM982）** 频组指令（且全频组均包含 B3I），在 UB482（Nebulas-II R3.00）上无只读查询且修改会**自动保存并可能重启**，无法回滚，故已**永久禁用**；`freset` 亦会抹除网络/串口配置。全程仅使用 `versiona/config/mask/mode/loglist/antennaa/bestposa` 等只读指令。
 - `#ANTENNAA` 返回 `OFF,OFF,OFF,0`：无天线或接入无 DC 偏置的传导衰减链时显示 `OFF` 属常态，排查物理通路时请配合发送 GPS L1 C/A 基线观察 `OBSVMA` / `$GPGSV` 载噪比。

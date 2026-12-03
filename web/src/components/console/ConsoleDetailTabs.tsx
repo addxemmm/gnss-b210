@@ -23,6 +23,9 @@ export type ConsoleDetailTabsProps = {
   driverInfo: DriverInfo
   tzOffset: number
   status: QuickStatus | null
+  running?: boolean
+  session?: import('../../lib/api').QuickSession | null
+  onApplyGain?: (gain: number) => void
   onUseTokyoCoords: () => void
   onOpenLoadRoute: () => void
   onOpenSaveQueue: () => void
@@ -41,6 +44,9 @@ export default function ConsoleDetailTabs({
   driverInfo,
   tzOffset,
   status,
+  running = false,
+  session = null,
+  onApplyGain,
   onUseTokyoCoords,
   onOpenLoadRoute,
   onOpenSaveQueue,
@@ -153,6 +159,9 @@ export default function ConsoleDetailTabs({
                 driverName={driverInfo.name}
                 plannedDrivers={driverInfo.planned}
                 linkMode={tx.linkMode}
+                running={running}
+                onlineGain={session?.gain_online ?? session?.gain}
+                onApplyGain={onApplyGain}
                 onChangeCn0={tx.setCn0}
                 onChangeGain={tx.setGain}
                 onChangeAtten={tx.setAtten}

@@ -6,10 +6,14 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 #include <uhd/types/time_spec.hpp>
 #include <uhd/types/tune_request.hpp>
@@ -23,6 +27,73 @@ constexpr std::size_t kMinChunkSamples = 4096;
 constexpr std::size_t kMaxChunkSamples = 16384;
 constexpr std::size_t kMaxConsecutiveSendTimeouts = 10;
 constexpr auto kPostEobAsyncDrainWindow = std::chrono::milliseconds(50);
+
+/// Watches a one-line `gain=<dB>` control file on its own thread.  The UHD send
+/// loop only reads an atomic generation counter and applies the new gain
+/// between send() calls: no stat()/open() ever runs on the real-time path.
+class GainControl {
+public:
+    GainControl(std::string path, const std::atomic<bool>& stop)
+        : path_(std::move(path)), stop_(stop), thread_([this]() { loop(); }) {}
+
+    ~GainControl() {
+        done_.store(true);
+        if (thread_.joinable()) {
+            thread_.join();
+        }
+    }
+
+    GainControl(const GainControl&) = delete;
+    GainControl& operator=(const GainControl&) = delete;
+
+    /// Returns true once per newly published target (non-blocking).
+    bool poll(double* gain_db) {
+        const std::uint64_t generation =
+            generation_.load(std::memory_order_acquire);
+        if (generation == applied_.load(std::memory_order_relaxed)) {
+            return false;
+        }
+        *gain_db = target_.load(std::memory_order_relaxed);
+        applied_.store(generation, std::memory_order_relaxed);
+        return true;
+    }
+
+private:
+    void loop() {
+        constexpr auto kPollInterval = std::chrono::milliseconds(100);
+        double last_published = std::numeric_limits<double>::quiet_NaN();
+        while (!done_.load() && !stop_.load()) {
+            std::this_thread::sleep_for(kPollInterval);
+            std::ifstream in(path_);
+            if (!in) {
+                continue;
+            }
+            std::string line;
+            double value = 0.0;
+            bool have = false;
+            while (std::getline(in, line)) {
+                if (const auto parsed = parse_gain_command(line)) {
+                    value = *parsed;
+                    have = true;
+                }
+            }
+            if (!have || value == last_published) {
+                continue;
+            }
+            last_published = value;
+            target_.store(value, std::memory_order_relaxed);
+            generation_.fetch_add(1, std::memory_order_release);
+        }
+    }
+
+    std::string path_;
+    const std::atomic<bool>& stop_;
+    std::atomic<bool> done_{false};
+    std::atomic<double> target_{0.0};
+    std::atomic<std::uint64_t> generation_{0};
+    std::atomic<std::uint64_t> applied_{0};
+    std::thread thread_;
+};
 
 std::string serial_from_info(const uhd::dict<std::string, std::string>& info) {
     if (info.has_key("mboard_serial")) {
@@ -133,6 +204,7 @@ void UhdB210Sink::configure() {
     const double actual_rate = usrp_->get_tx_rate(opts_.channel);
     const double actual_freq = usrp_->get_tx_freq(opts_.channel);
     const double actual_gain = usrp_->get_tx_gain(opts_.channel);
+    current_gain_db_ = actual_gain;
     const double actual_bw = usrp_->get_tx_bandwidth(opts_.channel);
     const std::string actual_antenna = usrp_->get_tx_antenna(opts_.channel);
 
@@ -191,6 +263,12 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
     }
     if (target_samples == 0) {
         throw std::runtime_error("nothing to transmit");
+    }
+
+    std::unique_ptr<GainControl> gain_control;
+    if (!opts_.control_file.empty()) {
+        gain_control = std::make_unique<GainControl>(opts_.control_file, stop);
+        std::cout << "[control] watching " << opts_.control_file << " (gain=<dB>)\n";
     }
 
     TxStats stats;
@@ -281,6 +359,12 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
             // Poll TX async events: underflow / sequence / time errors.
             drain_async_events(*tx_stream_, stats, std::chrono::milliseconds(0));
 
+            // Apply a pending live gain change between send() batches.
+            double pending_gain = 0.0;
+            if (gain_control && gain_control->poll(&pending_gain)) {
+                set_tx_gain(pending_gain);
+            }
+
             const auto now = std::chrono::steady_clock::now();
             const double since_report =
                 std::chrono::duration<double>(now - last_report).count();
@@ -298,7 +382,9 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
                           << format_count(target_samples) << " samples ("
                           << std::fixed << std::setprecision(1) << percent << "%) | "
                           << format_sps(interval_rate) << " | underflows="
-                          << stats.underflows << '\n';
+                          << stats.underflows << " | stalls=" << source_stalls
+                          << " | gain=" << std::fixed << std::setprecision(2)
+                          << current_gain_db_ << " dB\n";
                 last_report = now;
                 last_reported = sent_total;
             }
@@ -345,6 +431,24 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
     }
 
     return stats;
+}
+
+bool UhdB210Sink::set_tx_gain(double gain_db) {
+    if (!usrp_) {
+        return false;
+    }
+    const double clamped = clamp_tx_gain(gain_db);
+    try {
+        usrp_->set_tx_gain(clamped, opts_.channel);
+    } catch (const std::exception& err) {
+        std::cerr << "warning: set_tx_gain(" << clamped << ") failed: " << err.what()
+                  << "\n";
+        return false;
+    }
+    current_gain_db_ = clamped;
+    std::cout << "[control] set_tx_gain=" << std::fixed << std::setprecision(2)
+              << clamped << " dB\n";
+    return true;
 }
 
 }  // namespace gnss_tx

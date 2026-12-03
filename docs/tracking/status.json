@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-02",
-  "git_baseline": "e60e3fc",
+  "updated_at": "2026-12-03",
+  "git_baseline": "0aac3c8",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -10,9 +10,9 @@
   },
   "test_counts": {
     "rust": 277,
-    "backend": 239,
-    "python": 110,
-    "web": 58
+    "backend": 255,
+    "python": 112,
+    "web": 59
   },
   "signals": [
     {
@@ -666,6 +666,12 @@
   ],
   "changelog": [
     {
+      "date": "2026-12-03",
+      "item": "Wave 12 · 在线调增益 + 宽带动态满贯 + 台架体检 API + 全栈门禁脚本",
+      "mode": "真发（5/20.46 Msps）+ 纯软件",
+      "result": "✅ M12-1：SdrSink::set_tx_gain / --control-file（100 ms 监听、send 批次间应用）/ POST /quick/gain（原子写 + 审计 + 409 归属），4 频段 85→50 dB 单会话扫频 uf=0/stalls=0，真实门限 60 dB、C/N0 斜率 0.55–1.00 dB/dB；✅ M12-2：宽带 20.46M 北京动态 uf=0、matched 571、位移 1337.6 m、P95 4.00 / 3D 11.35 m、ephem GPS16+BDS10+GAL5；GAL 210–230 s 遮挡与 900 s 高速见 EVIDENCE；✅ M12-3：/bench/preflight、/bench/truth 抽样（≤300 点，防穿越）、Web 台架胶囊/在线增益/Runs 轨迹；✅ M12-4：scripts/check_all.sh（--skip-web / --quick）"
+    },
+    {
       "date": "2026-12-02",
       "item": "进度表 rx vs tx 边界可视区分 + Wave 10–11 手册同步 + Wave 12 计划发布",
       "mode": "文档 + SSOT 渲染",
@@ -1022,28 +1028,16 @@
   ],
   "next_up": [
     {
-      "id": "M12-1",
-      "priority": "P1",
-      "title": "不中断发射在线调增益 (/quick/gain) 与箱内 85→50 dB 降增益扫频",
-      "detail": "gnss-tx 新增 SdrSink::set_tx_gain + --control-file，控制面提供 POST /api/v1/quick/gain，box_link_cal.py 单会话降增益扫 4 频段曲线。"
-    },
-    {
-      "id": "M12-2",
-      "priority": "P1",
-      "title": "宽带 20.46 Msps 动态真机 + GAL E1 210–230 s 遮挡 / 900 s 高速满贯",
-      "detail": "基于 M9-1b uf=0 完成 Multi Wideband 动态 PVT，并补齐 GAL E1 隧道遮挡与 900 s 高速（可选 E1-C π A/B 与 25M/MCR 50 对比）。"
-    },
-    {
-      "id": "M12-3",
-      "priority": "P2",
-      "title": "Web 台架体检徽标 / 实时增益滑块 / 宽带预设 / Runs 轨迹复盘 + check_all.sh",
-      "detail": "后端聚合 /api/v1/bench/preflight，Console 集成体检胶囊、在线调增益与宽带一键模板，Runs 抽屉解析 truth.csv 轨迹；scripts/check_all.sh 统一门禁。"
-    },
-    {
       "id": "M6",
       "priority": "P4",
-      "title": "双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件扩展）",
-      "detail": "真双频 L1+L5/B1I+B2I/B3I 与 L1C/B1C/B2a/B2b/独立 QZSS 端到端验证需第二台硬件，未购置前暂缓。"
+      "title": "双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）",
+      "detail": "QZSS/GAL 单系统独立定位、L1+L5 双频同发等需新硬件；未购置前暂缓。"
+    },
+    {
+      "id": "M12+",
+      "priority": "P2",
+      "title": "可选加测：25 Msps/MCR 50 对比与 E1-C π 离线 A/B",
+      "detail": "不阻塞满贯；25 Msps 需先确认 /dev/shm 与 USB3 余量，E1-C 相位偏置仅在离线与 UB482 等价/更优时变更。"
     }
   ]
 }

@@ -53,6 +53,8 @@ public:
     virtual void configure() = 0;
     virtual TxStats run(SampleSource& src, std::uint64_t target_samples,
                         const std::atomic<bool>& stop) = 0;
+    // M12-1: live gain change; default is a no-op for drivers without it.
+    virtual bool set_tx_gain(double gain_db) { (void)gain_db; return false; }
 };
 ```
 
@@ -154,15 +156,16 @@ GNSS 主要民用双频点之间的频率间隔远超单颗射频前端的瞬时
 
 ## 6. 运行时动态增益与 `M6` 双 SDR 扩展契约
 
-### 6.1 运行时在线调增益契约（`M12-1` 规划）
+### 6.1 运行时在线调增益契约（`M12-1` ✅ 2026-12-03 已实现）
 
-`box_link_cal.py` 首轮测试表明：若每次切增益档都 `stop -> start` 重启会话，UB482 从零重捕获会在 90 s 窗口内产生随机性失配，且 `80–85 dB` 已处于 C/N0 饱和平台区。后续 `M12-1` 按以下最小侵入契约实现不中断射频流的在线调增益：
+`box_link_cal.py` 首轮测试表明：若每次切增益档都 `stop -> start` 重启会话，UB482 从零重捕获会在 90 s 窗口内产生随机性失配，且 `80–85 dB` 已处于 C/N0 饱和平台区。`M12-1` 已按以下最小侵入契约实现不中断射频流的在线调增益：
 
-1. **C++ `SdrSink` 扩展**：在 `SdrSink` 增加虚函数（默认抛未实现或 no-op）：
-   - `virtual bool set_tx_gain(double gain_db)`；
-   - `UhdB210Sink::set_tx_gain(double gain_db)` 校验 `[0.0, 89.75]` 后调用 `usrp_->set_tx_gain(clamped_db, opts_.channel)` 并打印可解析诊断行（例如 `[control] set_tx_gain=<val> dB`）。
-2. **控制通道隔离原则**：新增 `--control-file <path>` 监听简单键值/单行指令（如 `gain=65.5`）或按固定周期（例如每 ~100 ms、但严格**只在 `send()` 间隔/非热点判断之外**或由辅助监听线程写入原子 `std::atomic<double>` 标志）触发 `set_tx_gain()`，**绝不阻塞 UHD 送样主循环，不引入文件枚举/高开销 syscall**。
-3. **控制面与审计**：`POST /api/v1/quick/gain`（传 `{ "gain": <0..89.75>, "session_id"?: ... }`）校验会话存在与 `session_id` 归属后原子写入控制文件，同时更新运行态 `session["gain"]` 并追加写入 `logs/tx_audit.ndjson`，停发收尾后清理控制文件。
+1. **C++ `SdrSink` 扩展（已落地）**：
+   - `virtual bool set_tx_gain(double gain_db)`（基类默认 `return false`，HackRF 等驱动保持 no-op）；
+   - `UhdB210Sink::set_tx_gain(double)` 用 `clamp_tx_gain()` 钳位 `[0.0, 89.75]` 后调用 `usrp_->set_tx_gain(clamped, opts_.channel)`，成功时打印 `[control] set_tx_gain=<val> dB`（可被后端解析为 `gain_online`），失败打印 warning 并返回 false。
+2. **控制通道隔离（已落地）**：`--control-file <path>` 由独立的 `GainControl` 监听线程每 100 ms 读取（容忍 `gain = 65.5`、大小写、CRLF），解析后只更新 `std::atomic<double>` + 代际计数；UHD 送样主循环仅在 `send()` 批次之间用原子 `poll()` 取一次新值并调用 `set_tx_gain()`，**热路径无 `stat()/open()`，无阻塞**。
+3. **控制面与审计（已落地）**：`POST /api/v1/quick/gain`（`{gain, session_id?}`）校验活跃会话与归属（不匹配 409 `session_mismatch`），原子写入控制文件（`os.replace`），同步 `session["gain"]` 并追加 `logs/tx_audit.ndjson`（action `quick_gain`）；停发时删除控制文件。`/quick/status` 的 `_parse_tx_telemetry` 同时暴露 `underflows`、`source_stalls`、`tx_rate_msps`、`gain_online`。
+4. **诊断行**：进度行追加 `stalls=<n> | gain=<val> dB`，便于破载与在线增益同时观测。
 
 ### 6.2 `M6` 双 B210 / 双 LO 真双频同步契约（远期）
 

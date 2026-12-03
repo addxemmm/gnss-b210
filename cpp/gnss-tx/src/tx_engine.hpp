@@ -29,11 +29,15 @@ public:
     TxStats run(SampleSource& src, std::uint64_t target_samples,
                 const std::atomic<bool>& stop) override;
 
+    // Live gain change (M12-1): clamps to [0, 89.75] and re-applies on the USRP.
+    bool set_tx_gain(double gain_db) override;
+
 private:
     const Options& opts_;
     uhd::usrp::multi_usrp::sptr usrp_;
     uhd::tx_streamer::sptr tx_stream_;
     std::size_t max_samps_ = 0;
+    double current_gain_db_ = 0.0;
     std::vector<std::complex<std::int16_t>> buffer_;
     uhd::tx_metadata_t metadata_;
 };

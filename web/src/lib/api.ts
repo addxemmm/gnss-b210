@@ -467,6 +467,8 @@ export type QuickSession = {
   sim_start?: string
   age_s?: number
   underflows?: number
+  source_stalls?: number
+  gain_online?: number
   tx_rate_msps?: number
   error?: string | null
   job_error?: string | null
@@ -553,6 +555,70 @@ export async function startQuickSim(payload: QuickStartPayload): Promise<QuickSe
 
 export async function stopQuickSim(): Promise<{ stopped: boolean; session?: QuickSession }> {
   return json(await fetch('/api/v1/quick/stop', { method: 'POST' }))
+}
+
+export async function setQuickGain(
+  gain: number,
+  sessionId?: string | null,
+): Promise<{ ok: boolean; session_id: string; gain: number }> {
+  return json(
+    await fetch('/api/v1/quick/gain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gain, session_id: sessionId ?? undefined }),
+    }),
+  )
+}
+
+export type BenchCheck = {
+  id: string
+  ok: boolean | null
+  detail: string
+  advice: string | null
+  local_only: boolean
+}
+
+export type BenchPreflight = {
+  schema: number
+  generated_utc: string
+  ok: boolean
+  blocking: string[]
+  checks: BenchCheck[]
+}
+
+export async function getBenchPreflight(): Promise<BenchPreflight> {
+  return json(await fetch('/api/v1/bench/preflight', { cache: 'no-store' }))
+}
+
+export type TruthPoint = {
+  utc: string | null
+  lat: number
+  lon: number
+  alt: number
+  ve: number
+  vn: number
+  vu: number
+}
+
+export type TruthSample = {
+  kind: 'run' | 'job'
+  id: string
+  points: TruthPoint[]
+  total_rows: number
+  sampled: number
+  sha256_16: string
+}
+
+export async function getTruthSample(
+  kind: 'run' | 'job',
+  id: string,
+  points = 200,
+): Promise<TruthSample> {
+  return json(
+    await fetch(`/api/v1/bench/truth/${kind}/${encodeURIComponent(id)}?points=${points}`, {
+      cache: 'no-store',
+    }),
+  )
 }
 
 export async function getQuickLog(lines = 80): Promise<string> {

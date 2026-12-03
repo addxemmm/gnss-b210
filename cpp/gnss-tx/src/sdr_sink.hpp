@@ -53,6 +53,13 @@ public:
     // asserted or when src returns 0 samples.
     virtual TxStats run(SampleSource& src, std::uint64_t target_samples,
                         const std::atomic<bool>& stop) = 0;
+
+    // Live gain change while streaming (M12-1).  Drivers that cannot change
+    // gain at runtime keep the default no-op and return false.
+    virtual bool set_tx_gain(double gain_db) {
+        (void)gain_db;
+        return false;
+    }
 };
 
 // Returns true if driver is implemented and active (currently "uhd").

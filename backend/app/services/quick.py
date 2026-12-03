@@ -32,6 +32,8 @@ _health_cache: tuple[float, dict] | None = None
 LIVE_CHUNK_S = 300.0
 LIVE_PREBUFFER = 1
 LIVE_MAX_AHEAD = 3
+# Live control file (M12-1): the transmitter polls `gain=<dB>` off the send path.
+CONTROL_FILE_NAME = "control.txt"
 # Safety cap for unattended live playback.  Normal validation sessions are
 # stopped explicitly after 60-300 s; this only keeps an orphaned process from
 # transmitting for hours.
@@ -209,6 +211,8 @@ def _public(session: dict[str, Any]) -> dict[str, Any]:
 _PROGRESS_RE = re.compile(r"progress:\s*([0-9.]+)\s*s\s*/")
 _UNDERFLOW_RE = re.compile(r"underflows=(\d+)")
 _RATE_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*Msps")
+_STALLS_RE = re.compile(r"(?:source_)?stalls=(\d+)")
+_GAIN_LINE_RE = re.compile(r"\[control\] set_tx_gain=([0-9.]+)")
 
 
 def _read_tx_tail(path: Path, limit: int = 40) -> list[str]:
@@ -231,25 +235,37 @@ def _parse_tx_progress(lines: list[str]) -> float | None:
 
 
 def _parse_tx_telemetry(lines: list[str]) -> dict[str, float | int]:
-    """Extract underflow count and actual TX rate from tx.log tail lines."""
+    """Extract underflows, source stalls, rate and live gain from tx.log tail."""
+    out: dict[str, float | int] = {}
     for line in reversed(lines):
-        if "underflows=" not in line:
-            continue
-        out: dict[str, float | int] = {}
-        uf = _UNDERFLOW_RE.search(line)
-        if uf:
-            try:
-                out["underflows"] = int(uf.group(1))
-            except ValueError:
-                pass
-        rate = _RATE_RE.search(line)
-        if rate:
-            try:
-                out["tx_rate_msps"] = round(float(rate.group(1)), 3)
-            except ValueError:
-                pass
-        return out
-    return {}
+        if "stalls=" in line and "source_stalls" not in out:
+            stalls = _STALLS_RE.search(line)
+            if stalls:
+                try:
+                    out["source_stalls"] = int(stalls.group(1))
+                except ValueError:
+                    pass
+        if "[control] set_tx_gain=" in line and "gain_online" not in out:
+            gain = _GAIN_LINE_RE.search(line)
+            if gain:
+                try:
+                    out["gain_online"] = round(float(gain.group(1)), 2)
+                except ValueError:
+                    pass
+        if "underflows=" in line and "underflows" not in out:
+            uf = _UNDERFLOW_RE.search(line)
+            if uf:
+                try:
+                    out["underflows"] = int(uf.group(1))
+                except ValueError:
+                    pass
+            rate = _RATE_RE.search(line)
+            if rate:
+                try:
+                    out["tx_rate_msps"] = round(float(rate.group(1)), 3)
+                except ValueError:
+                    pass
+    return out
 
 
 def _shm_free_gb() -> float | None:
@@ -1103,6 +1119,8 @@ def _spawn_live_tx(
         "2",
         "--num-send-frames",
         os.environ.get("GNSS_TX_SEND_FRAMES", "4096"),
+        "--control-file",
+        str(stream_dir / CONTROL_FILE_NAME),
         "--tx",
     ])
     safety.record_tx_audit(
@@ -1122,6 +1140,11 @@ def _spawn_live_tx(
     )
     env = os.environ.copy()
     env["GNSS_ALLOW_TX"] = "1"
+    control_path = stream_dir / CONTROL_FILE_NAME
+    try:
+        control_path.write_text(f"gain={float(gain):.2f}\n", encoding="utf-8")
+    except OSError:
+        control_path = None
     log = (stream_dir / "tx.log").open("w", encoding="utf-8")
     log.write("$ " + " ".join(cmd) + "\n")
     log.flush()
@@ -1136,6 +1159,8 @@ def _spawn_live_tx(
     log.close()
     with _lock:
         session["tx_proc"] = proc
+        session["control_path"] = str(control_path) if control_path else None
+        session["gain"] = float(gain)
         session["state"] = "transmitting"
         session["message"] = "持续发射（流式生成）"
         session["progress"] = 1.0
@@ -1508,8 +1533,57 @@ def stop(session_id: str | None = None) -> dict:
                 pass
     if job_id:
         jobs.stop_job(job_id)
+    control = session.get("control_path")
+    if control:
+        try:
+            Path(control).unlink(missing_ok=True)
+        except OSError:
+            pass
+        with _lock:
+            session["control_path"] = None
     _set_state(session, state="stopped", message="已停止", tx_running=False)
     return {"stopped": True, "session": _public(session)}
+
+
+def set_gain(gain: float, session_id: str | None = None) -> dict:
+    """Change TX gain without restarting the stream (M12-1).
+
+    The control file is written atomically; gnss-tx polls it on a helper thread
+    and applies the value between send() calls.
+    """
+    with _lock:
+        session = _session
+        if not session:
+            raise RuntimeError("no active session")
+        current_id = session.get("id")
+        if session_id and current_id and session_id != current_id:
+            raise SessionMismatch(str(current_id), session_id)
+        if session.get("state") not in {"starting_tx", "transmitting"}:
+            raise RuntimeError("no transmitting session")
+        control = session.get("control_path")
+        if not control:
+            raise RuntimeError("session has no live control file")
+        clamped = clamp_gain(gain)
+        session["gain"] = clamped
+        used_id = str(current_id)
+    target = Path(control)
+    tmp = target.with_name(target.name + ".tmp")
+    try:
+        tmp.write_text(f"gain={clamped:.2f}\n", encoding="utf-8")
+        os.replace(tmp, target)
+    except OSError as exc:
+        raise RuntimeError(f"cannot write control file: {exc}") from exc
+    detail = {"gain": clamped, "session_id": used_id, "at": _now()}
+    safety.record_tx_audit("quick_gain", True, "online gain change", detail)
+    return {"ok": True, "session_id": used_id, "gain": clamped}
+
+
+def clamp_gain(gain: float) -> float:
+    """Clamp a requested TX gain to the B210 range [0.0, 89.75]."""
+    value = float(gain)
+    if value != value:  # NaN
+        raise RuntimeError("gain must be a number")
+    return max(0.0, min(89.75, value))
 
 
 def tail_tx_log(lines: int = 60) -> str:

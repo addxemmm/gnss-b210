@@ -46,6 +46,11 @@ class QuickStart(BaseModel):
     name: str | None = None
 
 
+class QuickGain(BaseModel):
+    gain: float = Field(ge=0, le=89.75)
+    session_id: str | None = None
+
+
 class DefaultsPatch(BaseModel):
     ephemeris_id: str | None = None
     duration_s: float | None = Field(default=None, gt=0, le=600)
@@ -97,6 +102,24 @@ def start(req: QuickStart) -> dict:
                 "reason": "session_active",
                 "message": "another session owns the transmitter; retry with force=true to take over",
                 "active_session": exc.session,
+            },
+        ) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/gain")
+def gain(req: QuickGain) -> dict:
+    try:
+        return quick.set_gain(req.gain, req.session_id)
+    except quick.SessionMismatch as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "reason": "session_mismatch",
+                "message": "session_id does not match the active session",
+                "active_session": exc.current,
+                "requested_session": exc.requested,
             },
         ) from exc
     except RuntimeError as exc:

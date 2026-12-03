@@ -3,7 +3,7 @@ import { Badge, Button, Form, Tag, Tooltip, message } from 'antd'
 import { ApiOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons'
 import { DEFAULT_PROVIDER, type MapProviderId } from '../lib/mapProviders'
 import { useAppStore } from '../store/appStore'
-import { saveQuickDefaults, type QuickDefaults } from '../lib/api'
+import { saveQuickDefaults, setQuickGain, type QuickDefaults } from '../lib/api'
 import { fmtRateMsps, QUICK_STATE_META } from '../lib/format'
 import { buildQuickPayload } from '../lib/quickPayload'
 import { describeSignalScope, isTxActive } from '../lib/signalScope'
@@ -105,6 +105,13 @@ export default function Console() {
   const applyScenario = (id: string) => {
     const scenario = scenarioById(id)
     if (!scenario) return
+    const shmFree = res.status?.shm_free_gb
+    if (scenario.min_shm_gb && typeof shmFree === 'number' && shmFree < scenario.min_shm_gb) {
+      message.warning(
+        `「${scenario.label}」需要 /dev/shm ≥ ${scenario.min_shm_gb} GB，当前仅 ${shmFree.toFixed(1)} GB：请先停发清理后再试`,
+      )
+      return
+    }
     setScenarioId(id)
     setMode(scenario.mode)
     tx.changeSignal(scenario.signal)
@@ -114,6 +121,7 @@ export default function Console() {
     tx.setQzssIgnoreHealth(Boolean(scenario.qzss_ignore_health))
     tx.setGalMaxSat(scenario.gal_max_sat ?? null)
     tx.setRouteHold(scenario.route_hold_s ?? null)
+    tx.setGain(scenario.gain ?? null)
     tx.setOutageRaw(scenario.outage ?? '')
     route.setClimbM(scenario.climb_m ?? null)
     route.setPreset(scenario.preset ?? 'car_city')
@@ -192,6 +200,21 @@ export default function Console() {
       segments: payloadMode === 'route' ? route.segmentPayload : [],
     })
     await runner.start(payload, tx.effDuration)
+  }
+
+  const applyOnlineGain = async (gain: number) => {
+    const session = res.status?.session
+    if (!session) {
+      message.warning('当前没有发射会话，先启动任务')
+      return
+    }
+    try {
+      const out = await setQuickGain(gain, session.id)
+      message.success(`在线增益已下发：${out.gain} dB（不中断发射）`)
+      void res.refreshQuickStatus()
+    } catch (e) {
+      message.error(String(e))
+    }
   }
 
   const openDefaults = () => {
@@ -340,6 +363,9 @@ export default function Console() {
           driverInfo={res.driverInfo}
           tzOffset={res.tzOffset}
           status={res.status}
+          running={running}
+          session={res.status?.session ?? null}
+          onApplyGain={applyOnlineGain}
           onUseTokyoCoords={useTokyoCoords}
           onOpenLoadRoute={route.openLoadRoute}
           onOpenSaveQueue={() => route.setSaveQueueOpen(true)}
