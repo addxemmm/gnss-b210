@@ -18,7 +18,7 @@
   "optional_high_rate": {
     "fs_hz": 25000000,
     "mcr_hz": 50000000,
-    "note": "25 Msps / MCR 50 MHz 保留为高采样率选项，待 M13-2 摸底后再转默认"
+    "note": "25 Msps / MCR 50 MHz 仅作短时（≤180–200 s）实验档；M13-2 实测合成耗时 30.94 s/30 s 块（96.9% 实时），超 250 s 触发 source_stalls/uf，不转持续默认"
   },
   "notes": "M9-1b static + M12-2 dynamic: 20.46 Msps / MCR 40.92 MHz / 89.75 dB, uf=0 closed loop (matched 571, P95 4.00 m / 3D 11.35 m). 1568.259 MHz centre, 22 channels."
 }
