@@ -197,7 +197,7 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 3b493f8</span>
+      <span class="chip">16 信号 · 基线 71311ee</span>
       <span class="chip">单测 Rust 277 / BE 257 / Py 112 / Web 60</span>
     </div>
   </header>
@@ -218,12 +218,12 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M13-3 · P2</span><span>宽带三星座复合压力验收（遮挡+爬坡 / 900 s 30 块复用 / 动态调增益）</span></div>
-        <div class="ndet">验证 20.46 Msps Multi Wideband 在 210:230 遮挡+200 m 爬坡、900 s 连续 30 chunk 复用及动态在线调增益下 uf=0 / stalls=0。</div>
+        <div class="ntop"><span class="tag part">M13-4 · P2</span><span>全仓配置/进度一致性门禁与 AGY+OMP 自动化脚本化</span></div>
+        <div class="ndet">补充 status.json/presets/scenes/INDEX 一致性单测与 gnav 字 6–15 占位回归测试，加固 check_all.sh 跨平台执行与 --log 落盘。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M13-4 · P2</span><span>全仓配置/进度一致性门禁与 AGY+OMP 自动化脚本化</span></div>
-        <div class="ndet">补充 status.json/presets/scenes 交叉校验单测，加固 check_all.sh 跨平台执行与日志落盘。</div>
+        <div class="ntop"><span class="tag part">M13-3 · P2</span><span>Wave 14 遗留：20.46 Msps 宽带长流零欠载优化与遮挡独立复测</span></div>
+        <div class="ndet">M13-3 实测 3B uf=0 PASS，3A/3C 精度与 33 块 shm 复用 PASS 但超 300 s 现 uf=1/5（30 s 块生成占 29.25–29.83 s）；下一波次优化 gnss-sim 合成吞吐与 UHD RT 调度后复测 3A/3C 达成全程 uf=0。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M6 · P4</span><span>双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）</span></div>
@@ -555,7 +555,7 @@
           </tr>
           <tr>
             <td class="num"><b>M13</b> · P1</td>
-            <td class="left"><b>Wave 13 · 配置一致化与 Live 轨迹联动 / 算法 A/B 与 25 Msps 极限压测 / 宽带复合长稳</b><br><span class="next">2026-12-03 推进中：Antigravity + omp 协同已收口 M13-1 ✅（713e153）与 M13-2 ✅（25 Msps 合成 30.94 s/30 s 块定论短时实验档、E1-C 保持 0.0 待 M6、GNAV 字 6–15 暂不实现）；下一步执行 M13-3 → M13-4</span></td>
+            <td class="left"><b>Wave 13 · 配置一致化与 Live 轨迹联动 / 算法 A/B 与 25 Msps 极限压测 / 宽带复合长稳</b><br><span class="next">2026-12-03 推进中：Antigravity + omp 协同已收口 M13-1 ✅、M13-2 ✅、M13-3 🟡 PARTIAL（3B 在线调增益 uf=0 全 PASS；3A/3C 精度与 33 块 shm 复用 PASS 但超 300 s 出现 uf=1/5，29.25–29.83 s 合成占满裕量，长流优化转 Wave 14）；正在推进 M13-4（NO_TX 一致性门禁）</span></td>
             <td class="note">M13-1 宽带默认档对齐 20.46M + Storage Live TruthSpark + telemetry 补齐；M13-2 E1-C π A/B + 25 Msps/MCR 50 摸底 + GNAV 历书评估；M13-3 宽带 20.46M 遮挡爬坡与 900 s 30 块复用长稳；M13-4 全仓配置/进度一致性门禁</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
@@ -586,6 +586,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-12-03</td>
+            <td class="left"><b>Wave 13 · M13-3 宽带 20.46 Msps 复合压力验收（3B PASS · 3A/3C PARTIAL，AGY 调度 + omp 执行）</b></td>
+            <td>真发（20.46 Msps，授权屏蔽环境）</td>
+            <td class="note">✅ Test 3B 动态在线调增益 89.75→75→85 dB 全 PASS（uf=0/stalls=0/P95 2.83 m/3D 16.67 m/审计齐全）；🟡 Test 3A (uf=1/431 s) 与 Test 3C 33 块 shm 循环 (uf=5/961 s) 精度与块复用全过（3A P95 3.85/Up 18.70 m；3C matched 789/20.19 km/P95 6.18 m/3D 17.41 m/stalls=0），但 30 s 合成耗时 29.25–29.83 s 致长流 USB3/CPU 裕量不足，已止损并转 Wave 14 优化</td>
+          </tr>
           <tr>
             <td class="num">2026-12-03</td>
             <td class="left"><b>Wave 13 · M13-2 Phase 2 屏蔽箱真发收口（25 Msps 摸底 + UB482 E1-C A/B，AGY 调度 + omp 执行）</b></td>

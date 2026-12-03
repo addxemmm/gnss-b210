@@ -4,6 +4,20 @@
 
 ---
 
+## -0.03 2026-12-03 Wave 13 · M13-3 宽带 20.46 Msps 复合压力验收（3B PASS · 3A/3C 精度 PASS / 欠载 PARTIAL）
+
+> **边界与调度**：Antigravity 调度 `omp`（`opencode-go-plana/deepseek-v4.1-flash`）在用户授权屏蔽环境执行（`bench_preflight.py` 8/8 OK）；参数统一为 `Multi Wideband (BDS+GPS+GAL)`、`fs=20.46 Msps / MCR 40.920000 MHz`、`gain=89.75 dB`、`stream_storage=shm`、`async_errors=0`、`source_stalls=0`（三轮均出现 `send_timeouts=2`，30 s 块生成中位耗时 **`29.25–29.83 s`（`97.5–99.4%` 实时）**）。每轮停发后均确认 `NO_TX`，FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`。
+
+| 测试 | 运行 / 会话 | 发射时长与稳定性 | UB482 `--replay` 真值评分与观察 | Mi 10 旁路 (`60 s`) | 综合判定 |
+|---|---|---|---|---|---|
+| **3A** 动态 + `210:230` 遮挡 + `200 m` 爬坡 | `live_20261203_081431_22b43e` (`s_081431`) | `431.06 s` (15 块, 29.83 s/块), **`uf=1`** (`t≈72.01 s`), `stalls=0`, `shm` | ✅ `matched=225`, `1129.75 m`, **`P95_h 3.85 m`**, **`3D 19.19 m`**, **`Up 18.70 m`**, `RMSE 0.159 m/s`, `ephem GPS12/BDS12/GAL13`; ⚠️ `t≈70 s` 受 `uf=1` 早发失锁至 `234 s`（窗后 `reacq 4.00 s` 未纯隔离遮挡） | `rf_effective=true`, C/N0 `42.8 / max 46.6`, `used=0` | 🟡 **精度 PASS / 稳态 FAIL (`uf=1`)** |
+| **3B** 动态在线调增益 `89.75→75→85 dB` | `live_20261203_082321_3236cf` (`s_082320`) | `289.04 s` (10 块, 29.64 s/块), **`uf=0`**, `stalls=0`, `shm` | ✅ `matched=253`, `1111.89 m`, **`P95_h 2.83 m`**, **`3D 16.67 m`**, `RMSE 0.205 m/s`, `ephem GPS12/BDS12/GAL13`, **全程 0 失锁**；`tx_sent 115.0/174.0 s` 两次 `/quick/gain` HTTP 200 + `[control]` + `tx_audit.ndjson` 齐全 | — | ✅ **PASS** |
+| **3C** `900 s` / 30 块 `/dev/shm` 复用长稳 | `live_20261203_082910_43e35a` (`s_082909`) | `961.19 s` (**33 块**, `--reuse-out` 34 次, 29.25 s/块, `9.14 GiB`), **`uf=5`** (`419–420 s` `20.043 Msps` `uf=3→4`; `940 s` `uf=5`), `stalls=0`, `shm` | ✅ `matched=789`, **`20189.5 m`**, **`P95_h 6.18 m`**, **`3D 17.41 m`**, `Up 16.21 m`, **`RMSE 0.099 m/s`**, `ephem GPS12/BDS12/GAL13`; ⚠️ `385→503 s` 中断 118 s 与 `uf=3→4` 时段重合 | `rf_effective=true`, C/N0 `44.1 / max 46.6`, `used=0` | 🟡 **精度与复用 PASS / 稳态 FAIL (`uf=5`)** |
+
+- **根因与 2 次止损结论**：`stream_storage=shm` 与 `source_stalls=0` 排除存储回落与环形队列断供，证实 **3B 289 s 动态在线调增益闭环 PASS**；但 20.46 Msps 宽带合成单块耗时达 `29.25–29.83 s`（仅余 `<2.5%` CPU/USB3 调度裕量），在 `>300 s` 复合场景触发主机/USB 侧短时 `uf=1/5` 并引发 UB482 ~2 分钟失锁重捕。按“同机制 2 次失败止损”原则如实定级 **`M13-3 PARTIAL`**，留待 Wave 14 做 `gnss-sim` SIMD/核隔离提速与 UHD RT 调度优化。
+
+---
+
 ## -0.02 2026-12-03 Wave 13 · M13-2 Phase 1（ZERO RF）：Galileo E1-C `0.0` vs `π` A/B 与 GNAV 历书评估
 
 > **边界与调度**：Antigravity 调度 `oh-my-pi`（`omp` · `opencode-go-plana/deepseek-v4.1-flash`）在服务器 `/tmp/m13_2_e1c_ab/` 执行只读离线实验；全程 **`NO_TX`**，`/home/emba/workspace/gnss/app` 原样未改（`plan.rs` SHA-256 `1ae0fbb3...b9a4` 前后一致），临时实验区结束后已全删，FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`。

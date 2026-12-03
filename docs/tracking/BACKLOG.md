@@ -37,7 +37,7 @@
 | **Galileo E1** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **三平台静+动+900s (1.95 m)+遮挡 (reacq 29–44 s) 全档案齐套** | `M13-2` 可选验证 E1-C `π` 相偏置离线 A/B |
 | **Multi L1 (GPS+GAL)** (1575.42) | GNSS-SDR / UB482 / Mi 10 | ✅ **离线+UB482 动态/遮挡 PASS** | 已完结 |
 | **Multi L1 (GPS+GAL+QZSS)** (1575.42) | UB482 / Mi 10 | ✅ **东京静/动真机双 PASS**（静态 7.00 m / 动态 1.85 m / 5M `uf=0` `2.75 m`，PRN34/35/36 全见） | 已完结 |
-| **Multi Wideband (B1I+L1+E1)** (1568.259) | 离线 3 链 / UB482 / Mi 10 旁路 | ✅ **20.46 Msps 静+动双 PASS (`uf=0`)**（静 `used=23`；动 `matched=571 / P95 4.00 / 3D 11.35 m / GPS16+BDS10+GAL5`；25M 短时 `3D 5.45 m`、超 250 s 触发合成瓶颈） | `M13-1` / `M13-2` 已收口；下一步 **`M13-3`** 遮挡爬坡+900 s |
+| **Multi Wideband (B1I+L1+E1)** (1568.259) | 离线 3 链 / UB482 / Mi 10 旁路 | ✅ **20.46 Msps 静+动双 PASS (`uf=0`)**（静 `used=23`；动 `matched=571 / P95 4.00 / 3D 11.35 m`；`M13-3` 在线调增益 `uf=0` `2.83 m` PASS；33 块 961 s 精度 `6.18 m`、`uf=5` 裕量见证据） | `M13-1/2` ✅；`M13-3` PARTIAL 归档；下一步 **`M13-4`** |
 | **L2C / B2I / B3I / E5b / G2** & **L5 / E5a / B2a** | GNSS-SDR PASS；单 B210 单 LO 不可与 L1 双发 | 🟡 硬件物理边界已实证（`G1→G2` 7 星，`B1I→B3I/B2I`、`L1→L2C` 0 观测） | 真双发长期留 **`M6`**；日常看板标为「发送端受限 / 单LO受限」 |
 | **GPS L1C / BDS B1C / BDS B2b** | 无现有接收机/授权支持 | ✅ 代码 + 自研解码自检 PASS | **`M6`**（接收端不支持，待 PocketSDR / UM980） |
 
@@ -45,8 +45,8 @@
 
 1. **`[M13-1 · P1 · ✅ 已完成 2026-12-03]`** **配置漂移收口与 Storage Live 轨迹预览（`omp` 执行 + AGY 审查）**：已将 `defaults.py` / `presets.ts` / `multiband_wideband.json` 宽带默认值统一至 `20.46 Msps / MCR 40.92 MHz / gain=89.75 dB`，更新 `signalReadiness.ts`；`cleanup.py` 增 `has_truth` 且 `/bench/truth/job/{id}` 兼容 `out/truth.csv`；抽取共享 `TruthSpark.tsx` 接入 `Jobs.tsx` 与 `Storage.tsx`（支持 `runs/live_*` 与普通任务轨迹预览）；`telemetry.ts` 补齐 `sourceStalls` / `gainOnline` 解析与 `[control]` 分类。
 2. **`[M13-2 · P1 · ✅ 已完成 2026-12-03]`** **Rust 算法边界与极限速率摸底（`omp` 执行 + AGY 审查）**：① 离线 `E1-C 0.0` vs `π` 6/6 PASS、UB482 4 臂公共 PRN C/N0 等价无退化（`48.5` vs `46.9–48.1`），因 160 s 单文件未出合法 GAL-only PVT 且需保护 `M9-3/M12-2` 基线，Wave 13 决定保持 `0.0` 并留待 `M6`；② `gnav.rs` 字 6–15 确认为 ICD 5.1 合规 `nA=0/C=0` 安全占位，Wave 13 不实现；③ `25 Msps / MCR 50 MHz` 硬件/MCR 50/shm/UB482(`3D 5.45 m`)全通，但合成耗时 `30.94 s/30 s` 块（`96.9%` 实时），`204 s uf=0`、`282 s uf=6/stalls=5`，定论仅作短时实验档、持续宽带维持 `20.46 Msps`。
-3. **`[M13-3 · P2 · 🟡 进行中 / 授权真发]`** **宽带三星座复合压力验收**：① 宽带 20.46M 动态 + `210:230` 隧道遮挡 + `200 m` 爬坡（验证 GPS+BDS 辅助下重捕延迟与三维精度）；② 宽带 20.46M **900 s 长稳**（验证 `/dev/shm` 30 块连续 `free/` 复用全程 `uf=0 / stalls=0`）；③ 动态发射中 `POST /quick/gain`（`89.75→75→85 dB`）回归。
-4. **`[M13-4 · P2 · 纯软件 NO_TX]`** **全仓配置/进度一致性单测与协同脚本化**：增加 `status.json` / `presets` / `scenes` 一致性测试，确保 `scripts/check_all.sh` 跨 Linux/Git Bash 稳健并留存 `out/omp/` 运行审计模板。
+3. **`[M13-3 · P2 · 🟡 部分完成 PARTIAL 2026-12-03]`** **宽带三星座复合压力验收**：① `3B` 289 s 动态在线调增益 `89.75→75→85 dB` 全 PASS（`uf=0 / P95 2.83 m / 3D 16.67 m` + 审计齐全）；② `3A`（`P95 3.85 / 3D 19.19 / Up 18.70 m`）与 `3C` 961 s / 33 块 `/dev/shm` 循环（`P95 6.18 / 3D 17.41 m / 20.19 km`、`stalls=0`）精度与块复用 PASS，但分别出现 `uf=1` 与 `uf=5`（30 s 块生成占 `29.25–29.83 s`，长流 USB3/CPU 裕量不足），2 次止损收口并留待 Wave 14 优化。
+4. **`[M13-4 · P2 · 🟡 进行中 / 纯软件 NO_TX]`** **全仓配置/进度一致性单测与协同脚本化**：增加 `status.json` / `presets` / `scenes` / `INDEX.md` 一致性测试、`gnav.rs` 字 6–15 回归测试，确保 `scripts/check_all.sh` 跨 Linux/Git Bash 稳健（含 `--log` 与环境探测）。
 5. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + PocketSDR / UM980。
 
 ---
@@ -241,18 +241,18 @@
   2. **`25 Msps / MCR 50 MHz` 宽带极限摸底 ✅**：实测 `MCR=50 MHz` / `stream_storage=shm`（`13.7 / 15.55 GB`）全通，UB482 `used=18 / 3D 5.45 m` PASS；但独立 30 s 块生成耗时 **`30.936 s`（`96.9%` 实时）**，`204 s uf=0`、`282 s uf=6 / source_stalls=5`（`90 s` 预读池耗尽），正式定论 **`25 Msps` 仅作短时（≤180–200 s）演示档，`20.46 Msps / MCR 40.92 MHz` 维持为可持续宽带天花板**。
   3. **GLONASS GNAV 字 6–15 历书评估 ✅**：核对 ICD 5.1（Table 4.1/4.9/4.11），确认 `gnav.rs` 位序映射正确、字 6–15 当前 `nA=0/C=0` 合规可忽略，全量实现成本高且无现成独立解码器，**Wave 13 不实现**（后续按需在 `M13-4` 补 1 条回归测试）。
 
-### `M13-3` · 宽带三星座复合压力验收（P2 · 需用户授权真发）
+### `M13-3` · 宽带三星座复合压力验收（P2 · 🟡 部分完成 PARTIAL 2026-12-03）
 
-- **前提**：已通过 `bench_preflight.py` 与 `GET /api/v1/bench/preflight`，且 `/dev/shm ≥ 13 GB`。
-- **实施与 PASS 门禁**：
-  1. **宽带 20.46M 动态 + 210:230 遮挡 + 200 m 爬坡**：`uf=0`、`stalls=0`、GPS+BDS 辅助重捕延迟 `reacq_s ≤ 15 s`、`P95_h ≤ 15 m`、`P95_3D ≤ 30 m`、`P95_Up ≤ 20 m`、`ephem` 含 GPS+BDS+GAL。
-  2. **宽带 20.46M 900 s 长稳（30 个 30 s tmpfs chunk 连续复用）**：全程 `uf=0`、`source_stalls=0`，UB482 `matched ≥ 700`、`P95_h ≤ 15 m / P95_3D ≤ 30 m`，Mi 10 旁路在线。
-  3. **动态发射中在线调增益回归**：动态路线中通过 `POST /api/v1/quick/gain` 切换 `89.75 → 75 → 85 dB`，`uf=0`、审计日志完整。
+- **前提与实测执行**：`bench_preflight.py` 8/8 OK，`stream_storage=shm`，`MCR=40.92 MHz`，`source_stalls=0`。
+- **三项实测结果（详情见 `EVIDENCE_LOG.md §-0.03`）**：
+  1. **3B 在线调增益回归 (`live_20261203_082321_3236cf`, 289 s) ✅ PASS**：`uf=0 / stalls=0`、`matched=253`、`P95_h 2.83 m / 3D 16.67 m`、两次 `POST /quick/gain` (`75 / 85 dB`) HTTP 200 + `[control]` + `tx_audit.ndjson` 齐全，0 失锁。
+  2. **3A 动态 + `210:230` 遮挡 + `200 m` 爬坡 (`live_20261203_081431_22b43e`, 431 s) 🟡 PARTIAL**：`--replay` 精度全过（`matched=225 / P95_h 3.85 m / 3D 19.19 m / Up 18.70 m`），但 `uf=1`（`t≈72 s`）引发 `t≈70→234 s` 早发失锁（遮挡窗未纯隔离）。
+  3. **3C `900 s` / 33 块 `/dev/shm` 循环 (`live_20261203_082910_43e35a`, 961 s) 🟡 PARTIAL**：33 块 `--reuse-out`、`shm`、`stalls=0` 与精度全过（`matched=789 / 20189.5 m / P95_h 6.18 m / 3D 17.41 m`），但 `uf=5`（`419 s` 速率降至 `20.043 Msps`）导致 `385→503 s` 中断 118 s；2 次止损收口，长流 `uf=0` 优化（`gnss-sim` 合成提速 + RT 调度）转入 Wave 14。
 
-### `M13-4` · 全仓配置/进度一致性门禁强化（P2 · 纯软件 NO_TX）
+### `M13-4` · 全仓配置/进度一致性门禁强化（P2 · 🟡 进行中 / 纯软件 NO_TX）
 
-- **目标文件**：`python/tests/`、`scripts/check_all.sh`
-- **实施与 PASS 门禁**：新增单元测试校验 `status.json` 结构/索引、`presets/scenes/*.json` 合法性及跨平台（Linux + Windows Git Bash）`scripts/check_all.sh` 执行稳定性，并在 `out/omp/` 建立标准化调度日志归档习惯。
+- **目标文件**：`python/tests/test_repo_consistency.py`、`scripts/check_all.sh`、`crates/gnss-core/src/gnav.rs`
+- **实施与 PASS 门禁**：新增单元测试校验 `status.json` 结构/索引、`presets/scenes/*.json`、`defaults.py`/`presets.ts` 宽带对齐与 `docs/INDEX.md` 链接；新增 `gnav.rs` 字 6–15 `nA=0/C=0` 占位回归测试；加固 `scripts/check_all.sh`（`--log`、跨平台 Python/`fastapi` 探测）并完成全量门禁校验。
 
 ---
 
