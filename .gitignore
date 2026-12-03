@@ -75,3 +75,4 @@ cal/*.md
 
 # Local agent/handoff notes (never commit)
 AGENTS.md
+.omp/

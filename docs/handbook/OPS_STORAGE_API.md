@@ -1,6 +1,6 @@
 # 构建部署、存储体系 v2 与 API 速查 (`OPS_STORAGE_API.md`)
 
-> 更新：2026-12-02（整合自原 `BUILD.md`、`DEPLOY.md`、`STORAGE.md`、`API.md`，纳入 `M9-1` / `M10` / `GAL E1` 新默认与 `M9-1b` UHD 帧修正说明）
+> 更新：2026-12-03（整合自原 `BUILD.md`、`DEPLOY.md`、`STORAGE.md`、`API.md`，纳入 Wave 12 在线调增益 `/quick/gain`、`/bench/preflight`、`/bench/truth` 与 `scripts/check_all.sh`）
 
 ---
 
@@ -19,7 +19,8 @@ ssh gnss-b210 "cd /home/emba/workspace/gnss/app && ./scripts/build.sh && ./scrip
 ```
 
 - **Windows 辅助脚本**：`.\scripts\connect.ps1`（打开 `http://192.168.100.247:8080`）、`.\scripts\remote-start.ps1`、`.\scripts\remote-stop.ps1`。
-- **Python 环境差异**：服务器运行后端 pytest 需使用 `/home/emba/workspace/gnss/app/backend/.venv/bin/pytest -q`；Windows 本地可使用系统 Python 跑 `python -m pytest python/tests -q` 与 `backend/tests/{test_cleanup,test_storage_layout,test_sdr}.py`。
+- **全栈一键门禁（M12-4）**：`./scripts/check_all.sh`（支持 `--skip-web` / `--quick`），在 Linux 与 Git Bash 下按序跑 Rust `fmt/clippy/test`、CTest、Backend `pytest`、Python `pytest`、`render_progress.py --check` 与 Web `vitest/build` 并汇总退出码。
+- **Python 环境差异**：服务器运行后端 pytest 需使用 `/home/emba/workspace/gnss/app/backend/.venv/bin/pytest -q`；Windows 本地可使用系统 Python 跑 `python -m pytest python/tests -q`。
 
 ---
 
@@ -57,7 +58,7 @@ GNSS_ROOT/
 ### 3.2 一键任务台（`/quick/*`）与任务队列（`/jobs/*`）
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| `GET` | `/quick/status` | 当前生成/发射会话状态、硬件与门禁状态、`defaults`；持续流会话额外暴露 `stream_storage: "shm" \| "disk"`（磁盘回落可见）。2026-12-01 起增补 `shm_free_gb` 与活跃会话的 `underflows` / `tx_rate_msps`（仅读取 `tx.log` 末 40 行，O(1) 轻量；均为可选字段，零破坏现有契约） |
+| `GET` | `/quick/status` | 当前生成/发射会话状态、硬件与门禁状态、`defaults`；持续流会话额外暴露 `stream_storage: "shm" \| "disk"`（磁盘回落可见）。2026-12-01 起增补 `shm_free_gb` 与活跃会话的 `underflows` / `tx_rate_msps`，2026-12-03 起增补 `source_stalls` / `gain_online`（仅读取 `tx.log` 末 40 行，O(1) 轻量；均为可选字段，零破坏现有契约） |
 | `POST` | `/quick/start` | 启动静态或逐段路线模拟（支持单系统 16 信号、`Multi L1 (GPS+GAL)` / `Multi L1 (GPS+GAL+QZSS)` 及 `Multi Wideband (BDS+GPS+GAL)`、`loop=true` 持续分块流、`tx_channel=0\|1`、`outage_windows` 遮挡窗口、`climb_m` 三维爬坡、`with_gps` 等）。**有活跃会话时默认 409**（`detail.reason="session_active"` 且带 `active_session{id,signal,state,started_at}`），仅 `force=true` 时接管 |
 | `POST` | `/quick/stop` | 停止当前生成与 `gnss-tx` 发射，等待目录清理；可选 `?session_id=s_xxxxxx` 做归属校验，不匹配返回 409 `session_mismatch`（无参调用保持兼容） |
 | `GET` | `/quick/log?lines=60` | 读取最新发射日志 |

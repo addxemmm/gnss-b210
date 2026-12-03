@@ -8,7 +8,7 @@
 - **接手先看什么**：
   1. 先看工作区本地规则 [`../AGENTS.md`](../AGENTS.md)（若存在；不入库文件）与 [`AGENT_GUIDE.md`](AGENT_GUIDE.md)；
   2. 看可视化总表 [`tracking/PROGRESS_TABLE.html`](tracking/PROGRESS_TABLE.html)（或 [`tracking/PROGRESS_TABLE.md`](tracking/PROGRESS_TABLE.md)）顶部的 **「Next Up」** 与 16 信号矩阵；
-  3. 再看可执行任务书 [`tracking/BACKLOG.md`](tracking/BACKLOG.md) 顶部的 **Next Up** 与对应任务卡（执行顺序：**`M9-1b → M9-3 → M11 → M4-2c → M6`**）。
+  3. 再看可执行任务书 [`tracking/BACKLOG.md`](tracking/BACKLOG.md) 顶部的 **Next Up** 与对应任务卡（当前主线：**Wave 13 `M13-1 → M13-2 → M13-3 → M13-4 → M6`**）。
 - **收尾必做什么（未补文档与同步进度视为未完成）**：
   1. 若开过射频发射，先 `POST /api/v1/quick/stop` 并确认 `pgrep -a gnss-tx` 为空（`NO_TX`）；
   2. **补全受影响的技术文档**：对照 [`AGENT_GUIDE.md`](AGENT_GUIDE.md) 的映射表更新对应的 `handbook/*.md`、`testing/VALIDATION_SOP.md`、`presets/README.md` 与 `docs/INDEX.md`，并将实测数字、underflows 与根因写入 [`testing/EVIDENCE_LOG.md`](testing/EVIDENCE_LOG.md)；
@@ -38,10 +38,10 @@
 ### 2.1 进度与可执行任务 (`tracking/`)
 | 文档 | 用途 | 维护方式 |
 |---|---|---|
-| [`tracking/status.json`](tracking/status.json) | **唯一进度事实源（SSOT）**：16 信号状态、设备能力、M1–M11、`next_up`、日志 | 脚本/手工按规约修改 |
+| [`tracking/status.json`](tracking/status.json) | **唯一进度事实源（SSOT）**：16 信号状态、设备能力、M1–M13、`next_up`、日志 | 脚本/手工按规约修改 |
 | [`tracking/PROGRESS_TABLE.html`](tracking/PROGRESS_TABLE.html) | 浏览器可视化总表（含 Next Up、进度条、筛选与搜索） | `python python/render_progress.py` 自动生成（勿手改） |
 | [`tracking/PROGRESS_TABLE.md`](tracking/PROGRESS_TABLE.md) | 同内容 Markdown 镜像 | `python python/render_progress.py` 自动生成（勿手改） |
-| [`tracking/BACKLOG.md`](tracking/BACKLOG.md) | **模型可直接执行的任务卡（`M9-1b / M9-3 / M11 / M4-2c / M6`）**：含精确文件、命令、门禁与止损规则 | 按任务完成情况同步 |
+| [`tracking/BACKLOG.md`](tracking/BACKLOG.md) | **模型可直接执行的任务卡（`M13-1 / M13-2 / M13-3 / M13-4 / M6`）**：含精确文件、命令、门禁与止损规则 | 按任务完成情况同步 |
 
 ### 2.2 技术手册与工程规范 (`handbook/`)
 | 文档 | 内容范围 |

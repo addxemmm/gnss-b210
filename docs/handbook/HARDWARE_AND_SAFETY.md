@@ -1,6 +1,6 @@
 # 硬件事实、设备连接与安全规范 (`HARDWARE_AND_SAFETY.md`)
 
-> 更新：2026-12-02（纳入 Wave 10–11 收口成果：`M9-1b` 5/20.46 Msps 零欠载、`M9-3` GAL E1 动态转正实现 4/4 主星座静+动全满贯、`M11` 409 会话锁与台架预检、`M4-2c` 同箱零拆线标定）
+> 更新：2026-12-03（纳入 Wave 12 收口成果：`M12-1` 在线调增益与 `85→50 dB` 线性标定、`M12-2` 20.46 Msps 宽带动态与 GAL 900 s / 遮挡满贯、`M12-3` 台架体检 API 与 `M12-4` 全栈门禁）
 
 ---
 
@@ -74,9 +74,9 @@
 - **连续两轮之间必须 `reset`**：不做 `reset` 直接换信号重发时，UB482 可能整轮 0 观测（GPS 900 s、B1I 静态均复现）。`reset` 为非破坏性热重启，**仍严禁 `freset`/`saveconfig`/`CONFIG SIGNALGROUP`**。
 - **链路模式策略（2026-12-01 M9-1）**：`backend defaults.LINK_MODES` 明确两档——`near_field`（`gain 45 dB`、`atten 45 dB`，无衰减近场防饱和基线）与 `shield_box`（`gain 85 dB`、B1I 900 s `89.75 dB`、`atten 0 dB`，屏蔽箱 + ≥40 dB 传导链）；`/api/v1/quick/status` 的 `defaults.link_modes` 可直接读取。
 - **GPS 带起 GAL E1**：`Multi L1 (GPS+GAL)` 合播下，UB482 GGA `used=15`（GPS 12 + GAL 3）、`HDOP 0.6`，`$GAGSV` 出现 PRN 3/5/36，停发后 `#GALEPHEMA` 缓存 4 条；对比纯 GPS L1 的 `used=11 / HDOP 0.8 / P95 3.40 m`，合播提升到 `P95 2.27 m / 3D 4.97 m`。
-- **动态精度基线（4/4 主星座闭环）**：城市走停 450 s，GPS/B1I/GLO 的 P95 分别为 3.40 / 6.31 / 6.16 m，3D P95 14.98 / 7.44 / 7.21 m；900 s 25 m/s 高速 **GPS / B1I / GLO 已达 `uf=0` PASS**（GPS `1.53 m` / B1I `2.86 m @ gain 89.75` / GLO `P95 6.67 m, 3D 10.31 m`）；**`M9-3` Galileo E1 动态已正式 PASS**（北京 `5 Msps / gal_max_sat=12 / route_hold_s=120 / gain=85 dB`，`uf=0`、matched 507、位移 1282.7 m、`P95 2.44 m / 3D 21.92 m`、速度 `0.78 m/s`），UB482 四大主星座静+动全满贯。
-- **隧道遮挡热重捕**：GPS / B1I / `Multi L1` `outage 210–230 s` 均丢锁 ~21 历元、出窗 **`reacq_s=2.0 s`**（P95 2.20 / 7.05 / 1.78 m）；200 m 平滑爬坡 30/50 m/s 的 Up P95 9.38/8.20 m（`uf=0`）。
-- **宽带三星座（`M8-3` / `M8-3c` / `M9-1b`）**：`--wideband-b1i-l1` 中心 1568.259 MHz，已修复偏移重规划、`metadata_labels()` 与每系统 `retimed_per_system()`，离线 GNSS-SDR 三链 `3/3 PASS`（12.6 / 9.4 / 11.2 m）。**`M9-1b` 修复帧长单位与流式缓冲后，真机 20.46 Msps (`gain=89.75 dB`) 实测 `uf=0`**，UB482 `used=23 / HDOP 0.7 / ephem GPS12+BDS11+GAL6`、Mi 10 旁路 C/N0 45.4，正式打通。
+- **动态精度基线（4/4 主星座全档案闭环）**：城市走停 450 s，GPS/B1I/GLO 的 P95 分别为 3.40 / 6.31 / 6.16 m，3D P95 14.98 / 7.44 / 7.21 m；900 s 25 m/s 高速 **GPS / B1I / GLO / GAL 四大主星座全部已达 `uf=0` PASS**（GPS `1.53 m` / B1I `2.86 m @ gain 89.75` / GLO `P95 6.67 m, 3D 10.31 m` / **GAL `22.2 km, matched 1025, P95 1.95 m, 3D 12.13 m, 0.32 m/s`**）；`M9-3` 北京 GAL E1 动态亦已 PASS（`P95 2.44 m / 3D 21.92 m`）。
+- **隧道遮挡热重捕**：GPS / B1I / `Multi L1` `outage 210–230 s` 均丢锁 ~21 历元、出窗 **`reacq_s=2.0 s`**（P95 2.20 / 7.05 / 1.78 m）；**纯 `GAL E1` 遮挡**（`210–230 s`）两轮位置门禁全过（`P95 1.91/2.97 m`、`uf=0`），受 I/NAV 30 s 单页固有周期下限约束，实测 `reacq_s = 29.0–44.0 s`，故纯 GAL 遮挡重捕建议阈值 **`≤ 60 s`**（15 s 仅适用于 LNAV/D1/合播）。200 m 平滑爬坡 30/50 m/s 的 Up P95 9.38/8.20 m（`uf=0`）。
+- **宽带三星座（`M8-3` / `M8-3c` / `M9-1b` / `M12-2`）**：`--wideband-b1i-l1` 中心 1568.259 MHz，已修复偏移重规划、`metadata_labels()` 与每系统 `retimed_per_system()`，离线 GNSS-SDR 三链 `3/3 PASS`（12.6 / 9.4 / 11.2 m）。**20.46 Msps (`gain=89.75 dB`) 真机静态（`used=23 / HDOP 0.7 / ephem GPS12+BDS11+GAL6`）与北京动态（`uf=0 / matched 571 / 位移 1337.6 m / P95 4.00 m / 3D 11.35 m / ephem GPS16+BDS10+GAL5`，Mi 10 旁路 C/N0 max 46.6）均已闭环 PASS**。
 
 ### 4.1c 2026-12-02 东京 QZSS 合播 / GAL-only / 高程基准新增规律（Wave 8）
 
@@ -95,7 +95,7 @@
 - **tmpfs 新建大文件会打断 USB3 发射**：每 30 s 新建 2.4 GB 的 `/dev/shm` chunk 会触发页分配停顿，实测 20.46 Msps `uf=1–2/95 s`；改为**预分配 + 原地重写**（`posix_fallocate` 预热池、`gnss-sim --reuse-out`）后消失。注意 **tmpfs 上 `ftruncate()` 是稀疏的、不分配页**，必须用 `fallocate` 才真正落页。
 - **CPU 隔离是必需的**：生成器 18 线程时 20.46 Msps `uf=21–26`，12 线程 `uf=12`，**TX/UHD 独占 0–3 核 + 生成器 4–23 核 → `uf=0`**（后端已用 `taskset` 固化，`GNSS_TX_CPUS/GNSS_SYNTH_CPUS` 可覆盖）。
 - **5 Msps 与 20.46 Msps 最终门限**：5 Msps 动态 `uf=0`（495 s）；20.46 Msps 宽带 `uf=0`（377 s，`gain=89.75 dB`，UB482 `used=23/HDOP 0.7`）。这是当前台架（无 GPSDO、USB3 直连）的稳定上限基线。
-- **屏蔽箱 C/N0 饱和与重捕获方差（`M4-2c` 首轮实测，2026-12-02）**：`box_link_cal.py` 在 `80/85/89.75 dB` 实测 GPS L1（used 12，C/N0 44.0 dB-Hz）与 BDS B1I（used 10，C/N0 46.0 dB-Hz）均已**完全饱和（斜率 0 dB/dB）**，且切换增益档位会重启 TX 会话导致 UB482 从零重捕获在 90 s 窗口出现随机超时（「隔档成功」）。因此正式标定线性斜率与起锁门限应使用 **`M12-1` 单会话在线免重启降增益扫频（`85 → 50 dB`）**。
+- **屏蔽箱 C/N0 饱和与线性门限（`M4-2c` → `M12-1` 已完成）**：2026-12-02 重启扫频揭示 `80 dB` 以上 UB482 C/N0 已饱和；2026-12-03 `M12-1` 改用单会话免重启 `POST /quick/gain`（`85→50 dB`）完成 GPS/B1I/GAL/GLO 4 频段实测：**全程 `uf=0 / stalls=0`**，真实起锁门限为 **60 dB**（55 dB 失锁），`60→85 dB` 线性斜率 **0.55–1.00 dB/dB**。
 
 ### 4.1e 2026-12-03 Wave 12 新增：在线调增益与台架体检
 

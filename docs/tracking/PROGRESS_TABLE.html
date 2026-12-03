@@ -197,7 +197,7 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 0aac3c8</span>
+      <span class="chip">16 信号 · 基线 df5c26b</span>
       <span class="chip">单测 Rust 277 / BE 255 / Py 112 / Web 59</span>
     </div>
   </header>
@@ -218,12 +218,24 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M6 · P4</span><span>双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）</span></div>
-        <div class="ndet">QZSS/GAL 单系统独立定位、L1+L5 双频同发等需新硬件；未购置前暂缓。</div>
+        <div class="ntop"><span class="tag part">M13-1 · P1</span><span>配置漂移收口与 Storage Live 轨迹预览（NO_TX 纯软件）</span></div>
+        <div class="ndet">对齐 defaults.py/presets/scenes 宽带基线至 20.46M/89.75 dB、更新 signalReadiness 文案、复用 TruthSpark 支持 runs/live_* 轨迹预览、补齐 telemetry.ts stalls/gain_online。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M12+ · P2</span><span>可选加测：25 Msps/MCR 50 对比与 E1-C π 离线 A/B</span></div>
-        <div class="ndet">不阻塞满贯；25 Msps 需先确认 /dev/shm 与 USB3 余量，E1-C 相位偏置仅在离线与 UB482 等价/更优时变更。</div>
+        <div class="ntop"><span class="tag part">M13-2 · P1</span><span>Rust 算法边界与极限速率摸底（E1-C π A/B / 25 Msps / GNAV 历书）</span></div>
+        <div class="ndet">离线 GNSS-SDR 验证 E1-C π vs 0.0、在 M9-1b 基础上实测 25 Msps/MCR 50 零欠载边界、评估 GNAV 字 6–15 历书实现。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M13-3 · P2</span><span>宽带三星座复合压力验收（遮挡+爬坡 / 900 s 30 块复用 / 动态调增益）</span></div>
+        <div class="ndet">验证 20.46 Msps Multi Wideband 在 210:230 遮挡+200 m 爬坡、900 s 连续 30 chunk 复用及动态在线调增益下 uf=0 / stalls=0。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M13-4 · P2</span><span>全仓配置/进度一致性门禁与 AGY+OMP 自动化脚本化</span></div>
+        <div class="ndet">补充 status.json/presets/scenes 交叉校验单测，加固 check_all.sh 跨平台执行与日志落盘。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M6 · P4</span><span>双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）</span></div>
+        <div class="ndet">QZSS/GAL 独立新硬件与 L1+L5/副频真双发需第二台 SDR 或新接收机；未购置前暂缓。</div>
       </div>
     </div>
   </section>
@@ -329,9 +341,9 @@
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line line-s"><span class="k">静</span><span class="tag ok">✅</span><small>PVT</small></div><div class="line line-d"><span class="k">动</span><span class="tag ok">✅</span><small>轨迹正确</small></div></div></td>
-            <td><div class="duo"><div class="line line-s"><span class="k">静</span><span class="tag ok">✅</span><small>北京 6 星 3D 3.3 m（5 Msps / gal_max_sat=12）</small></div><div class="line line-d"><span class="k">动</span><span class="tag ok">✅</span><small>北京 5 Msps / gal_max_sat=12 / route_hold 120 s：uf=0、matched 507、位移 1282.7 m、P95 2.44 m / 3D 21.92 m、速度 0.78 m/s、8 星</small></div></div></td>
+            <td><div class="duo"><div class="line line-s"><span class="k">静</span><span class="tag ok">✅</span><small>北京 6 星 3D 3.3 m（5 Msps / gal_max_sat=12）</small></div><div class="line line-d"><span class="k">动</span><span class="tag ok">✅</span><small>北京 5 Msps / gal_max_sat=12 / route_hold 120 s：uf=0、matched 507、位移 1282.7 m、P95 2.44 m / 3D 21.92 m、速度 0.78 m/s；900 s 高速 22.2 km uf=0、matched 1025、P95 1.95 m / 3D 12.13 m、速度 0.32 m/s；210–230 s 遮挡位置全 PASS（reacq 29–44 s，I/NAV 30 s 下限）</small></div></div></td>
             <td><div class="duo"><div class="line line-s"><span class="k">静</span><span class="tag ok">✅</span><small>7/7 · 9.9 m · TTFF 89.6s</small></div><div class="line line-d"><span class="k">动</span><span class="tag ok">✅</span><small>600s 1.0m · 走停 3.8m · 900s 2.2m</small></div></div></td>
-            <td class="note"><div class="summary-txt">GNSS-SDR / Mi 10 / UB482 三平台静+动全 PASS；UB482 4/4 主星座静+动全满贯</div><div class="next-line"><span class="next-k">下一步</span><span class="next">已完结（可选 GAL 遮挡 / 900 s 长稳）</span></div></td>
+            <td class="note"><div class="summary-txt">GNSS-SDR / Mi 10 / UB482 三平台静+动+900 s+遮挡全 PASS；UB482 4/4 主星座静+动全满贯</div><div class="next-line"><span class="next-k">下一步</span><span class="next">全平台静/动/900 s/遮挡档案已齐套；M13-2 可选验证 E1-C π 相偏置离线 A/B</span></div></td>
           </tr>
           <tr class="sig-row" data-sys="Galileo" data-phone="partial" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="pass" data-tx-limited="1" data-rx-unsupported="1">
             <td class="num">6</td>
@@ -361,7 +373,7 @@
             <td><div class="duo"><div class="line line-s"><span class="k">静</span><span class="tag ok">✅</span><small>PVT 22.2 m</small></div><div class="line line-d"><span class="k">动</span><span class="tag ok">✅</span><small>平滑 15 m/s：1232 m / 末点 78.4 m</small></div></div></td>
             <td><div class="duo"><div class="line line-s"><span class="k">静</span><span class="tag ok">✅</span><small>4.2 m (6 星)</small></div><div class="line line-d"><span class="k">动</span><span class="tag ok">✅</span><small>走停 450 s P95 6.31 m；900 s 高速 18.1 km（gain 89.75）P95 2.86 m；210–230 s 遮挡 reacq 2.0 s / P95 7.05 m</small></div></div></td>
             <td><div class="duo"><div class="line line-s"><span class="k">静</span><span class="tag ok">✅</span><small>10/10 · 9.9 m · TTFF 61.2s</small></div><div class="line line-d"><span class="k">动</span><span class="tag ok">✅</span><small>600s 9.3m · 走停 11.5m · 900s 4.8m</small></div></div></td>
-            <td class="note"><div class="summary-txt">UB482 (静/动/900s/遮挡) + Mi 10 全场景 + GNSS-SDR 静/动全闭环 PASS；Mi 10 旁路确认遮挡轮 RF 45.3 dB-Hz</div><div class="next-line"><span class="next-k">下一步</span><span class="next">全支持平台静/动/遮挡已闭环；M8-3b 参与宽带 B1I+L1+E1 合播</span></div></td>
+            <td class="note"><div class="summary-txt">UB482 (静/动/900s/遮挡) + Mi 10 全场景 + GNSS-SDR 静/动全闭环 PASS；Mi 10 旁路确认遮挡轮 RF 45.3 dB-Hz</div><div class="next-line"><span class="next-k">下一步</span><span class="next">全支持平台静/动/900 s/遮挡及宽带 B1I+L1+E1 静+动均已闭环</span></div></td>
           </tr>
           <tr class="sig-row" data-sys="BeiDou" data-phone="na" data-phone-dyn="na" data-ub482="na" data-ub482-dyn="na" data-sdr="na" data-tx-limited="0" data-rx-unsupported="1">
             <td class="num">9</td>
@@ -419,9 +431,9 @@
             <td><span class="tag ok">✅</span></td>
             <td><span class="tag ok">✅</span></td>
             <td><div class="duo"><div class="line line-s"><span class="k">静</span><span class="tag ok">✅</span><small>10.1 m (6 星)</small></div><div class="line line-d"><span class="k">动</span><span class="tag ok">✅</span><small>动态 1333 m / 末点 13.6 m</small></div></div></td>
-            <td><div class="duo"><div class="line line-s"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 SOL_COMPUTED · GST 3.54 m（预热 55 s）</small></div><div class="line line-d"><span class="k">动</span><span class="tag ok">✅</span><small>城市走停 480 s P95 6.16 m / uf=0；900 s 高速 790 历元/18.1 km/P95 2.96 m（位置 PASS，uf=4 待 M9-1 收零）</small></div></div></td>
+            <td><div class="duo"><div class="line line-s"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 SOL_COMPUTED · GST 3.54 m（预热 55 s）</small></div><div class="line line-d"><span class="k">动</span><span class="tag ok">✅</span><small>城市走停 480 s P95 6.16 m / uf=0；900 s 高速 900 历元/18.1 km/P95 6.67 m / 3D 10.31 m / 速度 0.14 m/s / uf=0（M9-1 收零完成）</small></div></div></td>
             <td><div class="duo"><div class="line line-s"><span class="k">静</span><span class="tag ok">✅</span><small>8/8 · TTFF 58.8s</small></div><div class="line line-d"><span class="k">动</span><span class="tag ok">✅</span><small>600 s 8.4 m · 走停 2.5 m · 900 s 7.2 m</small></div></div></td>
-            <td class="note"><div class="summary-txt">Mi 10 全通过 + GNSS-SDR 静/动 PASS + UB482 静/走停 PASS；900 s 高速位置 PASS (P95 2.96 m) 但 10 Msps 存在 uf=4</div><div class="next-line"><span class="next-k">下一步</span><span class="next">M9-1 消除 10 Msps 900 s 高速 uf=4→0，其余全支持平台已闭环</span></div></td>
+            <td class="note"><div class="summary-txt">Mi 10 全通过 + GNSS-SDR 静/动 PASS + UB482 静/走停/900 s 高速 (uf=0) 全闭环 PASS</div><div class="next-line"><span class="next-k">下一步</span><span class="next">全支持平台静/动/900 s 已闭环（GNAV 字 6–15 历书占位归 M13-2 可选评估）</span></div></td>
           </tr>
           <tr class="sig-row" data-sys="GLONASS" data-phone="na" data-phone-dyn="na" data-ub482="partial" data-ub482-dyn="partial" data-sdr="pass" data-tx-limited="1" data-rx-unsupported="1">
             <td class="num">15</td>
@@ -457,7 +469,7 @@
 
   <section class="card">
     <div class="card-head">
-      <h2>分阶段里程碑 (M1–M12)</h2>
+      <h2>分阶段里程碑 (M1–M13)</h2>
       <div class="sub">详细可执行任务卡见 <code>docs/tracking/BACKLOG.md</code></div>
     </div>
     <div class="table-scroll">
@@ -497,7 +509,7 @@
           </tr>
           <tr>
             <td class="num"><b>M4</b> · P2</td>
-            <td class="left"><b>GNSS-SDR 动态批量验证（11 信号）与 B210 TX→RX 传导回环校准</b><br><span class="next">M4-1b 15 m/s 9/11 PASS；M4-2b 的 TX0→RX0 回环不适用于同箱拓扑，改由 M4-2c `python/box_link_cal.py` 做箱内零拆线 80/85/89.75 dB 链路标定（产物 cal/*.json 不入库）。</span></td>
+            <td class="left"><b>GNSS-SDR 动态批量验证（11 信号）与 B210 TX→RX 传导回环校准</b><br><span class="next">M4-1b 15 m/s 9/11 PASS（L5/B3I 8 m/s PASS）；M4-2b TX0→RX0 不适用同箱拓扑，改由 M4-2c/M12-1 `box_link_cal.py` 完成单会话 85→50 dB 四频段线性标定（uf=0、起锁门限 60 dB、C/N0 斜率 0.55–1.00 dB/dB，产物 cal/*.json 不入库）。</span></td>
             <td class="note">11 个 GNSS-SDR 静态 PASS 信号全部补齐动态轨迹 PASS；B210 全频段（含 1176.45 MHz）回环频偏/增益校准表生成</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
@@ -545,8 +557,14 @@
           </tr>
           <tr>
             <td class="num"><b>M12</b> · P1</td>
-            <td class="left"><b>Wave 12 产品化与极限验收收官：在线动态增益 / 宽带动态与 GAL 900 s / Web 台架体检与复盘</b><br><span class="next">2026-12-02 立项，详见 BACKLOG.md Wave 12 任务书</span></td>
+            <td class="left"><b>Wave 12 产品化与极限验收收官：在线动态增益 / 宽带动态与 GAL 900 s / Web 台架体检与复盘</b><br><span class="next">2026-12-03 全面收口（df5c26b）：M12-1 在线调增益 + 4 频段 85→50 dB 单会话扫频 uf=0/stalls=0（门限 60 dB，斜率 0.55–1.00 dB/dB）；M12-2 宽带 20.46M 北京动态 uf=0（matched 571，P95 4.00/3D 11.35 m，GPS16+BDS10+GAL5）+ GAL 900 s 高速 uf=0（22.2 km，P95 1.95 m）+ GAL 210–230 s 遮挡位置全过（reacq 29–44 s，I/NAV 30 s 下限建议 ≤60 s）；M12-3 /bench/preflight + /bench/truth + Web 体检胶囊/在线增益/Jobs 轨迹；M12-4 check_all.sh 9/9 PASS</span></td>
             <td class="note">M12-1 gnss-tx --control-file + /quick/gain + box_link_cal 单会话 85→50 dB 扫频；M12-2 宽带 20.46M 动态 uf=0 + GAL E1 遮挡/900s 满贯；M12-3 Web 台架体检徽标/实时增益/宽带预设/Runs 轨迹复盘；M12-4 scripts/check_all.sh 全栈门禁</td>
+            <td><span class="tag ok">✅</span></td>
+          </tr>
+          <tr>
+            <td class="num"><b>M13</b> · P1</td>
+            <td class="left"><b>Wave 13 · 配置一致化与 Live 轨迹联动 / 算法 A/B 与 25 Msps 极限压测 / 宽带复合长稳</b><br><span class="next">2026-12-03 立项：由 Antigravity (规划/审查/文档) + oh-my-pi (执行/动态验证) 双 Agent 协同推进</span></td>
+            <td class="note">M13-1 宽带默认档对齐 20.46M + Storage Live TruthSpark + telemetry 补齐；M13-2 E1-C π A/B + 25 Msps/MCR 50 摸底 + GNAV 历书评估；M13-3 宽带 20.46M 遮挡爬坡与 900 s 30 块复用长稳；M13-4 全仓配置/进度一致性门禁</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
         </tbody>
@@ -576,6 +594,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-12-03</td>
+            <td class="left"><b>Wave 12 审校收口、全手册同步与 Wave 13 立项</b></td>
+            <td>审校 + 文档/SSOT + 门禁</td>
+            <td class="note">✅ 核验 df5c26b 实测数据与 check_all.sh 9/9 全绿（NO_TX、FPGA MD5 f8a3511c...）；✅ 修复 status.json（M12 pass、gal_e1/glo_g1 状态、git_baseline）、BACKLOG、INDEX、README 与全部手册/SOP 漂移；✅ 发布 Wave 13 规划（M13-1~M13-4）与 Antigravity + oh-my-pi (omp) 双 Agent 协同工作流</td>
+          </tr>
           <tr>
             <td class="num">2026-12-03</td>
             <td class="left"><b>Wave 12 · 在线调增益 + 宽带动态满贯 + 台架体检 API + 全栈门禁脚本</b></td>

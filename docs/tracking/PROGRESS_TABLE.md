@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-12-03` · 基线提交：`0aac3c8` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-12-03` · 基线提交：`df5c26b` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,8 +17,11 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M6 · P4] 双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）**：QZSS/GAL 单系统独立定位、L1+L5 双频同发等需新硬件；未购置前暂缓。
-- **[M12+ · P2] 可选加测：25 Msps/MCR 50 对比与 E1-C π 离线 A/B**：不阻塞满贯；25 Msps 需先确认 /dev/shm 与 USB3 余量，E1-C 相位偏置仅在离线与 UB482 等价/更优时变更。
+- **[M13-1 · P1] 配置漂移收口与 Storage Live 轨迹预览（NO_TX 纯软件）**：对齐 defaults.py/presets/scenes 宽带基线至 20.46M/89.75 dB、更新 signalReadiness 文案、复用 TruthSpark 支持 runs/live_* 轨迹预览、补齐 telemetry.ts stalls/gain_online。
+- **[M13-2 · P1] Rust 算法边界与极限速率摸底（E1-C π A/B / 25 Msps / GNAV 历书）**：离线 GNSS-SDR 验证 E1-C π vs 0.0、在 M9-1b 基础上实测 25 Msps/MCR 50 零欠载边界、评估 GNAV 字 6–15 历书实现。
+- **[M13-3 · P2] 宽带三星座复合压力验收（遮挡+爬坡 / 900 s 30 块复用 / 动态调增益）**：验证 20.46 Msps Multi Wideband 在 210:230 遮挡+200 m 爬坡、900 s 连续 30 chunk 复用及动态在线调增益下 uf=0 / stalls=0。
+- **[M13-4 · P2] 全仓配置/进度一致性门禁与 AGY+OMP 自动化脚本化**：补充 status.json/presets/scenes 交叉校验单测，加固 check_all.sh 跨平台执行与日志落盘。
+- **[M6 · P4] 双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）**：QZSS/GAL 独立新硬件与 L1+L5/副频真双发需第二台 SDR 或新接收机；未购置前暂缓。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
 
@@ -30,20 +33,20 @@
 | 2 | **GPS L1C**<br>1575.42 MHz | ✅ | ✅ | — 接收端不支持 无接收链 / — 接收端不支持 无接收链 | — 接收端不支持 无 L1C 授权 / — 接收端不支持 无 L1C 授权 | — 接收端不支持 手机不支持 / — 接收端不支持 手机不支持 | CNAV-2 / BCH / LDPC / TMBOC 自检 PASS；下一步：M6: 需 PocketSDR / UM980 |
 | 3 | **GPS L2C**<br>1227.60 MHz | ✅ | ✅ | ✅ 26.9 m (6 星) / ✅ 平滑 15 m/s：1868 m / 末点 40.8 m | 🟡 单LO受限 单 LO 借 L1→L2C 交接 gain 85 0 观测 / — 发送端受限 单 B210 单 LO 无法同发 L1+L2C | — 接收端不支持 无 L2 频段 / — 接收端不支持 无 L2 频段 | GNSS-SDR 静/动 PASS (1868 m / 末点 40.8 m)；UB482 单发及 gain 85 L1→L2C 交接均 OBS=0（单 B210/UB482 已判不可用）；下一步：单 B210/UB482 副频已闭环判不可用；M6 双 LO 同发 L1+L2C |
 | 4 | **GPS L5**<br>1176.45 MHz | ✅ | ✅ | ✅ 80.3 m (5 星) / 🟡 15 m/s FAIL；8 m/s validate PASS（末点 26.2 m，位移偏差 22 m） | — 接收端不支持 无 L5 硬件 / — 接收端不支持 无 L5 硬件 | 🟡 单LO受限 单发未捕获，缺 L1 辅助 / — 发送端受限 单 B210 单 LO 无法同发 L1+L5 | GNSS-SDR 静态 PASS + 8 m/s 动态 PASS (26.2 m)；15 m/s 保留 partial；Mi 10 需 L1+L5 双 SDR；下一步：M4-2: 1176.45 MHz 回环校准；L1+L5 留待第二台 SDR (M6) |
-| 5 | **Galileo E1**<br>1575.42 MHz | ✅ | ✅ | ✅ PVT / ✅ 轨迹正确 | ✅ 北京 6 星 3D 3.3 m（5 Msps / gal_max_sat=12） / ✅ 北京 5 Msps / gal_max_sat=12 / route_hold 120 s：uf=0、matched 507、位移 1282.7 m、P95 2.44 m / 3D 21.92 m、速度 0.78 m/s、8 星 | ✅ 7/7 · 9.9 m · TTFF 89.6s / ✅ 600s 1.0m · 走停 3.8m · 900s 2.2m | GNSS-SDR / Mi 10 / UB482 三平台静+动全 PASS；UB482 4/4 主星座静+动全满贯；下一步：已完结（可选 GAL 遮挡 / 900 s 长稳） |
+| 5 | **Galileo E1**<br>1575.42 MHz | ✅ | ✅ | ✅ PVT / ✅ 轨迹正确 | ✅ 北京 6 星 3D 3.3 m（5 Msps / gal_max_sat=12） / ✅ 北京 5 Msps / gal_max_sat=12 / route_hold 120 s：uf=0、matched 507、位移 1282.7 m、P95 2.44 m / 3D 21.92 m、速度 0.78 m/s；900 s 高速 22.2 km uf=0、matched 1025、P95 1.95 m / 3D 12.13 m、速度 0.32 m/s；210–230 s 遮挡位置全 PASS（reacq 29–44 s，I/NAV 30 s 下限） | ✅ 7/7 · 9.9 m · TTFF 89.6s / ✅ 600s 1.0m · 走停 3.8m · 900s 2.2m | GNSS-SDR / Mi 10 / UB482 三平台静+动+900 s+遮挡全 PASS；UB482 4/4 主星座静+动全满贯；下一步：全平台静/动/900 s/遮挡档案已齐套；M13-2 可选验证 E1-C π 相偏置离线 A/B |
 | 6 | **Galileo E5a**<br>1176.45 MHz | ✅ | ✅ | ✅ 12.8 m (8 星) / ✅ 平滑 15 m/s：1843 m / 末点 22.2 m | — 接收端不支持 仅支持 E5b / — 接收端不支持 无 E5a 硬件 | 🟡 单LO受限 单发未捕获，缺 E1 辅助 / — 发送端受限 单 B210 单 LO 无法同发 E1+E5a | GNSS-SDR 静/动双 PASS (15 m/s 末点 22.2 m)；Mi 10 需 E1+E5a 双 SDR；下一步：M4-2: 1176.45 MHz 回环校准；E1+E5a 留待第二台 SDR (M6) |
 | 7 | **Galileo E5b**<br>1207.14 MHz | ✅ | ✅ | ✅ 36.5 m (6 星) / ✅ 动态 1941 m / 末点 14.2 m | 🟡 单LO受限 单发 OBS=0 (5 uf)，需 E1 辅助 / 🟡 单LO受限 单 LO 受限，待静态突破 | — 接收端不支持 无 E5b / — 接收端不支持 无 E5b | GNSS-SDR 静/动双 PASS (末点 14.2 m)；UB482 单发 OBSVMA=0；下一步：M6-2: 双发 E1+E5b 验证 UB482 |
-| 8 | **BeiDou B1I**<br>1561.098 MHz | ✅ | ✅ | ✅ PVT 22.2 m / ✅ 平滑 15 m/s：1232 m / 末点 78.4 m | ✅ 4.2 m (6 星) / ✅ 走停 450 s P95 6.31 m；900 s 高速 18.1 km（gain 89.75）P95 2.86 m；210–230 s 遮挡 reacq 2.0 s / P95 7.05 m | ✅ 10/10 · 9.9 m · TTFF 61.2s / ✅ 600s 9.3m · 走停 11.5m · 900s 4.8m | UB482 (静/动/900s/遮挡) + Mi 10 全场景 + GNSS-SDR 静/动全闭环 PASS；Mi 10 旁路确认遮挡轮 RF 45.3 dB-Hz；下一步：全支持平台静/动/遮挡已闭环；M8-3b 参与宽带 B1I+L1+E1 合播 |
+| 8 | **BeiDou B1I**<br>1561.098 MHz | ✅ | ✅ | ✅ PVT 22.2 m / ✅ 平滑 15 m/s：1232 m / 末点 78.4 m | ✅ 4.2 m (6 星) / ✅ 走停 450 s P95 6.31 m；900 s 高速 18.1 km（gain 89.75）P95 2.86 m；210–230 s 遮挡 reacq 2.0 s / P95 7.05 m | ✅ 10/10 · 9.9 m · TTFF 61.2s / ✅ 600s 9.3m · 走停 11.5m · 900s 4.8m | UB482 (静/动/900s/遮挡) + Mi 10 全场景 + GNSS-SDR 静/动全闭环 PASS；Mi 10 旁路确认遮挡轮 RF 45.3 dB-Hz；下一步：全支持平台静/动/900 s/遮挡及宽带 B1I+L1+E1 静+动均已闭环 |
 | 9 | **BeiDou B1C**<br>1575.42 MHz | ✅ | ✅ | — 接收端不支持 无接收链 / — 接收端不支持 无接收链 | — 接收端不支持 无 B1C 授权 / — 接收端不支持 无 B1C 授权 | — 接收端不支持 证据不足 / — 接收端不支持 无接收链 | B-CNAV1 / LDPC / QMBOC 自检 PASS；下一步：M6: 需 PocketSDR / UM980 |
 | 10 | **BeiDou B2a**<br>1176.45 MHz | ✅ | ✅ | — 接收端不支持 无接收链 / — 接收端不支持 无接收链 | — 接收端不支持 无 B2a 授权 / — 接收端不支持 无 B2a 授权 | 🟡 单LO受限 单发未捕获，缺 B1I 辅助 / — 发送端受限 单 B210 单 LO 无法同发 B1I+B2a | B-CNAV2 / GF(64) LDPC 自检 PASS；Mi 10 需双 SDR B1I+B2a；下一步：M6: PocketSDR / 双 SDR |
 | 11 | **BeiDou B2b**<br>1207.14 MHz | ✅ | ✅ | — 接收端不支持 无接收链 / — 接收端不支持 无接收链 | — 接收端不支持 B2I ≠ B2b / — 接收端不支持 无 B2b | — 接收端不支持 手机不支持 / — 接收端不支持 手机不支持 | B-CNAV3 / GF(64) LDPC 自检 7/7 帧 PASS；下一步：M6: PocketSDR / UM980 |
 | 12 | **BeiDou B2I**<br>1207.14 MHz | ✅ | ✅ | ✅ 66.7 m* (基带等效) / ✅ 动态 1266 m / 末点 51.4 m | 🟡 单LO受限 单发及 B1I→B2I 交接 gain 85 均 0 观测 / — 发送端受限 单 B210 单 LO 无法同发 B1I+B2I | — 接收端不支持 1207 未见 / — 接收端不支持 不支持 B2I | GNSS-SDR 基带等效静/动双 PASS (末点 51.4 m)；UB482 单发及 gain 85 B1I→B2I 交接 (20.7 s gap) 均 OBS=0；Mi 10 不支持；下一步：单 B210/UB482 副频已闭环判不可用；M6 双 LO 同发 B1I+B2I |
 | 13 | **BeiDou B3I**<br>1268.52 MHz | ✅ | ✅ | ✅ 11.4 m (7 星) / 🟡 15 m/s 末点 784 m；8 m/s validate PASS（末点 21.6 m，偏差 13 m） | 🟡 单LO受限 禁 SIGNALGROUP；B1I→B3I 交接 0 观测 / — 发送端受限 单 B210 单 LO 无法同发 B1I+B3I | — 接收端不支持 手机不支持 / — 接收端不支持 手机不支持 | GNSS-SDR 静态 + 8 m/s 动态 PASS (21.6 m，15 m/s 滞后保留 partial)；UB482 禁 SIGNALGROUP 且 gain 85 B1I→B3I 交接 0 观测；下一步：单 B210/UB482 副频已闭环判不可用；M6 双 LO 同发 B1I+B3I |
-| 14 | **GLONASS G1 C/A**<br>1602.0 MHz | ✅ | ✅ | ✅ 10.1 m (6 星) / ✅ 动态 1333 m / 末点 13.6 m | ✅ 8/8 SOL_COMPUTED · GST 3.54 m（预热 55 s） / ✅ 城市走停 480 s P95 6.16 m / uf=0；900 s 高速 790 历元/18.1 km/P95 2.96 m（位置 PASS，uf=4 待 M9-1 收零） | ✅ 8/8 · TTFF 58.8s / ✅ 600 s 8.4 m · 走停 2.5 m · 900 s 7.2 m | Mi 10 全通过 + GNSS-SDR 静/动 PASS + UB482 静/走停 PASS；900 s 高速位置 PASS (P95 2.96 m) 但 10 Msps 存在 uf=4；下一步：M9-1 消除 10 Msps 900 s 高速 uf=4→0，其余全支持平台已闭环 |
+| 14 | **GLONASS G1 C/A**<br>1602.0 MHz | ✅ | ✅ | ✅ 10.1 m (6 星) / ✅ 动态 1333 m / 末点 13.6 m | ✅ 8/8 SOL_COMPUTED · GST 3.54 m（预热 55 s） / ✅ 城市走停 480 s P95 6.16 m / uf=0；900 s 高速 900 历元/18.1 km/P95 6.67 m / 3D 10.31 m / 速度 0.14 m/s / uf=0（M9-1 收零完成） | ✅ 8/8 · TTFF 58.8s / ✅ 600 s 8.4 m · 走停 2.5 m · 900 s 7.2 m | Mi 10 全通过 + GNSS-SDR 静/动 PASS + UB482 静/走停/900 s 高速 (uf=0) 全闭环 PASS；下一步：全支持平台静/动/900 s 已闭环（GNAV 字 6–15 历书占位归 M13-2 可选评估） |
 | 15 | **GLONASS G2 C/A**<br>1246.0 MHz | ✅ | ✅ | ✅ 25.9 m (7 星) / ✅ 动态 1337 m / 末点 4.9 m | 🟡 单LO受限 单发 0；G1→G2 交接 7 星 / 🟡 单LO受限 单 LO 受限，待静态方案 | — 接收端不支持 1246 未见 / — 接收端不支持 不支持 L2 | GNSS-SDR PASS；UB482 单发 G2 OBS=0，但 G1 预热后 13.7 s 间隙交接可出现 7 颗 G2 观测（16 历元）；下一步：M6-2 双 LO 同时 G1+G2；交接工具已证 G2 可伴随 |
 | 16 | **QZSS L1 C/A**<br>1575.42 MHz | ✅ | ✅ | — 接收端不支持 无接收链 / — 接收端不支持 无接收链 | 🟡 单系统无独立 PVT；东京 Multi L1 合播静态 #OBSVMA PRN34/35/36=170/174/128 + PVT / 🟡 东京合播动态 PRN34/35/36=333/325/41，matched 327 / P95 1.85 m / 3D 19.22 m | ⛔ 单系统 eph=0 / ⛔ 单系统未适配 | 东京 Multi L1 (GPS+GAL+QZSS) 合播闭环：UB482 解出 PRN34/35/36 星历与观测并持续 PVT；Mi 10 静态旁路见 QZS 3 星；单系统两台硬件仍无独立定位；下一步：单系统归 M6；合播路线 M9-2a 已完成 |
 
-## 4. 分阶段里程碑 (M1–M12)
+## 4. 分阶段里程碑 (M1–M13)
 
 | 里程碑 | 优先级 | 目标 | 验收标准 | 状态 |
 |---|---|---|---|---|
@@ -58,12 +61,14 @@
 | **M9** | P1 | Wave 7b–10 协议全闭环：零欠载调优 / GLO 900 s / 东京 QZSS 合播 / GAL E1 4/4 满贯 | M9-1 消除 5–20.46 Msps uf>0 并通过 GLO 900 s 与宽带真发；M9-2 完成东京 GPS+GAL+QZSS 合播；M9-3 完成 UB482 GAL E1 动态转正实现 4/4 主星座静+动全满贯 | ✅ |
 | **M10** | P1 | Web 控制台界面美化、人机交互与全功能调优（场景模板 / 链路增益 / 实时遥测 / 地图轨迹回显） | M10-1 场景模板 + 链路增益模式 + climb_m + QZSS/25M 闭环；M10-2 /dev/shm + 实时 uf 遥测 + 日志抽屉 + 地图光标；M10-3 1080p 布局优化与 Console.tsx 拆解，Vitest/build 全绿 | ✅ |
 | **M11** | P1 | Wave 10–11 生产加固：会话并发互斥 / 台架一键预检 / 北京 GAL 预设 / 箱内零拆线标定 (M4-2c) | backend /quick/start 409 会话锁 + python/bench_preflight.py 预检脚本 + Web 北京 GAL 模板与 409 处理 + python/box_link_cal.py 箱内多频标定 | ✅ |
-| **M12** | P1 | Wave 12 产品化与极限验收收官：在线动态增益 / 宽带动态与 GAL 900 s / Web 台架体检与复盘 | M12-1 gnss-tx --control-file + /quick/gain + box_link_cal 单会话 85→50 dB 扫频；M12-2 宽带 20.46M 动态 uf=0 + GAL E1 遮挡/900s 满贯；M12-3 Web 台架体检徽标/实时增益/宽带预设/Runs 轨迹复盘；M12-4 scripts/check_all.sh 全栈门禁 | 🟡 |
+| **M12** | P1 | Wave 12 产品化与极限验收收官：在线动态增益 / 宽带动态与 GAL 900 s / Web 台架体检与复盘 | M12-1 gnss-tx --control-file + /quick/gain + box_link_cal 单会话 85→50 dB 扫频；M12-2 宽带 20.46M 动态 uf=0 + GAL E1 遮挡/900s 满贯；M12-3 Web 台架体检徽标/实时增益/宽带预设/Runs 轨迹复盘；M12-4 scripts/check_all.sh 全栈门禁 | ✅ |
+| **M13** | P1 | Wave 13 · 配置一致化与 Live 轨迹联动 / 算法 A/B 与 25 Msps 极限压测 / 宽带复合长稳 | M13-1 宽带默认档对齐 20.46M + Storage Live TruthSpark + telemetry 补齐；M13-2 E1-C π A/B + 25 Msps/MCR 50 摸底 + GNAV 历书评估；M13-3 宽带 20.46M 遮挡爬坡与 900 s 30 块复用长稳；M13-4 全仓配置/进度一致性门禁 | 🟡 |
 
 ## 5. 验证与变更日志
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-12-03 | Wave 12 审校收口、全手册同步与 Wave 13 立项 | 审校 + 文档/SSOT + 门禁 | ✅ 核验 df5c26b 实测数据与 check_all.sh 9/9 全绿（NO_TX、FPGA MD5 f8a3511c...）；✅ 修复 status.json（M12 pass、gal_e1/glo_g1 状态、git_baseline）、BACKLOG、INDEX、README 与全部手册/SOP 漂移；✅ 发布 Wave 13 规划（M13-1~M13-4）与 Antigravity + oh-my-pi (omp) 双 Agent 协同工作流 |
 | 2026-12-03 | Wave 12 · 在线调增益 + 宽带动态满贯 + 台架体检 API + 全栈门禁脚本 | 真发（5/20.46 Msps）+ 纯软件 | ✅ M12-1：SdrSink::set_tx_gain / --control-file（100 ms 监听、send 批次间应用）/ POST /quick/gain（原子写 + 审计 + 409 归属），4 频段 85→50 dB 单会话扫频 uf=0/stalls=0，真实门限 60 dB、C/N0 斜率 0.55–1.00 dB/dB；✅ M12-2：宽带 20.46M 北京动态 uf=0、matched 571、位移 1337.6 m、P95 4.00 / 3D 11.35 m、ephem GPS16+BDS10+GAL5；GAL 210–230 s 遮挡与 900 s 高速见 EVIDENCE；✅ M12-3：/bench/preflight、/bench/truth 抽样（≤300 点，防穿越）、Web 台架胶囊/在线增益/Runs 轨迹；✅ M12-4：scripts/check_all.sh（--skip-web / --quick） |
 | 2026-12-02 | 进度表 rx vs tx 边界可视区分 + Wave 10–11 手册同步 + Wave 12 计划发布 | 文档 + SSOT 渲染 | ✅ PROGRESS_TABLE 新增「接收端不支持（灰虚线框）」与「发送端受限 / 单LO受限（紫框）」区分、星座彩色标签、顶部图例与 TX_LIMITED/RX_UNSUPPORTED 筛选，保持零横向滚动；✅ 同步 SDR_ABSTRACTION / SIGNAL_ENGINE_GUIDE / HARDWARE_AND_SAFETY 消除 M9-1b/M9-3/M11 漂移；✅ 结项 M8/M11 并立项 Wave 12（M12-1 在线调增益 → M12-2 宽带动态与 GAL 900 s → M12-3 Web 体检与轨迹复盘 → M12-4 check_all.sh） |
 | 2026-12-02 | Wave 10–11 · M9-1b 零欠载 + M9-3 GAL 动态转正 + M11 运维加固 + M4-2c 箱内标定 | 真发（5/20.46 Msps）+ 纯软件 | ✅ M9-1b：send_frame_size 8192 字节 + FollowDir 异步环形缓冲 + tmpfs 页复用 + CPU 隔离 + 4096 帧缓冲；5 Msps 动态 uf=0（matched 429 / P95 2.75 m），20.46 Msps 宽带 uf=0（UB482 used=23 / HDOP 0.7 / ephem GPS12+BDS11+GAL6，Mi 10 C/N0 45.4）；✅ M9-3：北京 GAL E1-only 动态 uf=0、matched 507、位移 1282.7 m、P95 2.44 / 3D 21.92 m、速度 0.78 m/s → UB482 4/4 主星座静+动全满贯；✅ M11：/quick/start 409 + force 接管、/quick/stop?session_id= 归属校验、bench_preflight.py、Web「北京·Galileo E1」模板与 409 接管确认；✅ M4-2c：box_link_cal.py 箱内零拆线链路标定与建档 |

@@ -8,7 +8,7 @@
 
 1. **先读规范与红线**：若存在本地 [`../AGENTS.md`](../AGENTS.md) 先读之，否则阅读本指南与 [`handbook/HARDWARE_AND_SAFETY.md`](handbook/HARDWARE_AND_SAFETY.md)。
 2. **查看实时看板**：打开 [`tracking/PROGRESS_TABLE.html`](tracking/PROGRESS_TABLE.html)（或 [`tracking/PROGRESS_TABLE.md`](tracking/PROGRESS_TABLE.md)），阅读顶部 **「Next Up」** 行动卡片与 16 信号状态矩阵。
-3. **认领可执行任务卡**：打开 [`tracking/BACKLOG.md`](tracking/BACKLOG.md)，按当前顺序（`P0-0 → M2 → M3 → M4 → M5 → M6`）认领最高优先级未完成卡片，严格按卡片内的**目标文件、命令、PASS 门禁与止损规则**实施。
+3. **认领可执行任务卡**：打开 [`tracking/BACKLOG.md`](tracking/BACKLOG.md)，按 **Next Up** 顺序认领最高优先级未完成卡片（当前为 Wave 13 `M13-1 → M13-2 → M13-3 → M13-4`，`M6` 需新硬件暂缓），严格按卡片内的**目标文件、命令、PASS 门禁与止损规则**实施。
 4. **改前防踩坑**：先查 [`testing/EVIDENCE_LOG.md`](testing/EVIDENCE_LOG.md) 最近 Wave 记录与对应 `handbook/*.md` 技术手册，严禁重复已知硬件或脚本错误。
 
 ---

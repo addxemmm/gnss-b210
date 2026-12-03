@@ -1,6 +1,6 @@
 # 测试与验证标准操作规程 (`VALIDATION_SOP.md`)
 
-> 更新：2026-12-02。本 SOP 覆盖三条接收验证链：**GNSS-SDR（文件级）**、**Xiaomi Mi 10（历史验收 + 轻量旁路 `phone_sidecar.py`）**、**Unicore UB482（串口 `COM5` / TCP `5001` 主验收板）**。
+> 更新：2026-12-03。本 SOP 覆盖三条接收验证链：**GNSS-SDR（文件级）**、**Xiaomi Mi 10（历史验收 + 轻量旁路 `phone_sidecar.py`）**、**Unicore UB482（串口 `COM5` / TCP `5001` 主验收板）**，全栈门禁脚本为 `./scripts/check_all.sh`。
 
 ---
 
@@ -142,7 +142,7 @@ python python\receiver_probe.py ub482 --replay out\ub482_dyn\tunnel.nmea `
   --min-displacement-m 800 --min-matched 200 --json-out out\ub482_dyn\tunnel.json
 ```
 
-- `outage_gap_epochs` 为跨遮挡窗的最大连续缺失 1 Hz 历元数；`reacq_s` 为窗口结束到首个有效定位的秒数（目标 ≤ 15 s）；`outage_fix_epochs` 统计窗内残留定位（应为 0 或窗口边界单历元）。
+- `outage_gap_epochs` 为跨遮挡窗的最大连续缺失 1 Hz 历元数；`reacq_s` 为窗口结束到首个有效定位的秒数（GPS / B1I / `Multi L1` 目标 `≤ 15 s`；**纯 `GAL E1` 受 I/NAV 30 s 单页周期下限约束，实测 `29–44 s`，建议阈值 `≤ 60 s`**）；`outage_fix_epochs` 统计窗内残留定位（应为 0 或窗口边界单历元）。
 - 发射侧必须 `outage_windows: [{"start_s": 210, "end_s": 230}]` + `loop=true`；结束后检查 `tx.log underflows=0`。
 
 ### 3.5 增益链路门限（2026-11-30 实测）
@@ -176,7 +176,7 @@ target/release/gnss-sim --rinex nav.rnx --start 2026-11-30T09:00:00Z --duration 
   --bds-max-sat 8 --gal-max-sat 6 --max-sat 8 --retime --out /tmp/wb
 ```
 
-- 宽带离线与真机验收：`clipped=0`、复混频 `±7.161 MHz` 下变频过 GNSS-SDR `BDS_B1I` / `GPS_L1CA` / `GAL_E1` 三链 3/3 PVT 已通过（`M8-3c`）；**开启 UB482 宽带真发前须完成 `M9-1b` 将 `20.46 Msps` 压到 `underflows=0` 并使用 `gain=89.75 dB`（补偿 28 通道 ~4.5 dB 稀释）**。
+- 宽带离线与真机验收：`clipped=0`、复混频 `±7.161 MHz` 下变频过 GNSS-SDR `BDS_B1I` / `GPS_L1CA` / `GAL_E1` 三链 3/3 PVT 已通过（`M8-3c`）；**真机以 `20.46 Msps / MCR 40.92 MHz / gain=89.75 dB` 补偿 28 通道 ~4.5 dB 稀释，`M9-1b` 静态（`used=23 / uf=0`）与 `M12-2` 北京动态（`matched=571 / P95 4.00 m / 3D 11.35 m / uf=0`）已双双闭环**。
 - **`Multi L1 (GPS+GAL+QZSS)` 地域与判读门禁**：验证 QZSS 合播必须使用亚太场景 **Tokyo (`35.6762, 139.6503, 40`)**（已在 `M9-2a` 静+动双 PASS）；UB482 上 QZSS 仅出现在 `#OBSVMA` / `#GPSEPHEMA` PRN 34–36，不出现在 `$GPGSV`。
 - **三维高程基准与台架恢复（`M9-2` / Wave 9）**：`receiver_probe.py ub482` 已自动用 GGA `geoid_sep` 将正高转为 WGS84 椭球高（`h = H + N`，如东京 `36.83 m`）再对表 `truth.csv`。若 `COM5` 全面静默且 `reset` 无效，须**物理断电重插 UB482**（并检查是否被残留 `ub482_cli_win.py` 占用 TCP 5001），重插后先用 `uhd_find_devices` 确认 B210 `2548123` 在线再起播。
 - 爬坡轮评分额外看 `truth.p95_up_m`；速度 RMSE 采用接收机 1 Hz 区间的 truth 均值，`truth.speed_lag_median_s` 用于诊断走停切换的 RMC 滞后。
@@ -214,10 +214,10 @@ python python/box_link_cal.py --execute --confirm-shielded-bench `
 ```
 
 - `bench_preflight.py` 退出码 `0` 才允许开播；`FAIL` 项带恢复建议（FPGA 镜像、B210 USB、`quick/stop`、`/dev/shm`、UB482 物理断电、残留 `ub482_cli_win.py --client ...:5001`、Mi 10 ADB）。
-- `box_link_cal.py` 的增益档切换会重启 TX 会话，**UB482 需要约 90 s 重捕获**，因此工具对首档用 `reset + 70 s`、后续档固定 90 s 稳定窗（并对 0 观测再重试一次），否则会把「尚未重捕获」误判成「该增益不可用」。
+- `box_link_cal.py` 在 `M4-2c` 初版采用每档重启 TX，受 90 s 重捕获方差限制；**`M12-1` 已升级为单会话在线免重启降增益扫频（详见 4.2）**。
 - 产物 `cal/*.json` 按红线不入库，结论写入 `EVIDENCE_LOG.md` 与 `HARDWARE_AND_SAFETY.md`。
 
-### 4.3 在线增益标定（`M12-1`，单会话 `85→50 dB`）
+### 4.2 在线增益标定（`M12-1`，单会话 `85→50 dB`）
 
 ```powershell
 # 默认 dry-run；--execute 才真发（需确认同箱拓扑）
@@ -238,12 +238,13 @@ curl -s -X POST localhost:8080/api/v1/quick/gain \
 tail -3 /dev/shm/gnss_live_*/tx.log     # 应出现 [control] set_tx_gain=65.00 dB
 ```
 
-### 4.4 台架体检 API 与真值轨迹抽样（`M12-3`）
+### 4.3 台架体检 API、真值轨迹抽样与全栈门禁（`M12-3` / `M12-4`）
 
 - `GET /api/v1/bench/preflight` 返回服务端检查项（FPGA/UHD/NO_TX/`/dev/shm`/会话），本地项（COM5/ADB）标 `local_only`；Web 顶栏「台架体检」胶囊即调用此端点。
-- `GET /api/v1/bench/truth/{run|job}/{id}?points=120` 返回等间隔抽样轨迹（≤300 点）与 `sha256_16`，用于 Jobs 抽屉迷你地图；id 只接受 `[A-Za-z0-9_.-]` 且路径必须落在存储根内。
+- `GET /api/v1/bench/truth/{run|job}/{id}?points=120` 返回等间隔抽样轨迹（≤300 点）与 `sha256_16`，用于前端迷你地图；id 只接受 `[A-Za-z0-9_.-]` 且路径必须落在存储根内。
+- `./scripts/check_all.sh`（可选 `--skip-web` / `--quick`）在修改代码后统一执行 Rust + CTest + Backend + Python + `render_progress.py --check` + Web 全栈门禁。
 
-### 4.5 GAL-only 动态转正流程（`M9-3`）
+### 4.4 GAL-only 动态转正流程（`M9-3`）
 
 1. 北京 `39.9042, 116.4074, 50`，信号 `Galileo E1`，`5.0 Msps / MCR 40 MHz`、`gal_max_sat=12`、`gain=85 dB`、`loop=true`、`stream_storage=shm`。
 2. **`route_hold_s ≥ 120 s`**：起跑前留足 I/NAV（30 s 翻转）与 ≥6 星锁定时间，避免首 25 历元 5 星 `HDOP 7.8` 拉高全段 P95。
