@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-12-03",
-  "git_baseline": "db3ee4f",
+  "git_baseline": "713e153",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -675,6 +675,12 @@
   "changelog": [
     {
       "date": "2026-12-03",
+      "item": "Wave 13 · M13-2 Phase 1 离线实验与评估（E1-C π A/B + GNAV 历书，AGY 调度 + omp 执行）",
+      "mode": "NO_TX 纯离线 + 架构评估",
+      "result": "✅ E1-C 0.0 vs π 离线 2.5/5.0/20.46M GNSS-SDR 6/6 PASS（RMS 差分 <0.1%，末 10% 3D 34.6–36.3 m，等价无回归，暂留 0.0 待 UB482 终决）；✅ GNAV 字 6–15 核对 ICD 5.1 为 nA=0/C=0 安全占位，Wave 13 不实现；Phase 2 (25 Msps/MCR 50 + UB482 A/B) 待用户授权真发"
+    },
+    {
+      "date": "2026-12-03",
       "item": "Wave 13 · M13-1 配置漂移收口与 Storage Live 轨迹预览（AGY 调度 + omp 执行）",
       "mode": "NO_TX 纯软件",
       "result": "✅ defaults/presets/multiband_wideband 对齐至 20.46M/89.75 dB；cleanup 暴露 has_truth 且 bench/truth/job 兼容 out/truth.csv；抽取共享 TruthSpark.tsx 接入 Storage.tsx；telemetry.ts 补齐 sourceStalls/gainOnline 解析；Backend 257 / Web 60 / Python 112 / Rust 277 全绿"
@@ -1051,7 +1057,7 @@
       "id": "M13-2",
       "priority": "P1",
       "title": "Rust 算法边界与极限速率摸底（E1-C π A/B / 25 Msps / GNAV 历书）",
-      "detail": "离线 GNSS-SDR 验证 E1-C π vs 0.0、在 M9-1b 基础上实测 25 Msps/MCR 50 零欠载边界、评估 GNAV 字 6–15 历书实现。"
+      "detail": "Phase 1 离线✅（E1-C 0.0 vs π 三档 6/6 PASS、GNAV 字 6–15 评估结论暂不实现）；Phase 2 待用户授权真发：25 Msps/MCR 50 零欠载极限摸底 + 1 轮 UB482 5.0M E1-C A/B。"
     },
     {
       "id": "M13-3",

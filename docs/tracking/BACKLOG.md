@@ -44,7 +44,7 @@
 ### Wave 13 执行顺序（Next Up · AGY 规划审查 + `omp` 执行验证）
 
 1. **`[M13-1 · P1 · ✅ 已完成 2026-12-03]`** **配置漂移收口与 Storage Live 轨迹预览（`omp` 执行 + AGY 审查）**：已将 `defaults.py` / `presets.ts` / `multiband_wideband.json` 宽带默认值统一至 `20.46 Msps / MCR 40.92 MHz / gain=89.75 dB`，更新 `signalReadiness.ts`；`cleanup.py` 增 `has_truth` 且 `/bench/truth/job/{id}` 兼容 `out/truth.csv`；抽取共享 `TruthSpark.tsx` 接入 `Jobs.tsx` 与 `Storage.tsx`（支持 `runs/live_*` 与普通任务轨迹预览）；`telemetry.ts` 补齐 `sourceStalls` / `gainOnline` 解析与 `[control]` 分类。
-2. **`[M13-2 · P1 · 离线优先 + 受控压测]`** **Rust 算法边界与极限速率摸底**：① 离线 GNSS-SDR 验证 `E1-C` 相偏置 `π` vs `0.0`（`plan.rs:768`）；② 在 `M9-1b` 零欠载基础上实测 `25 Msps / MCR 50 MHz` 240 s `uf` 极限；③ 评估 `gnav.rs` 字 6–15 历书实现与双机冷启动影响。
+2. **`[M13-2 · P1 · Phase 1 离线✅ · Phase 2 待授权真发]`** **Rust 算法边界与极限速率摸底**：① **Phase 1 已完成 (2026-12-03, ZERO RF)**：离线 `E1-C` 相偏置 `0.0` vs `π` A/B 在 `2.5 / 5.0 / 20.46 Msps` GNSS-SDR **6/6 PASS**（等价无回归，暂留 `0.0` 待 UB482 1 轮 5.0M A/B）；`gnav.rs` 字 6–15 核对 ICD 5.1 确认为 `nA=0/C=0` 安全占位，Wave 13 建议不实现历书；② **Phase 2 待用户授权真发**：在 `M9-1b` 零欠载基础上实测 `25 Msps / MCR 50 MHz` 240 s 极限 + 1 轮 `5.0 Msps` UB482 E1-C A/B。
 3. **`[M13-3 · P2 · 授权真发]`** **宽带三星座复合压力验收**：① 宽带 20.46M 动态 + `210:230` 隧道遮挡 + `200 m` 爬坡（验证 GPS+BDS 辅助下重捕延迟与三维精度）；② 宽带 20.46M **900 s 长稳**（验证 `/dev/shm` 30 块连续 `free/` 复用全程 `uf=0 / stalls=0`）；③ 动态发射中 `POST /quick/gain`（`89.75→75→85 dB`）回归。
 4. **`[M13-4 · P2 · 纯软件 NO_TX]`** **全仓配置/进度一致性单测与协同脚本化**：增加 `status.json` / `presets` / `scenes` 一致性测试，确保 `scripts/check_all.sh` 跨 Linux/Git Bash 稳健并留存 `out/omp/` 运行审计模板。
 5. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + PocketSDR / UM980。
@@ -233,13 +233,15 @@
   4. 扩展 `telemetry.ts` `parseTxLogLine()` 与 `classifyLogLine()` 支持 `sourceStalls`、`gainOnline` 与 `[control]` 行识别，补齐 Vitest 单测。
 - **PASS 门禁（NO_TX）**：`scripts/check_all.sh` 全绿（9/9 阶段，无新增 warning），无硬件发射。
 
-### `M13-2` · Rust 算法边界与极限速率摸底（P1 · 离线优先 + 授权后真发）
+### `M13-2` · Rust 算法边界与极限速率摸底（P1 · Phase 1 离线✅ · Phase 2 待授权真发）
 
 - **目标文件**：`crates/gnss-synth/src/plan.rs`、`crates/gnss-core/src/gnav.rs`、`docs/testing/EVIDENCE_LOG.md`
-- **实施与 PASS 门禁**：
-  1. **`E1-C π` 离线 A/B（ZERO RF）**：对比 `plan.rs:768` `carrier_phase_offset` 为 `0.0` vs `PI` 在 GNSS-SDR `GAL_E1`（`2.5 / 5.0 Msps`）与 `Multi Wideband` 下的相关峰/PVT 表现；仅当离线与后续真机均等价或更优时保留配置，否则保持 `0.0` 并留档。
-  2. **`25 Msps / MCR 50 MHz` 宽带极限摸底（需用户授权真发）**：在 `M9-1b` 零欠载代码基础上实测 `25 Msps / MCR 50 MHz / gain=89.75 dB / /dev/shm ≥ 13 GB` 240 s，记录 `uf` / `source_stalls` / UB482 解算表现，定夺 `25 Msps` 是否可转正为标准档。
-  3. **GLONASS GNAV 字 6–15 历书评估（ZERO RF 优先）**：调研并评估 `gnav.rs` 实现非零 GNAV 历书字（奇偶校验 + 往返自检）对冷启动/外部接收机的收益与复杂度。
+- **Phase 1 完成情况（2026-12-03 · ZERO RF）**：
+  1. **`E1-C π` 离线 A/B ✅**：在 `2.5 / 5.0 Msps` (`BOC(1,1)`) 与 `20.46 Msps` (`CBOC(6,1)`) 下完成 `0.0` vs `π` 对比，波形差分 `RMS(diff)` 与理论 `2·A·√11` 偏差 `<0.1%`，GNSS-SDR **6/6 PASS**（末 10% 3D `34.6–36.3 m`，同星 C/N0 差 `≤0.4 dB`（仅 5.0M E36 `0.6 dB`），水平 `E -34.2 m` 为 RTKLIB 电离层改正固有差）；因未做 UB482 真机验证，暂保留 `0.0`。
+  2. **GLONASS GNAV 字 6–15 历书评估 ✅**：核对 ICD 5.1（Table 4.1/4.9/4.11），确认 `gnav.rs` 位序映射正确、字 6–15 当前广播 `nA=0/C=0` 合规可忽略；全量实现估 `250–400 LOC / 8–12 测试 / 中风险` 且无现成历书解码器可侧证，对当前静态/动态/900 s 验收收益 ≈ 0，结论为 **Wave 13 不实现**（后续按需在 `M13-4` 顺带补 1 条回归测试固化 `nA=0 && C=0`）。
+- **Phase 2 待办与 PASS 门禁（需用户明确授权屏蔽箱真发）**：
+  1. **`25 Msps / MCR 50 MHz` 宽带极限摸底**：在 `M9-1b` 零欠载代码基础上实测 `25 Msps / MCR 50 MHz / gain=89.75 dB / /dev/shm ≥ 13 GB` 240 s，记录 `uf` / `source_stalls` / UB482 解算表现，定夺 `25 Msps` 是否可转正为标准档。
+  2. **UB482 `5.0 Msps` 静态 E1-C `0.0` vs `π` 终决（可选顺带 2×120 s）**：若 UB482 跟踪/C/N0/PVT 等价或更优则合入 `π` 并同步 `SIGNAL_ENGINE_GUIDE.md`，否则永久保留 `0.0`。
 
 ### `M13-3` · 宽带三星座复合压力验收（P2 · 需用户授权真发）
 
