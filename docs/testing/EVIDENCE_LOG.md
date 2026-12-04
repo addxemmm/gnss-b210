@@ -4,6 +4,39 @@
 
 ---
 
+## -0.06 2026-12-04 Wave 14 `M14-3` Round 2（RT 退化定位与 Phase 1 加固）& Wave 15 `M15-1` 离线 GNSS-SDR 收敛验证（`NO_TX`）
+
+### -0.06.1 `M14-3` Round 2：`gnss-web` 真正开启 `RTPRIO=99` 后的对照结论
+
+> **背景**：管理员重装 unit 后先由 `m14-3-rf`（`t1g`）的早期 RT 门禁捕获“未重启旧 PID `1444319`”（`/proc/1444319` 仍 `RT=0`）并安全中止；经 `./scripts/gnssctl.sh restart` 验证新进程 **`MainPID=1560716`**（`Max realtime priority=99`、`CapEff=CapAmb=0000000000800000`）后重跑 `14-3A/B` Round 2，全程收尾核验 `NO_TX` / `NO_SIM`、`/dev/shm 1.2 MB`、FPGA MD5 未变。
+
+| 指标 | `14-3A R1` (无 RT) | **`14-3A R2` (`RTPRIO=99`)** | `14-3B R1` (无 RT) | **`14-3B R2` (`RTPRIO=99`)** |
+|---|---|---|---|---|
+| `tx.log` `thread:` | unavailable | **`realtime priority enabled`** | unavailable | **`realtime priority enabled`** |
+| `underflows` | 19 | **23** | 2 | **24** |
+| UB482 有效定位历元 | 49 | **9**（仅开头 8 s） | **785**（全程） | **38**（仅开头 37 s） |
+| Mi 10 `used_max` | 0 | 0 | **5** (`fix=3`) | **0** |
+
+- **根因机制与 2 次止损收口**：两轮均连续因同机制 `underflows` 触发 2 次止损。代码/环境对照证明：**仅对同步 `src.read()`/`send()` 发送线程开最高优先级 `SCHED_FIFO(99)` 且共绑 `0–3` 核时，会抢占 UHD libusb 普通优先级异步线程**，反而破坏连续流发送。据此已在 Phase 1 完成 3 项加固：
+  1. `gnss-tx` 默认普通优先级、新增 `--realtime`（请求温和 `0.5F`）可选项，`M14-2` 启动窗分离保留（CTest 4/4 PASS、0 警告）；
+  2. `deploy/install.sh` 改 `systemctl enable` + `systemctl restart`；
+  3. `python/bench_preflight.py` 新增 **`usb3_5000m`** 硬阻断项（防 B210 掉 `480M`）。
+
+### -0.06.2 `M15-1`：Klobuchar 电离层 + Saastamoinen 对流层 GNSS-SDR 120 s 离线 A/B（`NO_TX`）
+
+> **边界与环境**：`m15-1-atmo`（`t1j`）先在 Windows 本地实现 `atmo.rs` / `plan.rs` / `gnss-cli` 并通过 300 项单测，随后于 `gnss-b210` 隔离 `/tmp/m15_1_verify` 编译并运行 4 组 120 s 离线 `validate_iq.sh`（`eph_c939aa0ca2`, `2026-11-27T03:00:00Z`, 北京 `(39.9042, 116.4074, 50)`, `PVT.iono_model=Broadcast`, `PVT.tropo_model=Saastamoinen`）；Linux 侧 `cargo test --workspace` **`300 passed`**（26 + 202 + 72）。
+
+| Arm | 模型组合 | 链路 / 采样率 | `manifest.atmosphere` / `truth.csv` | C/N0 中位 | 末次 E / N / U / 3D (m) | 末 10% 中位 U / 3D (m) | 判定 |
+|---|---|---|---|---:|---:|---:|---|
+| **A1** | `--iono off --tropo off` | `GPS_L1CA` (2.5M) | `off` / `0.0, 0.0` | 44.3 | +1.45 / +0.56 / −8.80 / **8.94** | −10.48 / **10.59** | PASS |
+| **B1** | `klobuchar + saastamoinen` | `GPS_L1CA` (2.5M) | daytime α/β / `3.4,2.7 → 7.5,7.8` | 44.3 | +1.80 / −0.22 / +3.65 / **4.07** | −0.53 / **1.57 (`−85.2%`)** | **PASS** |
+| **A2** | `--iono off --tropo off` | `GAL_E1` (5.0M) | `off` / `0.0, 0.0` | 39.5 | −1.20 / −5.00 / −9.19 / **10.53** | −10.56 / **10.66** | PASS |
+| **B2** | `klobuchar + saastamoinen` | `GAL_E1` (5.0M) | daytime α/β / `3.3,2.7 → 10.9,17.7` | 39.6 | −5.47 / +0.67 / +3.61 / **6.59** | −0.29 / **0.63 (`−94.1%`)** | **PASS** |
+
+- **解开历史 `E −34.2 m` 谜团**：`scripts/validate_iq.sh` 此前从 GNSS-SDR **INFO 日志**取值，而 INFO 对经度只打印 3 位小数（`116.407` vs 真值 `116.4074`，在 39.9°N 固定量化出 **−34.2 m** 假东向偏差）。按控制台 6 位小数 PVT 历元重算，开启 `Klobuchar + Saastamoinen` 后高程方向 −10.5 m 偏差被消除至 **`−0.53 m`（GPS）/ `−0.29 m`（Galileo）**，末 10% 中位 3D 收敛至 **`1.57 m` / `0.63 m`**（远低于 `≤ 10 m` 门禁）。
+
+---
+
 ## -0.05 2026-12-04 Wave 14 · M14-3 Round 1 屏蔽箱宽带复测与 25 Msps 持续流突破（14-3C 333.6 s `uf=0` · 14-3A/B 暴露 `LimitRTPRIO=0` 阻断）
 
 > **调度与边界**：Antigravity 通过 `herdr-omp-dispatch`（交互式 `omp` 终端，batch `20261204-120300-2ddb6a` / `m14-3-rf` / `t1g`）在用户授权屏蔽环境下执行 `14-3A/B/C`；开测前 B210 已恢复 USB 3.0 **`5000M`**（`Bus 002.Port 004`）且 `bench_preflight.py` **8/8 OK**；统一使用 `Multi Wideband (BDS+GPS+GAL)`、`freq=1568.259 MHz`、`gain=89.75 dB`、`atten_db=0`、`stream_storage=shm`、三轮均 `startup_timeouts=2`、稳态 `send_timeouts=0`、`source_stalls=0`、`async_errors=0`。收尾停发核验 `NO_TX` / `NO_SIM`、`/dev/shm` `1.2 MB`、FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`。

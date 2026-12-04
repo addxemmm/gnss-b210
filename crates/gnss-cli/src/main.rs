@@ -6,11 +6,44 @@
 use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
-use clap::Parser;
+use clap::{Parser, ValueEnum};
+use gnss_core::atmo::{IonoModel, TropoModel};
 use gnss_core::rinex::RinexNav;
 use gnss_core::time::{format_utc, utc_str_to_gps};
 use gnss_synth::trajectory::RxPath;
 use gnss_synth::SimConfig;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum IonoChoice {
+    #[default]
+    Off,
+    Klobuchar,
+}
+
+impl From<IonoChoice> for IonoModel {
+    fn from(value: IonoChoice) -> Self {
+        match value {
+            IonoChoice::Off => IonoModel::Off,
+            IonoChoice::Klobuchar => IonoModel::Klobuchar,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum TropoChoice {
+    #[default]
+    Off,
+    Saastamoinen,
+}
+
+impl From<TropoChoice> for TropoModel {
+    fn from(value: TropoChoice) -> Self {
+        match value {
+            TropoChoice::Off => TropoModel::Off,
+            TropoChoice::Saastamoinen => TropoModel::Saastamoinen,
+        }
+    }
+}
 
 #[derive(Parser, Debug)]
 #[command(
@@ -192,6 +225,14 @@ struct Args {
     /// Suppress progress and warnings
     #[arg(long)]
     quiet: bool,
+
+    /// Ionospheric delay model (default off keeps the baseline signal)
+    #[arg(long, value_enum, default_value = "off")]
+    iono: IonoChoice,
+
+    /// Tropospheric delay model (default off keeps the baseline signal)
+    #[arg(long, value_enum, default_value = "off")]
+    tropo: TropoChoice,
 
     /// Repeatable closed-open RF outage window `START_S:END_S` (noise continues)
     #[arg(long = "outage", value_name = "START_S:END_S")]
@@ -511,6 +552,8 @@ fn main() -> Result<()> {
         agc_target_rms: args.agc_rms,
         digital_atten_db: args.tx_backoff_db,
         leap_seconds,
+        iono_model: args.iono.into(),
+        tropo_model: args.tropo.into(),
         outage_windows,
     };
 
@@ -640,6 +683,34 @@ mod tests {
         ];
         argv.extend_from_slice(extra);
         Args::try_parse_from(argv).unwrap()
+    }
+
+    #[test]
+    fn atmo_flags_default_to_off() {
+        let a = args(&[]);
+        assert_eq!(a.iono, IonoChoice::Off);
+        assert_eq!(a.tropo, TropoChoice::Off);
+        assert_eq!(IonoModel::from(a.iono), IonoModel::Off);
+        assert_eq!(TropoModel::from(a.tropo), TropoModel::Off);
+    }
+
+    #[test]
+    fn atmo_flags_accept_model_names() {
+        let a = args(&["--iono", "klobuchar", "--tropo", "saastamoinen"]);
+        assert_eq!(a.iono, IonoChoice::Klobuchar);
+        assert_eq!(a.tropo, TropoChoice::Saastamoinen);
+        assert_eq!(IonoModel::from(a.iono), IonoModel::Klobuchar);
+        assert_eq!(TropoModel::from(a.tropo), TropoModel::Saastamoinen);
+        assert!(Args::try_parse_from([
+            "gnss-sim",
+            "--rinex",
+            "nav.rnx",
+            "--start",
+            "2026-11-25T20:05:00Z",
+            "--iono",
+            "bogus"
+        ])
+        .is_err());
     }
 
     #[test]

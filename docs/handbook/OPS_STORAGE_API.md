@@ -20,7 +20,7 @@ ssh gnss-b210 "cd /home/emba/workspace/gnss/app && ./scripts/build.sh && ./scrip
 
 - **Windows 辅助脚本**：`.\scripts\connect.ps1`（打开 `http://192.168.100.247:8080`）、`.\scripts\remote-start.ps1`、`.\scripts\remote-stop.ps1`。
 - **全栈一键门禁（M12-4）**：`./scripts/check_all.sh`（支持 `--skip-web` / `--quick`），在 Linux 与 Git Bash 下按序跑 Rust `fmt/clippy/test`、CTest、Backend `pytest`、Python `pytest`、`render_progress.py --check` 与 Web `vitest/build` 并汇总退出码。
-- **UHD 实时线程调度服务权限（`M14-3` 修正）**：`deploy/systemd/gnss-web.service` 已配置 `LimitRTPRIO=99` 与 `AmbientCapabilities=CAP_SYS_NICE`，供 `uvicorn` 子进程 `gnss-tx` 启用 `uhd::set_thread_priority_safe(1.0F, true)`；首次部署或单位变更后需在服务器执行 `sudo bash deploy/install.sh` 刷新 `/etc/systemd/system/gnss-web.service`。
+- **UHD 实时线程调度服务权限与自动重启（Phase 1 加固）**：`deploy/systemd/gnss-web.service` 已配置 `LimitRTPRIO=99` 与 `AmbientCapabilities=CAP_SYS_NICE`，且 `deploy/install.sh` 已将 `enable --now` 改为 `systemctl enable` + `systemctl restart` 以免旧 PID 残留；同时 `gnss-tx` 默认走普通优先级，仅显式传 `--realtime` 时请求 `0.5F` RT（防止单线程 `99` 抢占 USB 传输）。
 - **Python 环境差异**：服务器运行后端 pytest 需使用 `/home/emba/workspace/gnss/app/backend/.venv/bin/pytest -q`；Windows 本地可使用系统 Python 跑 `python -m pytest python/tests -q`。
 
 ---

@@ -37,6 +37,9 @@ struct Options {
     std::size_t num_send_frames = 512;
     bool tx = false;
     bool loop = false;
+    /// Opt-in UHD real-time scheduling.  Off by default: SCHED_FIFO(99) on a
+    /// small board can starve the USB/kernel threads that feed the TX stream.
+    bool realtime_priority = false;
     bool dry_run = true;
     bool help = false;
 };

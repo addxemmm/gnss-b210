@@ -1,8 +1,10 @@
 // Unit tests for startup-vs-steady-state send() timeout accounting (M14-2).
 #include "sdr_sink.hpp"
+#include "options.hpp"
 
 #include <cstdint>
 #include <iostream>
+#include <string>
 
 namespace {
 
@@ -88,6 +90,32 @@ int main() {
         expect_u64(stats.send_timeouts, 2, "mixed steady");
         expect_u64(stats.startup_timeouts + stats.send_timeouts, 5,
                    "mixed total");
+    }
+
+    // --realtime is opt-in: absent by default, documented, and enabled when
+    // requested (0.5F UHD priority avoids the SCHED_FIFO(99) starvation).
+    {
+        char arg0[] = "gnss-tx";
+        char arg1[] = "--file";
+        char arg2[] = "x.iq";
+        char arg3[] = "--rate";
+        char arg4[] = "2500000";
+        char* argv[] = {arg0, arg1, arg2, arg3, arg4};
+        const auto opts = gnss_tx::parse_options(5, argv);
+        expect_false(opts.realtime_priority, "--realtime default off");
+        expect_true(gnss_tx::usage_text().find("--realtime") != std::string::npos,
+                    "usage documents --realtime");
+    }
+    {
+        char arg0[] = "gnss-tx";
+        char arg1[] = "--file";
+        char arg2[] = "x.iq";
+        char arg3[] = "--rate";
+        char arg4[] = "2500000";
+        char arg5[] = "--realtime";
+        char* argv[] = {arg0, arg1, arg2, arg3, arg4, arg5};
+        const auto opts = gnss_tx::parse_options(6, argv);
+        expect_true(opts.realtime_priority, "--realtime enabled");
     }
 
     if (failures == 0) {

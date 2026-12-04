@@ -1,6 +1,6 @@
 # 总体架构 (`ARCHITECTURE.md`)
 
-> 更新：2026-12-03（与最新 `main` `df5c26b` 同步；工作区入口见 [`../../README.md`](../../README.md)，文档总图见 [`../INDEX.md`](../INDEX.md)）
+> 更新：2026-12-04（纳入 Wave 14 提速/部署加固与 Wave 15 `M15-1` 可选大气传播模型；工作区入口见 [`../../README.md`](../../README.md)，文档总图见 [`../INDEX.md`](../INDEX.md)）
 
 ## 1. 系统定位与工作区结构
 
@@ -45,13 +45,13 @@
 ### 3.1 Rust 信号引擎 (`crates/`)
 
 - **`crates/gnss-core`**：纯数学与协议核心（无 UHD/OS 绑定）
-  - 时间与坐标：`time.rs`、`coords.rs`、`orbit.rs`、`rinex.rs`
+  - 时间与坐标：`time.rs`、`coords.rs`、`orbit.rs`、`rinex.rs`、`atmo.rs`（`M15-1` 可选 Klobuchar 电离层与 Saastamoinen 对流层模型）
   - GPS：`ca.rs`、`lnav.rs`、`gps_l2c_codes.rs`、`gps_l5_codes.rs`、`cnav.rs`、`l1c_codes.rs`、`l1c_tables.rs`、`cnav2.rs`、`cnav2_tables.rs`
   - Galileo：`galileo.rs`、`galileo_codes.rs`、`fnav.rs`
   - BeiDou：`beidou.rs`、`beidou_codes.rs`、`b1c_codes.rs`、`b2a_codes.rs`、`b2b_codes.rs`、`bcnav1*.rs`、`bcnav2*.rs`、`bcnav3*.rs`
   - GLONASS & QZSS：`glonass.rs`、`glonass_codes.rs`、`gnav.rs`（以及 `ca.rs`/LNAV 中的 QZSS 专用码与页面支持）
-- **`crates/gnss-synth`**：通道规划、100 ms 分块多线程合成、增量码相位步进与单态化混频（`synth.rs`，含 `OutageWindow` 噪声连续遮挡压制）、SigMF/truth 输出。
-- **`crates/gnss-cli`**：`gnss-sim` 可执行文件入口（支持静态/CSV 轨迹、16 个单系统信号、`1575.42 MHz` `--galileo` / `--qzss` + `--with-gps` 同频合路、`--wideband-b1i-l1` 宽带合播、可重复 `--outage START_S:END_S`、`--qzss-ignore-health`、`--retime` / `--retime-to`、`--warmup`）。
+- **`crates/gnss-synth`**：通道规划、100 ms / 1 ms 分块多线程合成、ZIGNOR 快正态 + 12 倍频 LUT + `pwrite` 直写（`synth.rs`，含 `OutageWindow` 噪声连续遮挡压制与 `AtmoConfig` 码延迟/载波超前色散）、SigMF/truth 输出。
+- **`crates/gnss-cli`**：`gnss-sim` 可执行文件入口（支持静态/CSV 轨迹、16 个单系统信号、`1575.42 MHz` `--galileo` / `--qzss` + `--with-gps` 同频合路、`--wideband-b1i-l1` 宽带合播、`--iono off|klobuchar`、`--tropo off|saastamoinen`、可重复 `--outage START_S:END_S`、`--qzss-ignore-health`、`--retime` / `--retime-to`、`--warmup`）。
 
 ### 3.2 C++ 发射引擎 (`cpp/gnss-tx/src/`)
 
@@ -66,5 +66,5 @@
 - 前端控制台：`pages/Console.tsx` + `components/console/*`（地图、信号选择含 `Multi L1` / `Multi Wideband`、运动分段编辑、发射/日志面板）以及 `Scene`、`Motion`、`Gnss`、`Ephemeris`、`Jobs`、`Storage`、`Settings` 和共享组件 `components/common/TruthSpark.tsx`。控制台通过 `getDevices()` 读取 `GET /api/v1/devices`，在 `lib/deviceCapabilities.ts` 校验频段/采样率/增益/TX 通道及 `parseOutageWindows` 遮挡窗口语法；`RfTunePanel` 提供 `45 / 85 / 89.75 dB` 增益预设、驱动信息、「遮挡窗口 (s)」输入框及发射中在线调增益滑块（`POST /quick/gain`），`LaunchDock` 在 `session.stream_storage === "disk"` 时显示磁盘回落告警并展示 `UF`/`STALL` 遥测。
 - **信号真值与切换（2026-11-30）**：`lib/signalScope.ts` 将「正在发射」与「下次发射配置」分离——状态栏、`SignalPickerCard`、`LaunchDock` 一律以 `QuickSession.signal/mode` 为准（刷新页面或从其它页启动后不会再误显示保存默认的 `GPS L1 C/A`）；进入 running 状态时按 `session.id` 同步一次选择器（之后的手动改动仅影响下一次发射），星座瓦片对正在发射的系统叠加绿色 `发射中` 标记；星座瓦片决定星座，下方信号下拉**只列出当前星座的信号**（可搜索），两者严格联动，避免在选好星座后仍混入其它星座信号；会话结束后显示「最近任务」并提供一键载入。
 - **任务台工作流、实时遥测与台架联动（2026-12-01 M10 → 2026-12-03 M12-3 / M13-1）**：`pages/Console.tsx` 拆分为 `hooks/{useConsoleResources,useRoutePlan,useSimTime,useTxSettings,useQuickRunner}.ts` + `components/console/{ScenarioBar,ConsoleDetailTabs,ConsoleModals,LiveLogDrawer}.tsx`（页面 ≤450 行，右侧为固定信号卡 + 单滚动 Tab 区 + 吸底发射坞）；`lib/presets.ts` 提供 10 个一键场景（内罗毕走停 / 北京 B1I / 北京 GAL E1 / 东京 QZSS 合播 / 莫斯科 GLO / 900 s 高速 / 隧道遮挡 210:230 / 200 m 爬坡 / 宽带 B1I+L1+E1 20.46M / 宽带三维动态 20.46M），`lib/linkMode.ts` 用 localStorage 持久化「近场 45 dB ↔ 屏蔽箱 85/89.75 dB」并在切换信号时保持链路增益，`lib/quickPayload.ts` 统一构造 `climb_m` / `qzss_ignore_health` / `outage_windows`。顶栏提供 `/dev/shm` 余量胶囊（<13 GB 橙色预警）与「台架体检」胶囊弹窗（`GET /bench/preflight`），`LaunchDock` 显示 `UF: 0/N`、`STALL: N` 与实测 TX 速率，`LiveLogDrawer` 借助 `lib/telemetry.ts` 解析 `underflows`/`sourceStalls`/`gainOnline` 并以 1.5 s 轮询支持筛选/高亮/复制，`ConsoleMap` 在路线发射中按仿真时间平滑插值运动光标与速率/海拔 HUD，`Jobs.tsx` 与 `Storage.tsx`（含 `runs/live_*` 持续流记录）均通过共享 `TruthSpark` 回显 `truth.csv` 抽样轨迹；`SignalPickerCard` 下拉为每个信号标注「主真机已通 / 合播支持 / 离线自检」。
-- 验证与校准工具（`python/`）：`receiver_probe.py`（含 GGA `h = H + N` 大地水准面高差换算、`--serial-chunk-s`、动态 P50/P95/Up/速度滞后诊断、`--expect-outage`）、`phone_sidecar.py`（免 reboot 轻量 RF 旁路）、`phone_validate.py`、`ttff_bench.py`、`ub482_handover.py`（`--gain`）、`dual_rx_report.py`（Mi 10 + UB482 双机报告，支持旁路快照与 UB482 动态表）、`bench_preflight.py`（一键台架体检：doctor/FPGA/UHD/NO_TX/`/dev/shm`/COM5/TCP:5001/ADB，输出 JSON 与恢复建议）、`box_link_cal.py`（屏蔽箱内零拆线链路标定；`M12-1` 起为**单会话降增益扫频**：首档 `reset+70 s`，后续 `POST /quick/gain` 免重启，默认 dry-run，`--execute --confirm-shielded-bench`，产物 `cal/box_link_<serial>.json` 不入库）、`loopback_cal.py`（同箱拓扑不适用，保留代码备用）。
+- 验证与校准工具（`python/`）：`receiver_probe.py`（含 GGA `h = H + N` 大地水准面高差换算、`--serial-chunk-s`、动态 P50/P95/Up/速度滞后诊断、`--expect-outage`）、`phone_sidecar.py`（免 reboot 轻量 RF 旁路）、`phone_validate.py`、`ttff_bench.py`、`ub482_handover.py`（`--gain`）、`dual_rx_report.py`（Mi 10 + UB482 双机报告，支持旁路快照与 UB482 动态表）、`bench_preflight.py`（一键台架体检：doctor/FPGA/UHD/`usb3_5000m`/NO_TX/`/dev/shm`/COM5/TCP:5001/ADB，输出 JSON 与恢复建议）、`box_link_cal.py`（屏蔽箱内零拆线链路标定；`M12-1` 起为**单会话降增益扫频**：首档 `reset+70 s`，后续 `POST /quick/gain` 免重启，默认 dry-run，`--execute --confirm-shielded-bench`，产物 `cal/box_link_<serial>.json` 不入库）、`loopback_cal.py`（同箱拓扑不适用，保留代码备用）。
 - 后端新增 `app/api/bench.py`：`GET /bench/preflight`（服务端半体检）与 `GET /bench/truth/{kind}/{id}`（≤300 点真值抽样，id 白名单 + 根目录逃逸校验）；`cpp/gnss-tx` 新增 `GainControl` 监听线程与 `SdrSink::set_tx_gain()`（详见 [`SDR_ABSTRACTION.md`](SDR_ABSTRACTION.md) §6.1）。

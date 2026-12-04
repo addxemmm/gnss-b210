@@ -1393,6 +1393,26 @@ mod tests {
     }
 
     #[test]
+    fn parses_rinex3_gpsa_gpsb_ionospheric_corr() {
+        let text = SAMPLE_RINEX_GLO.replace(
+            "LEAP SECONDS\n",
+            "LEAP SECONDS\n\
+             GPSA   0.1211D-07 -0.7451D-08 -0.5960D-07  0.1192D-06          IONOSPHERIC CORR\n\
+             GPSB   0.1167D+06 -0.2458D+06 -0.6554D+05  0.1114D+07          IONOSPHERIC CORR\n",
+        );
+        assert!(text.contains("GPSA"));
+        let nav = RinexNav::parse_str(&text).unwrap();
+        assert!((nav.iono.alpha[0] - 0.1211e-7).abs() < 1e-18);
+        assert!((nav.iono.alpha[1] - (-0.7451e-8)).abs() < 1e-18);
+        assert!((nav.iono.alpha[2] - (-0.5960e-7)).abs() < 1e-18);
+        assert!((nav.iono.alpha[3] - 0.1192e-6).abs() < 1e-18);
+        assert!((nav.iono.beta[0] - 0.1167e6).abs() < 1e-6);
+        assert!((nav.iono.beta[1] - (-0.2458e6)).abs() < 1e-6);
+        assert!((nav.iono.beta[2] - (-0.6554e5)).abs() < 1e-6);
+        assert!((nav.iono.beta[3] - 0.1114e7).abs() < 1e-6);
+    }
+
+    #[test]
     fn parses_a_glonass_r_record() {
         let nav = RinexNav::parse_str(SAMPLE_RINEX_GLO).unwrap();
         assert_eq!(nav.glonass.len(), 1);

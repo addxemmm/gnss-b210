@@ -6,6 +6,7 @@
 //! broadcast ephemeris.
 
 use anyhow::{bail, Result};
+use gnss_core::atmo::{atmo_delays_s, AtmoConfig, IonoModel};
 use gnss_core::b1c_codes::{b1c_code, b1c_pilot_secondary, B1C_CARRIER, B1C_CHIPS, B1C_CHIP_RATE};
 use gnss_core::b2a_codes::{b2a_code, b2a_pilot_secondary, B2A_CARRIER, B2A_CHIPS, B2A_CHIP_RATE};
 use gnss_core::b2b_codes::{b2b_code, is_b2b_prn, B2B_CARRIER, B2B_CHIPS, B2B_CHIP_RATE};
@@ -168,6 +169,8 @@ pub struct Channel {
     pub carrier_hz: f64,
     /// Carrier phase offset for quadrature components (rad).
     pub carrier_phase_offset: f64,
+    /// Optional ionospheric/tropospheric delay configuration.
+    pub atmo: AtmoConfig,
     /// True for pilot components (excluded from truth rows).
     pub is_pilot: bool,
     /// Complex-baseband offset of this component relative to the nominal
@@ -305,6 +308,7 @@ pub fn build_qzss_channels(
     max_satellites: usize,
     cn0_dbhz: f64,
     ignore_health: bool,
+    atmo: AtmoConfig,
 ) -> Result<Vec<Channel>> {
     let setups = select_qzss(
         nav,
@@ -350,7 +354,11 @@ pub fn build_qzss_channels(
         nav.utc_wn_t,
         leap_seconds,
     );
-    let iono = nav.iono;
+    let iono = if atmo.iono == IonoModel::Klobuchar {
+        atmo.effective_iono_params()
+    } else {
+        nav.iono
+    };
     let almanac = Almanac::default();
     let samples_per_ms = (sample_rate / 1000.0).round() as usize;
     let total_samples = (duration * sample_rate).round() as u64;
@@ -386,6 +394,7 @@ pub fn build_qzss_channels(
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         if let NavSource::Gps(nav) = &mut channel.nav {
@@ -591,6 +600,7 @@ pub fn select_glonass(
 
 /// Build the GPS LNAV encoder and C/A code for each selected satellite, and
 /// pre-compute the per-millisecond phase plan.
+#[allow(clippy::too_many_arguments)]
 pub fn build_channels(
     setups: Vec<ChannelSetup>,
     nav: &RinexNav,
@@ -599,6 +609,7 @@ pub fn build_channels(
     duration: f64,
     sample_rate: f64,
     leap_seconds: i32,
+    atmo: AtmoConfig,
 ) -> Result<Vec<Channel>> {
     let utc = UtcParams::from_header(
         nav.utc_a0,
@@ -607,7 +618,11 @@ pub fn build_channels(
         nav.utc_wn_t,
         leap_seconds,
     );
-    let iono = nav.iono;
+    let iono = if atmo.iono == IonoModel::Klobuchar {
+        atmo.effective_iono_params()
+    } else {
+        nav.iono
+    };
     let almanac = Almanac::from_sats(
         (1..=32u8)
             .map(|prn| nav.best_for_prn(prn, &start).cloned())
@@ -649,6 +664,7 @@ pub fn build_channels(
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         // Warm up the LNAV parity chain with the previous frame so a chunk
@@ -676,6 +692,7 @@ pub fn build_galileo_channels(
     max_satellites: usize,
     cn0_dbhz: f64,
     simple_clock: bool,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     let setups = select_galileo(
         nav,
@@ -747,6 +764,7 @@ pub fn build_galileo_channels(
             data_chip_parity: None,
             subcarrier: sub_b,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut data, start, path, n_ms);
@@ -772,6 +790,7 @@ pub fn build_galileo_channels(
             data_chip_parity: None,
             subcarrier: sub_c,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut pilot, start, path, n_ms);
@@ -796,6 +815,7 @@ pub fn build_galileo_e5b_channels(
     max_satellites: usize,
     cn0_dbhz: f64,
     simple_clock: bool,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     let setups = select_galileo(
         nav,
@@ -868,6 +888,7 @@ pub fn build_galileo_e5b_channels(
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut data, start, path, n_ms);
@@ -893,6 +914,7 @@ pub fn build_galileo_e5b_channels(
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut pilot, start, path, n_ms);
@@ -919,6 +941,7 @@ pub fn build_galileo_e5a_channels(
     max_satellites: usize,
     cn0_dbhz: f64,
     simple_clock: bool,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     let setups = select_galileo(
         nav,
@@ -996,6 +1019,7 @@ pub fn build_galileo_e5a_channels(
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut data, start, path, n_ms);
@@ -1021,6 +1045,7 @@ pub fn build_galileo_e5a_channels(
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut pilot, start, path, n_ms);
@@ -1046,6 +1071,7 @@ pub fn build_gps_l5_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    atmo: AtmoConfig,
 ) -> Result<Vec<Channel>> {
     let setups = select_channels(
         nav,
@@ -1120,6 +1146,7 @@ pub fn build_gps_l5_channels(
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut data, start, path, n_ms);
@@ -1145,6 +1172,7 @@ pub fn build_gps_l5_channels(
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut pilot, start, path, n_ms);
@@ -1171,6 +1199,7 @@ pub fn build_gps_l2c_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    atmo: AtmoConfig,
 ) -> Result<Vec<Channel>> {
     let setups = select_channels(
         nav,
@@ -1242,6 +1271,7 @@ pub fn build_gps_l2c_channels(
             data_chip_parity: Some(L2C_CM_SLOT_PARITY),
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut channel, start, path, n_ms);
@@ -1269,6 +1299,7 @@ pub fn build_gps_l1c_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    atmo: AtmoConfig,
 ) -> Result<Vec<Channel>> {
     let setups = select_channels(
         nav,
@@ -1352,6 +1383,7 @@ pub fn build_gps_l1c_channels(
             glonass_eph: None,
             subcarrier: data_sub,
             amplitude: data_amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut data, start, path, n_ms);
@@ -1377,6 +1409,7 @@ pub fn build_gps_l1c_channels(
             glonass_eph: None,
             subcarrier: pilot_sub,
             amplitude: pilot_amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut pilot, start, path, n_ms);
@@ -1397,6 +1430,7 @@ pub fn build_beidou_channels(
     max_satellites: usize,
     cn0_dbhz: f64,
     b3i: bool,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     let setups = select_beidou(
         nav,
@@ -1421,6 +1455,7 @@ pub fn build_beidou_channels(
         carrier,
         signal,
         b3i,
+        atmo,
     )
 }
 
@@ -1436,6 +1471,7 @@ pub fn build_beidou_b2i_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     let setups = select_beidou_b2i(
         nav,
@@ -1455,6 +1491,7 @@ pub fn build_beidou_b2i_channels(
         B2I_CARRIER,
         "B2I",
         false,
+        atmo,
     )
 }
 
@@ -1469,6 +1506,7 @@ fn build_beidou_d1_channels(
     carrier: f64,
     signal: &'static str,
     b3i: bool,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     // Almanac pages for all SV IDs, not only the selected transmitters: a
     // cold receiver uses them to decide which B1I/B2I PRNs to search.  The D1
@@ -1521,6 +1559,7 @@ fn build_beidou_d1_channels(
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut channel, start, path, n_ms);
@@ -1541,6 +1580,7 @@ pub fn build_glonass_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     build_glonass_band_channels(
         nav,
@@ -1553,6 +1593,7 @@ pub fn build_glonass_channels(
         max_satellites,
         cn0_dbhz,
         false,
+        atmo,
     )
 }
 
@@ -1569,6 +1610,7 @@ pub fn build_glonass_g2_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     build_glonass_band_channels(
         nav,
@@ -1581,6 +1623,7 @@ pub fn build_glonass_g2_channels(
         max_satellites,
         cn0_dbhz,
         true,
+        atmo,
     )
 }
 
@@ -1596,6 +1639,7 @@ fn build_glonass_band_channels(
     max_satellites: usize,
     cn0_dbhz: f64,
     g2: bool,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     let setups = select_glonass(
         nav,
@@ -1645,6 +1689,7 @@ fn build_glonass_band_channels(
             data_chip_parity: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut channel, start, path, n_ms);
@@ -1669,6 +1714,7 @@ pub fn build_beidou_b2a_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     let setups = select_beidou(
         nav,
@@ -1733,6 +1779,7 @@ pub fn build_beidou_b2a_channels(
             glonass_eph: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut data, start, path, n_ms);
@@ -1758,6 +1805,7 @@ pub fn build_beidou_b2a_channels(
             glonass_eph: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut pilot, start, path, n_ms);
@@ -1785,6 +1833,7 @@ pub fn build_beidou_b1c_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     let setups = select_beidou(
         nav,
@@ -1862,6 +1911,7 @@ pub fn build_beidou_b1c_channels(
             glonass_eph: None,
             subcarrier: Subcarrier::Boc11,
             amplitude: data_amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut data, start, path, n_ms);
@@ -1887,6 +1937,7 @@ pub fn build_beidou_b1c_channels(
             glonass_eph: None,
             subcarrier: pilot_sub,
             amplitude: pilot_amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut pilot, start, path, n_ms);
@@ -1911,6 +1962,7 @@ pub fn build_beidou_b2b_channels(
     elevation_mask_deg: f64,
     max_satellites: usize,
     cn0_dbhz: f64,
+    atmo: AtmoConfig,
 ) -> Vec<Channel> {
     let setups = select_beidou(
         nav,
@@ -1973,6 +2025,7 @@ pub fn build_beidou_b2b_channels(
             glonass_eph: None,
             subcarrier: Subcarrier::None,
             amplitude,
+            atmo,
             steps: Vec::with_capacity(n_ms),
         };
         plan_channel(&mut channel, start, path, n_ms);
@@ -2040,13 +2093,15 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
     // cores.  The step builder below stays serial: it carries the previous
     // delay and the navigation-message state.
     let geoms = plan_geometry(channel, start_abs, path, n_ms);
-    let mut prev: Option<(f64, f64)> = None; // (pseudorange delay, tx time)
-    for (k, &(delay, t_tx)) in geoms.iter().enumerate() {
-        if let Some((delay0, tx0)) = prev {
+    // (code delay, carrier delay, transmit time)
+    let mut prev: Option<(f64, f64, f64)> = None;
+    for (k, &(code_delay, carrier_delay, t_tx)) in geoms.iter().enumerate() {
+        if let Some((code_delay0, carrier_delay0, tx0)) = prev {
             // Received baseband carrier phase is -2*pi*f_c*tau, so only the
             // *change* in propagation delay produces the Doppler; the 1 ms of
             // receiver time is not added to the carrier phase.
-            let delay_delta = delay - delay0;
+            let delay_delta = code_delay - code_delay0;
+            let carrier_delta = carrier_delay - carrier_delay0;
             // Code phase is f_ca*(t - tau); over one millisecond the code
             // advances one code length minus the delay-rate contribution.
             let d_delay = 1e-3 - delay_delta;
@@ -2062,7 +2117,7 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                 (k as f64 - 1.0) * 1.0e-3 * channel.chip_rate
             };
             let code0 =
-                (epoch_chips - channel.chip_rate * delay0).rem_euclid(channel.code_len as f64);
+                (epoch_chips - channel.chip_rate * code_delay0).rem_euclid(channel.code_len as f64);
             let code_span = channel.chip_rate * d_delay;
             // The nominal capture centre is 1602 MHz for GLONASS FDMA; each
             // satellite has its own carrier, so the complex baseband also
@@ -2070,11 +2125,11 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
             // signals `baseband_offset_hz` is zero.
             let offset_phase =
                 std::f64::consts::TAU * channel.baseband_offset_hz * (k as f64 - 1.0) * 1.0e-3;
-            let phase0 = (-std::f64::consts::TAU * channel.carrier_hz * delay0
+            let phase0 = (-std::f64::consts::TAU * channel.carrier_hz * carrier_delay0
                 + offset_phase
                 + channel.carrier_phase_offset)
                 .rem_euclid(std::f64::consts::TAU);
-            let dphase = -std::f64::consts::TAU * channel.carrier_hz * delay_delta
+            let dphase = -std::f64::consts::TAU * channel.carrier_hz * carrier_delta
                 + std::f64::consts::TAU * channel.baseband_offset_hz * 1.0e-3;
             let bit_sign = match &mut channel.nav {
                 NavSource::Gps(nav) => {
@@ -2149,14 +2204,19 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                 bit_sign,
             });
         }
-        prev = Some((delay, t_tx));
+        prev = Some((code_delay, carrier_delay, t_tx));
     }
 }
 
 /// Pseudorange delay and transmit time for every millisecond boundary.
-fn plan_geometry(channel: &Channel, start_abs: f64, path: &RxPath, n_ms: usize) -> Vec<(f64, f64)> {
+fn plan_geometry(
+    channel: &Channel,
+    start_abs: f64,
+    path: &RxPath,
+    n_ms: usize,
+) -> Vec<(f64, f64, f64)> {
     let count = n_ms + 1;
-    let mut geoms = vec![(0.0, 0.0); count];
+    let mut geoms = vec![(0.0, 0.0, 0.0); count];
     let threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
@@ -2177,7 +2237,7 @@ fn plan_geometry(channel: &Channel, start_abs: f64, path: &RxPath, n_ms: usize) 
 }
 
 fn fill_geometry(
-    out: &mut [(f64, f64)],
+    out: &mut [(f64, f64, f64)],
     base: usize,
     channel: &Channel,
     start_abs: f64,
@@ -2193,7 +2253,24 @@ fn fill_geometry(
         } else {
             solve_geometry(&channel.setup.eph, rx, t_rx, (lat, lon))
         };
-        *slot = (g.delay, g.t_tx);
+        if channel.atmo.is_off() {
+            // Keep the baseline arithmetic untouched so IEEE-754 bits match.
+            *slot = (g.delay, g.delay, g.t_tx);
+        } else {
+            let (iono, tropo) = atmo_delays_s(
+                &channel.atmo,
+                lat,
+                lon,
+                alt,
+                g.az,
+                g.el,
+                t_rx.rem_euclid(604_800.0),
+                channel.carrier_hz,
+            );
+            // The ionosphere delays the code (group velocity) and advances
+            // the carrier; the troposphere delays both equally.
+            *slot = (g.delay + tropo + iono, g.delay + tropo - iono, g.t_tx);
+        }
     }
 }
 
@@ -2253,6 +2330,8 @@ pub fn truth_rows(
             } else {
                 solve_geometry(&ch.setup.eph, ecef, t.absolute(), (lat, lon))
             };
+            let (iono_s, tropo_s) =
+                atmo_delays_s(&ch.atmo, lat, lon, alt, g.az, g.el, t.tow, ch.carrier_hz);
             rows.push(TruthRow {
                 elapsed_s: elapsed,
                 utc: utc.clone(),
@@ -2272,9 +2351,8 @@ pub fn truth_rows(
                 range_rate_mps: g.range_rate,
                 doppler_hz: doppler_from_delay_rate_at(ch.carrier_hz, g.delay_rate),
                 cn0_dbhz: ch.setup.cn0_dbhz,
-                // No ionospheric/tropospheric delay is modelled yet.
-                iono_m: 0.0,
-                tropo_m: 0.0,
+                iono_m: iono_s * gnss_core::coords::C,
+                tropo_m: tropo_s * gnss_core::coords::C,
             });
         }
     }
@@ -2310,7 +2388,19 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let nav = RinexNav::parse_str(SAMPLE_RINEX).unwrap();
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        build_gps_l5_channels(&nav, start, &path, 0.005, 20_460_000.0, 18, -90.0, 1, 45.0).unwrap()
+        build_gps_l5_channels(
+            &nav,
+            start,
+            &path,
+            0.005,
+            20_460_000.0,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -2332,13 +2422,22 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             doppler: doppler_from_delay_rate_at(gnss_core::rinex::F_L1, g.delay_rate),
             cn0_dbhz: 45.0,
         };
-        let channels =
-            build_channels(vec![setup], &nav, start, &path, 2.0, 1_023_000.0, 18).unwrap();
+        let channels = build_channels(
+            vec![setup],
+            &nav,
+            start,
+            &path,
+            2.0,
+            1_023_000.0,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
         let channel = &channels[0];
         let n_ms = 2_000;
         let start_abs = start.absolute();
         let parallel = plan_geometry(channel, start_abs, &path, n_ms);
-        let mut serial = vec![(0.0, 0.0); n_ms + 1];
+        let mut serial = vec![(0.0, 0.0, 0.0); n_ms + 1];
         fill_geometry(&mut serial, 0, channel, start_abs, &path);
         assert_eq!(parallel, serial);
     }
@@ -2399,6 +2498,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             -90.0,
             1,
             45.0,
+            AtmoConfig::default(),
         )
         .unwrap();
         let toe = channels[0].setup.eph.toe.tow;
@@ -2483,6 +2583,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             1,
             45.0,
             false,
+            AtmoConfig::default(),
         )
     }
 
@@ -2578,14 +2679,38 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let nav = RinexNav::parse_str(SAMPLE_RINEX).unwrap();
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        build_gps_l2c_channels(&nav, start, &path, 0.005, 2_046_000.0, 18, -90.0, 1, 45.0).unwrap()
+        build_gps_l2c_channels(
+            &nav,
+            start,
+            &path,
+            0.005,
+            2_046_000.0,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        )
+        .unwrap()
     }
 
     fn l1c_channels(sample_rate: f64) -> Vec<Channel> {
         let nav = RinexNav::parse_str(SAMPLE_RINEX).unwrap();
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        build_gps_l1c_channels(&nav, start, &path, 0.02, sample_rate, 18, -90.0, 1, 45.0).unwrap()
+        build_gps_l1c_channels(
+            &nav,
+            start,
+            &path,
+            0.02,
+            sample_rate,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -2754,7 +2879,17 @@ C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
         let nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
         let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        build_beidou_b2a_channels(&nav, start, &path, 0.010, 20_460_000.0, -90.0, 1, 45.0)
+        build_beidou_b2a_channels(
+            &nav,
+            start,
+            &path,
+            0.010,
+            20_460_000.0,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        )
     }
 
     #[test]
@@ -2811,7 +2946,18 @@ C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
         let nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
         let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        build_beidou_b2b_channels(&nav, start, &path, 0.010, 20_460_000.0, 18, -90.0, 1, 45.0)
+        build_beidou_b2b_channels(
+            &nav,
+            start,
+            &path,
+            0.010,
+            20_460_000.0,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        )
     }
 
     #[test]
@@ -2891,7 +3037,18 @@ C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
         let nav = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
         let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        build_beidou_b1c_channels(&nav, start, &path, 0.010, sample_rate, 18, -90.0, 1, 45.0)
+        build_beidou_b1c_channels(
+            &nav,
+            start,
+            &path,
+            0.010,
+            sample_rate,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        )
     }
 
     #[test]
@@ -3007,7 +3164,18 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
         let nav = RinexNav::parse_str(SAMPLE_RINEX_GLO).unwrap();
         let start = gnss_core::time::utc_str_to_gps("2024-01-10T23:45:00Z", 18).unwrap();
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        build_glonass_channels(&nav, start, &path, 0.01, 10_000_000.0, 18, -90.0, 4, 45.0)
+        build_glonass_channels(
+            &nav,
+            start,
+            &path,
+            0.01,
+            10_000_000.0,
+            18,
+            -90.0,
+            4,
+            45.0,
+            AtmoConfig::default(),
+        )
     }
 
     #[test]
@@ -3053,8 +3221,18 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
         let nav = RinexNav::parse_str(SAMPLE_RINEX_GLO).unwrap();
         let start = gnss_core::time::utc_str_to_gps("2024-01-10T23:45:00Z", 18).unwrap();
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        let channels =
-            build_glonass_g2_channels(&nav, start, &path, 0.01, 10_000_000.0, 18, -90.0, 4, 45.0);
+        let channels = build_glonass_g2_channels(
+            &nav,
+            start,
+            &path,
+            0.01,
+            10_000_000.0,
+            18,
+            -90.0,
+            4,
+            45.0,
+            AtmoConfig::default(),
+        );
         assert_eq!(channels.len(), 1);
         let ch = &channels[0];
         assert_eq!(ch.system, GnssSystem::Glonass);
@@ -3081,8 +3259,17 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
         nav.beidou.push(bds2);
         let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        let channels =
-            build_beidou_b2i_channels(&nav, start, &path, 0.010, 4_092_000.0, -90.0, 1, 45.0);
+        let channels = build_beidou_b2i_channels(
+            &nav,
+            start,
+            &path,
+            0.010,
+            4_092_000.0,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        );
         assert_eq!(channels.len(), 1);
         let ch = &channels[0];
         assert_eq!(ch.setup.prn, 8);
@@ -3098,5 +3285,172 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
         assert_eq!(rows[0].signal, "B2I");
         let expected_dop = -B2I_CARRIER * rows[0].range_rate_mps / gnss_core::coords::C;
         assert!((rows[0].doppler_hz - expected_dop).abs() < 40.0);
+    }
+
+    fn gps_channel_at(atmo: AtmoConfig, start: GpsTime) -> (Channel, RxPath) {
+        let nav = RinexNav::parse_str(SAMPLE_RINEX).unwrap();
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let eph = nav.best_for_prn(1, &start).unwrap().clone();
+        let rx = gnss_core::coords::lla_to_ecef(31.2304, 121.4737, 10.0);
+        let g = solve_geometry(&eph, rx, start.absolute(), (31.2304, 121.4737));
+        let setup = ChannelSetup {
+            prn: 1,
+            eph,
+            az: g.az,
+            el: g.el,
+            range: g.range,
+            range_rate: g.range_rate,
+            doppler: doppler_from_delay_rate_at(gnss_core::rinex::F_L1, g.delay_rate),
+            cn0_dbhz: 45.0,
+        };
+        let channels =
+            build_channels(vec![setup], &nav, start, &path, 0.02, 5_000_000.0, 18, atmo).unwrap();
+        (channels.into_iter().next().unwrap(), path)
+    }
+
+    fn steps_equal(a: &[MsStep], b: &[MsStep]) -> bool {
+        a.len() == b.len()
+            && a.iter().zip(b).all(|(x, y)| {
+                x.code0.to_bits() == y.code0.to_bits()
+                    && x.code_span.to_bits() == y.code_span.to_bits()
+                    && x.phase0.to_bits() == y.phase0.to_bits()
+                    && x.dphase.to_bits() == y.dphase.to_bits()
+                    && x.bit_sign.to_bits() == y.bit_sign.to_bits()
+            })
+    }
+
+    #[test]
+    fn disabled_atmosphere_is_bit_identical() {
+        let start = from_gps_civil(2022, 1, 1, 4, 56, 0.0);
+        let (default_off, _) = gps_channel_at(AtmoConfig::default(), start);
+        let with_params = AtmoConfig {
+            iono: IonoModel::Off,
+            tropo: gnss_core::atmo::TropoModel::Off,
+            iono_params: gnss_core::rinex::IonoParams::default_daytime(),
+        };
+        let (explicit_off, _) = gps_channel_at(with_params, start);
+        assert!(steps_equal(&default_off.steps, &explicit_off.steps));
+    }
+
+    #[test]
+    fn klobuchar_delays_code_and_advances_carrier() {
+        let start = from_gps_civil(2022, 1, 1, 4, 56, 0.0);
+        let (channel, path) = gps_channel_at(
+            AtmoConfig {
+                iono: IonoModel::Klobuchar,
+                tropo: gnss_core::atmo::TropoModel::Off,
+                iono_params: gnss_core::rinex::IonoParams::default(),
+            },
+            start,
+        );
+        let geoms = plan_geometry(&channel, start.absolute(), &path, 2);
+        let (lat, lon, alt) = path.lla_at(0.0);
+        let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+        let g = solve_geometry(&channel.setup.eph, rx, start.absolute(), (lat, lon));
+        let (iono, tropo) = atmo_delays_s(
+            &channel.atmo,
+            lat,
+            lon,
+            alt,
+            g.az,
+            g.el,
+            start.absolute().rem_euclid(604_800.0),
+            channel.carrier_hz,
+        );
+        assert!(iono > 0.0);
+        assert_eq!(tropo, 0.0);
+        assert_eq!(geoms[0].0, g.delay + tropo + iono);
+        assert_eq!(geoms[0].1, g.delay + tropo - iono);
+        assert!(geoms[0].0 > geoms[0].1);
+    }
+
+    #[test]
+    fn saastamoinen_shifts_code_and_carrier_identically() {
+        let start = from_gps_civil(2022, 1, 1, 4, 56, 0.0);
+        let (channel, path) = gps_channel_at(
+            AtmoConfig {
+                iono: IonoModel::Off,
+                tropo: gnss_core::atmo::TropoModel::Saastamoinen,
+                iono_params: gnss_core::rinex::IonoParams::default(),
+            },
+            start,
+        );
+        let geoms = plan_geometry(&channel, start.absolute(), &path, 2);
+        let (lat, lon, alt) = path.lla_at(0.0);
+        let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+        let g = solve_geometry(&channel.setup.eph, rx, start.absolute(), (lat, lon));
+        let (iono, tropo) = atmo_delays_s(
+            &channel.atmo,
+            lat,
+            lon,
+            alt,
+            g.az,
+            g.el,
+            start.absolute().rem_euclid(604_800.0),
+            channel.carrier_hz,
+        );
+        assert_eq!(iono, 0.0);
+        assert!(tropo > 0.0);
+        assert_eq!(geoms[0].0, g.delay + tropo + iono);
+        assert_eq!(geoms[0].1, g.delay + tropo - iono);
+        assert_eq!(geoms[0].0, geoms[0].1);
+        assert!(geoms[0].0 > g.delay);
+    }
+
+    #[test]
+    fn atmosphere_is_reported_in_truth_rows() {
+        let start = from_gps_civil(2022, 1, 1, 4, 56, 0.0);
+        let (channel, path) = gps_channel_at(
+            AtmoConfig {
+                iono: IonoModel::Klobuchar,
+                tropo: gnss_core::atmo::TropoModel::Saastamoinen,
+                iono_params: gnss_core::rinex::IonoParams::default(),
+            },
+            start,
+        );
+        let rows = truth_rows(&[channel], start, 0.2, &path, 0.1, 18);
+        assert_eq!(rows.len(), 3);
+        for r in &rows {
+            assert!(r.iono_m > 0.0 && r.iono_m < 100.0, "iono_m {}", r.iono_m);
+            assert!(
+                r.tropo_m > 1.0 && r.tropo_m < 500.0,
+                "tropo_m {}",
+                r.tropo_m
+            );
+        }
+    }
+
+    #[test]
+    fn klobuchar_broadcasts_effective_params_in_sf4_page18() {
+        use gnss_core::lnav::decode_subframe;
+
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        // GPS LNAV SF4 page 18 occurs when (frame_index + prn) % 25 == 17.
+        let (mut channel, _) = gps_channel_at(
+            AtmoConfig {
+                iono: IonoModel::Klobuchar,
+                tropo: gnss_core::atmo::TropoModel::Off,
+                iono_params: gnss_core::rinex::IonoParams::default(),
+            },
+            start,
+        );
+        let NavSource::Gps(nav) = &mut channel.nav else {
+            panic!("expected GPS LNAV");
+        };
+        let sf4_start = 2190.0 * 604_800.0 + 480.0 + 18.0;
+        let mut bits = [0u8; gnss_core::lnav::BITS_PER_SUBFRAME];
+        for (i, bit) in bits.iter_mut().enumerate() {
+            *bit = nav.bit_at(sf4_start + i as f64 * 0.02);
+        }
+        let w = decode_subframe(&bits).unwrap();
+        let alpha0 = (((w[2] >> 8) & 0xFF) as i32) as f64;
+        let alpha0 = if (alpha0 as i32) & 0x80 != 0 {
+            (alpha0 as i32 - 256) as f64
+        } else {
+            alpha0
+        } * 2f64.powi(-30);
+        let expected = gnss_core::rinex::IonoParams::default_daytime().alpha[0];
+        assert!((alpha0 - expected).abs() < 2f64.powi(-30));
+        assert_ne!(alpha0, 0.0);
     }
 }

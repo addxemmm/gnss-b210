@@ -4,6 +4,7 @@
 //! This is the clean-room core. It intentionally does not depend on UHD;
 //! the transmitter is a separate C++ process.
 
+pub mod atmo;
 pub mod b1c_codes;
 pub mod b2a_codes;
 pub mod b2b_codes;
@@ -35,6 +36,9 @@ pub mod orbit;
 pub mod rinex;
 pub mod time;
 
+pub use atmo::{
+    atmo_delays_s, klobuchar_delay_s, saastamoinen_delay_s, AtmoConfig, IonoModel, TropoModel,
+};
 pub use b1c_codes::{
     b1c_code, b1c_code_bits, b1c_pilot_secondary, B1C_CARRIER, B1C_CHIPS, B1C_CHIP_RATE,
     B1C_CODE_PERIOD, B1C_MIN_SAMPLE_RATE, B1C_SECONDARY_CHIPS, B1C_SECONDARY_CHIP_SECONDS,

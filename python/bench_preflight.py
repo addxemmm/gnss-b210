@@ -173,6 +173,21 @@ def run_preflight(
         )
     )
 
+    rc, out = runners.remote("lsusb -t 2>&1 | grep -c 'Class=Vendor Specific Class.*5000M'")
+    count = out.strip().splitlines()[-1] if out.strip() else "0"
+    usb3_ok = rc == 0 and count.isdigit() and int(count) >= 1
+    checks.append(
+        _check(
+            "usb3_5000m",
+            usb3_ok,
+            f"B210 USB 3.0 5000M ({count} interface(s))"
+            if usb3_ok
+            else "B210 not enumerated at USB 3.0 5000M (check lsusb -t)",
+            "re-seat the B210 USB 3.0 cable onto a motherboard SuperSpeed (5000M) "
+            "port; USB 2.0 480M cannot sustain 20.46/25 Msps",
+        )
+    )
+
     rc, out = runners.remote("pgrep -a gnss-tx || true")
     running = [line for line in out.splitlines() if "gnss-tx" in line]
     checks.append(

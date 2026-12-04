@@ -21,6 +21,7 @@ scripts/validate_iq.sh /tmp/val/b3i/rf.iq BDS_B3I 20460000 \
 ```
 
 - **PASS 条件**：`gnss-sdr` 返回 0、存在至少 1 个 PVT、最终历元及最新 TOW 历元 3D 误差均在 `--tolerance-m`（默认 100 m）以内。
+- **10 m 内高精度 A/B 判读注意（`M15-1` 发现）**：`scripts/validate_iq.sh` 从 GNSS-SDR INFO 日志解析经度时仅保留 3 位小数（如 `116.407` vs 真值 `116.4074`，在 39.9°N 固定制造 `E −34.2 m` 量化伪影）；比较大气模型开关等亚 10 米误差收敛时，应直接从控制台 6 位小数 PVT 行或 `PVT.dump` 重算 ENU（脚本 PASS/FAIL 结论仍有效）。
 - **自检信号**（`GPS_L1C`、`BDS_B1C`、`BDS_B2A`、`BDS_B2B`、`QZSS_L1CA`）：GNSS-SDR 0.0.19 无接收链，脚本明确返回 `SELF-CHECK ONLY`（退出码 2/3），改为跑 `cargo test -p gnss-core`。
 
 ---

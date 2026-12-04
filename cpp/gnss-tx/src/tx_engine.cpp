@@ -272,12 +272,17 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
         std::cout << "[control] watching " << opts_.control_file << " (gain=<dB>)\n";
     }
 
-    // Ask for a real-time scheduling priority for this thread.  This is best
-    // effort: without CAP_SYS_NICE (or a realtime-capable kernel config) UHD
-    // returns false and streaming continues at normal priority.
-    const bool rt_ok = uhd::set_thread_priority_safe(1.0F, true);
-    std::cout << "thread:   realtime priority "
-              << (rt_ok ? "enabled" : "unavailable (normal priority)") << "\n";
+    // Real-time scheduling is opt-in.  SCHED_FIFO with a high priority on a
+    // shared board starves the USB/kernel threads that feed the TX stream, so
+    // the default is normal priority.  When requested, 0.5F asks UHD for a
+    // moderate RT priority instead of pinning the thread at 99.
+    if (opts_.realtime_priority) {
+        const bool rt_ok = uhd::set_thread_priority_safe(0.5F, true);
+        std::cout << "thread:   realtime priority "
+                  << (rt_ok ? "enabled" : "unavailable (normal priority)") << "\n";
+    } else {
+        std::cout << "thread:   normal priority (pass --realtime to request UHD RT)\n";
+    }
 
     TxStats stats;
     std::uint64_t sent_total = 0;

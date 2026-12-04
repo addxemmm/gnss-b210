@@ -15,6 +15,7 @@ class FakeRunners:
             "doctor": (0, "doctor: OK"),
             "fpga": (0, bench_preflight.FPGA_MD5),
             "uhd": (0, "1"),
+            "lsusb": (0, "5"),
             "no_tx": (0, ""),
             "shm": (0, "15.90"),
         }
@@ -30,6 +31,8 @@ class FakeRunners:
             return self.responses["fpga"]
         if "uhd_find_devices" in command:
             return self.responses["uhd"]
+        if "lsusb -t" in command:
+            return self.responses["lsusb"]
         if "gnss-tx" in command:
             return self.responses["no_tx"]
         if "/dev/shm" in command:
@@ -58,6 +61,7 @@ def test_all_green_report(tmp_path: Path):
         "doctor",
         "fpga_md5",
         "uhd_device",
+        "usb3_5000m",
         "no_tx",
         "shm_free",
         "ub482_com5",
@@ -65,6 +69,15 @@ def test_all_green_report(tmp_path: Path):
         "mi10_adb",
     }
     assert ids["fpga_md5"]["ok"] is True
+
+
+def test_usb2_downgrade_is_blocking():
+    report = bench_preflight.run_preflight(FakeRunners(lsusb=(1, "0")))
+    assert report["ok"] is False
+    assert "usb3_5000m" in report["blocking"]
+    check = next(c for c in report["checks"] if c["id"] == "usb3_5000m")
+    assert check["ok"] is False
+    assert "5000M" in check["advice"]
 
 
 def test_fpga_mismatch_is_blocking():

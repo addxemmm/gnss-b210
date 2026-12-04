@@ -31,5 +31,8 @@ chmod 440 "$SUDOERS"
 visudo -cf "$SUDOERS"
 
 systemctl daemon-reload
-systemctl enable --now gnss-web
+systemctl enable gnss-web
+# Restart unconditionally: `enable --now` leaves an already-running unit with
+# the old MainPID (and old limits/capabilities) after the unit file changed.
+systemctl restart gnss-web
 systemctl --no-pager --full status gnss-web || true

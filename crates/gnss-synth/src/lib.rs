@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
+use gnss_core::atmo::{AtmoConfig, IonoModel, TropoModel};
 use gnss_core::rinex::RinexNav;
 use gnss_core::time::GpsTime;
 use serde_json::json;
@@ -102,6 +103,10 @@ pub struct SimConfig {
     /// receiver avoid front-end saturation without external attenuators.
     pub digital_atten_db: f64,
     pub leap_seconds: i32,
+    /// Optional ionospheric delay model (default off).
+    pub iono_model: IonoModel,
+    /// Optional tropospheric delay model (default off).
+    pub tropo_model: TropoModel,
     /// Optional closed-open `[start_s, end_s)` RF outage windows.
     pub outage_windows: Vec<OutageWindow>,
 }
@@ -189,6 +194,21 @@ fn metadata_labels(cfg: &SimConfig, has_gps: bool) -> (&'static str, &'static st
         ("Galileo", "E1")
     } else {
         ("GPS", "L1 C/A")
+    }
+}
+
+/// Ionospheric coefficients advertised in the manifest: the active broadcast
+/// set, or zeros when the model is disabled.
+fn params_for_manifest(cfg: &SimConfig) -> gnss_core::rinex::IonoParams {
+    if cfg.iono_model == IonoModel::Klobuchar {
+        AtmoConfig {
+            iono: cfg.iono_model,
+            tropo: cfg.tropo_model,
+            iono_params: cfg.nav.iono,
+        }
+        .effective_iono_params()
+    } else {
+        gnss_core::rinex::IonoParams::default()
     }
 }
 
@@ -373,6 +393,12 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         }
     };
 
+    let atmo = AtmoConfig {
+        iono: cfg.iono_model,
+        tropo: cfg.tropo_model,
+        iono_params: cfg.nav.iono,
+    };
+
     progress("planning per-ms signal phases", 0.02);
     let mut channels = build_channels(
         gps_setups,
@@ -382,6 +408,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         cfg.duration,
         cfg.sample_rate,
         cfg.leap_seconds,
+        atmo,
     )?;
     if cfg.qzss {
         progress("adding QZSS L1 C/A channels", 0.05);
@@ -396,6 +423,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.max_satellites,
             cfg.cn0_dbhz,
             cfg.qzss_ignore_health,
+            atmo,
         )?;
         if qzss.is_empty() {
             bail!(
@@ -417,6 +445,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.max_satellites,
             cfg.cn0_dbhz,
+            atmo,
         )?;
         if l1c.is_empty() {
             bail!(
@@ -438,6 +467,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.max_satellites,
             cfg.cn0_dbhz,
+            atmo,
         )?;
         if l5.is_empty() {
             bail!(
@@ -459,6 +489,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.max_satellites,
             cfg.cn0_dbhz,
+            atmo,
         )?;
         if l2c.is_empty() {
             bail!(
@@ -481,6 +512,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.galileo_max_satellites,
             cfg.cn0_dbhz,
             cfg.gal_simple_clock,
+            atmo,
         );
         channels.extend(gal);
     }
@@ -497,6 +529,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.galileo_max_satellites,
             cfg.cn0_dbhz,
             cfg.gal_simple_clock,
+            atmo,
         );
         if gal.is_empty() {
             bail!(
@@ -519,6 +552,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.galileo_max_satellites,
             cfg.cn0_dbhz,
             cfg.gal_simple_clock,
+            atmo,
         );
         if gal.is_empty() {
             bail!(
@@ -541,6 +575,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.beidou_max_satellites,
             cfg.cn0_dbhz,
             cfg.beidou_b3i,
+            atmo,
         );
         if bds.is_empty() {
             bail!(
@@ -561,6 +596,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.beidou_max_satellites,
             cfg.cn0_dbhz,
+            atmo,
         );
         if bds.is_empty() {
             bail!(
@@ -581,6 +617,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.beidou_max_satellites,
             cfg.cn0_dbhz,
+            atmo,
         );
         if bds.is_empty() {
             bail!(
@@ -602,6 +639,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.beidou_max_satellites,
             cfg.cn0_dbhz,
+            atmo,
         );
         if bds.is_empty() {
             bail!(
@@ -623,6 +661,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.beidou_max_satellites,
             cfg.cn0_dbhz,
+            atmo,
         );
         if bds.is_empty() {
             bail!(
@@ -644,6 +683,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.max_satellites,
             cfg.cn0_dbhz,
+            atmo,
         );
         if glo.is_empty() {
             bail!(
@@ -665,6 +705,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.elevation_mask_deg,
             cfg.max_satellites,
             cfg.cn0_dbhz,
+            atmo,
         );
         if glo.is_empty() {
             bail!(
@@ -779,6 +820,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     let (lat, lon, alt) = cfg.rx.start_lla();
+    let manifest_iono = params_for_manifest(cfg);
     let manifest = json!({
         "schema": "gnss-sim/manifest/v1",
         "generator": {
@@ -839,6 +881,12 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "milliseconds": n_ms,
             "truth_interval_s": 0.1
         },
+        "atmosphere": {
+            "iono": cfg.iono_model.as_str(),
+            "tropo": cfg.tropo_model.as_str(),
+            "iono_alpha": manifest_iono.alpha,
+            "iono_beta": manifest_iono.beta
+        },
         "satellites": sat_summaries.iter().map(|s| json!({
             "system": s.system,
             "signal": s.signal,
@@ -885,8 +933,14 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             "ephemeris": "broadcast (IS-GPS-200 Table 20-IV; GLONASS PZ-90 state vector with RK4)",
             "satellite_clock": "af0/af1/af2 + relativistic + TGD (GPS); -tau_n + gamma*dt (GLONASS)",
             "sagnac": true,
-            "ionosphere": "none (0 m)",
-            "troposphere": "none (0 m)",
+            "ionosphere": match cfg.iono_model {
+                IonoModel::Off => "none (0 m)",
+                IonoModel::Klobuchar => "Klobuchar (IS-GPS-200, broadcast alpha/beta scaled by carrier)",
+            },
+            "troposphere": match cfg.tropo_model {
+                TropoModel::Off => "none (0 m)",
+                TropoModel::Saastamoinen => "Saastamoinen (standard atmosphere, 70% RH)",
+            },
             "multipath": "none",
             "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); GPS CNAV-2 subframes 2-3 (L1C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B2I/B3I); BeiDou B-CNAV1 subframes 2-3 with BCH/LDPC/CRC (B1C); BeiDou B-CNAV2 MT10/11/30-34/40 (B2a); BeiDou B-CNAV3 MT10/30/40 (B2b); GLONASS GNAV strings 1-5 (G1/G2, almanac 6-15 zero-filled)"
         }
@@ -995,7 +1049,17 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         // the per-ms interpolation boundary.
         let fs = 1_023_000.0;
         let duration = 0.002;
-        let channels = build_channels(vec![setup], &nav, start, &path, duration, fs, 18).unwrap();
+        let channels = build_channels(
+            vec![setup],
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
         assert_eq!(channels.len(), 1);
         assert_eq!(channels[0].steps.len(), 2);
         let total = (duration * fs).round() as u64;
@@ -1071,8 +1135,17 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let (nav, setup) = sample_setup();
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        let channels =
-            build_channels(vec![setup], &nav, start, &path, 0.01, 5_000_000.0, 18).unwrap();
+        let channels = build_channels(
+            vec![setup],
+            &nav,
+            start,
+            &path,
+            0.01,
+            5_000_000.0,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
         let ch = &channels[0];
         let st = &ch.steps[0];
 
@@ -1103,8 +1176,17 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let (nav, setup) = sample_setup();
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        let mut channels =
-            build_channels(vec![setup], &nav, start, &path, 0.010, 5_000_000.0, 18).unwrap();
+        let mut channels = build_channels(
+            vec![setup],
+            &nav,
+            start,
+            &path,
+            0.010,
+            5_000_000.0,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
         let ch = &mut channels[0];
         ch.code = vec![1i8; 1023];
         ch.amplitude = 10.0;
@@ -1154,8 +1236,19 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 20_460_000.0;
         let duration = 0.002;
-        let channels =
-            build_gps_l5_channels(&nav, start, &path, duration, fs, 18, -90.0, 1, 45.0).unwrap();
+        let channels = build_gps_l5_channels(
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        )
+        .unwrap();
         assert_eq!(channels.len(), 2);
         let total = (duration * fs).round() as u64;
         let file = std::env::temp_dir().join("gnss_synth_l5_iq_test.bin");
@@ -1204,8 +1297,17 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let (nav, setup) = sample_setup();
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
-        let channels =
-            build_channels(vec![setup], &nav, start, &path, 0.3, 1_023_000.0, 18).unwrap();
+        let channels = build_channels(
+            vec![setup],
+            &nav,
+            start,
+            &path,
+            0.3,
+            1_023_000.0,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
         let rows = truth_rows(&channels, start, 0.3, &path, 0.1, 18);
         assert_eq!(rows.len(), 4);
         for r in &rows {
@@ -1278,6 +1380,8 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             agc_target_rms: 3000.0,
             digital_atten_db: 0.0,
             leap_seconds: 18,
+            iono_model: gnss_core::atmo::IonoModel::Off,
+            tropo_model: gnss_core::atmo::TropoModel::Off,
             outage_windows: Vec::new(),
         };
         let err = run(&cfg, |_, _| {}).unwrap_err();
@@ -1290,9 +1394,18 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 2_046_000.0;
-        let mut ch = build_channels(vec![setup], &nav, start, &path, 0.002, fs, 18)
-            .unwrap()
-            .remove(0);
+        let mut ch = build_channels(
+            vec![setup],
+            &nav,
+            start,
+            &path,
+            0.002,
+            fs,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap()
+        .remove(0);
         // Flat code, flat carrier, and a negative data sign on even slots.
         ch.code = vec![1i8; 1023];
         ch.code_len = 1023;
@@ -1354,8 +1467,19 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 5_000_000.0;
         let duration = 0.002;
-        let channels =
-            build_gps_l1c_channels(&nav, start, &path, duration, fs, 18, -90.0, 1, 45.0).unwrap();
+        let channels = build_gps_l1c_channels(
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        )
+        .unwrap();
         assert_eq!(channels.len(), 2);
         let total = (duration * fs).round() as u64;
         let file = std::env::temp_dir().join("gnss_synth_l1c_iq_test.bin");
@@ -1419,8 +1543,19 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 20_460_000.0;
-        let mut channels =
-            build_gps_l1c_channels(&nav, start, &path, 0.001, fs, 18, -90.0, 1, 45.0).unwrap();
+        let mut channels = build_gps_l1c_channels(
+            &nav,
+            start,
+            &path,
+            0.001,
+            fs,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        )
+        .unwrap();
         let mut pilot = channels.remove(1);
         assert_eq!(pilot.subcarrier, crate::plan::Subcarrier::Tmboc);
         pilot.code = vec![1i8; pilot.code_len];
@@ -1462,8 +1597,19 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 2_046_000.0;
         let duration = 0.020;
-        let channels =
-            build_gps_l2c_channels(&nav, start, &path, duration, fs, 18, -90.0, 1, 45.0).unwrap();
+        let channels = build_gps_l2c_channels(
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        )
+        .unwrap();
         assert_eq!(channels.len(), 1);
         let total = (duration * fs).round() as u64;
         let file = std::env::temp_dir().join("gnss_synth_l2c_iq_test.bin");
@@ -1521,10 +1667,31 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let fs = 20_460_000.0;
         let bds = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
         let bstart = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
-        let mut b1i = build_beidou_channels(&bds, bstart, &path, 0.04, fs, -90.0, 1, 45.0, false);
+        let mut b1i = build_beidou_channels(
+            &bds,
+            bstart,
+            &path,
+            0.04,
+            fs,
+            -90.0,
+            1,
+            45.0,
+            false,
+            AtmoConfig::default(),
+        );
         let (gnav, setup) = sample_setup();
         let gstart = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
-        let mut gps = build_channels(vec![setup], &gnav, gstart, &path, 0.04, fs, 18).unwrap();
+        let mut gps = build_channels(
+            vec![setup],
+            &gnav,
+            gstart,
+            &path,
+            0.04,
+            fs,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
         assert!(!b1i.is_empty() && !gps.is_empty());
 
         for (channel, offset, start) in [
@@ -1684,10 +1851,31 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let spm = (fs / 1000.0) as usize;
         let bds = RinexNav::parse_str(SAMPLE_RINEX_BDS).unwrap();
         let bstart = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
-        let mut b1i = build_beidou_channels(&bds, bstart, &path, 0.01, fs, -90.0, 1, 45.0, false);
+        let mut b1i = build_beidou_channels(
+            &bds,
+            bstart,
+            &path,
+            0.01,
+            fs,
+            -90.0,
+            1,
+            45.0,
+            false,
+            AtmoConfig::default(),
+        );
         let (gnav, setup) = sample_setup();
         let gstart = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
-        let mut gps = build_channels(vec![setup], &gnav, gstart, &path, 0.01, fs, 18).unwrap();
+        let mut gps = build_channels(
+            vec![setup],
+            &gnav,
+            gstart,
+            &path,
+            0.01,
+            fs,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
         let n_ms = b1i[0].steps.len();
         replan_with_baseband_offset(&mut b1i[0], -7_161_000.0, bstart, &path, n_ms);
         let n_ms_gps = gps[0].steps.len();
@@ -1789,7 +1977,17 @@ E02 2022 01 01 00 00 00 1.234000000000E-04 0.000000000000E+00 0.000000000000E+00
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 20_460_000.0;
         let duration = 0.002;
-        let channels = build_beidou_b2a_channels(&nav, start, &path, duration, fs, -90.0, 1, 45.0);
+        let channels = build_beidou_b2a_channels(
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        );
         assert_eq!(channels.len(), 2);
         let total = (duration * fs).round() as u64;
         correlation_peak(&channels, total, fs, 20_460, "gnss_synth_b2a_iq_test.bin");
@@ -1803,8 +2001,18 @@ E02 2022 01 01 00 00 00 1.234000000000E-04 0.000000000000E+00 0.000000000000E+00
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 5_000_000.0;
         let duration = 0.002;
-        let channels =
-            build_beidou_b1c_channels(&nav_bds, start, &path, duration, fs, 18, -90.0, 1, 45.0);
+        let channels = build_beidou_b1c_channels(
+            &nav_bds,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        );
         assert_eq!(channels.len(), 2);
         let total = (duration * fs).round() as u64;
         let file = std::env::temp_dir().join("gnss_synth_b1c_iq_test.bin");
@@ -1861,8 +2069,18 @@ E02 2022 01 01 00 00 00 1.234000000000E-04 0.000000000000E+00 0.000000000000E+00
         let start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 20_460_000.0;
-        let mut channels =
-            build_beidou_b1c_channels(&nav, start, &path, 0.001, fs, 18, -90.0, 1, 45.0);
+        let mut channels = build_beidou_b1c_channels(
+            &nav,
+            start,
+            &path,
+            0.001,
+            fs,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        );
         let mut pilot = channels.remove(1);
         assert_eq!(pilot.subcarrier, crate::plan::Subcarrier::Qmboc);
         pilot.code = vec![1i8; pilot.code_len];
@@ -1911,8 +2129,18 @@ E02 2022 01 01 00 00 00 1.234000000000E-04 0.000000000000E+00 0.000000000000E+00
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 20_460_000.0;
         let duration = 0.002;
-        let channels =
-            build_beidou_b2b_channels(&nav, start, &path, duration, fs, 18, -90.0, 1, 45.0);
+        let channels = build_beidou_b2b_channels(
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        );
         assert_eq!(channels.len(), 1);
         let total = (duration * fs).round() as u64;
         correlation_peak(&channels, total, fs, 20_460, "gnss_synth_b2b_iq_test.bin");
@@ -1937,7 +2165,18 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 10_000_000.0;
         let duration = 0.002;
-        let channels = build_glonass_channels(&nav, start, &path, duration, fs, 18, -90.0, 1, 45.0);
+        let channels = build_glonass_channels(
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        );
         assert_eq!(channels.len(), 1);
         let total = (duration * fs).round() as u64;
         correlation_peak(&channels, total, fs, 10_000, "gnss_synth_glo_iq_test.bin");
@@ -1995,6 +2234,8 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
             agc_target_rms: 3000.0,
             digital_atten_db: 0.0,
             leap_seconds: 18,
+            iono_model: gnss_core::atmo::IonoModel::Off,
+            tropo_model: gnss_core::atmo::TropoModel::Off,
             outage_windows: Vec::new(),
         }
     }
@@ -2026,6 +2267,49 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
         assert_eq!(meta["global"]["gnss:constellation"], "GLONASS");
         assert_eq!(meta["global"]["gnss:signal"], "G1 C/A");
         let _ = std::fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn atmosphere_manifest_and_truth_follow_the_models() {
+        let (nav, _) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let out_off = std::env::temp_dir().join("gnss_synth_atmo_off");
+        let out_on = std::env::temp_dir().join("gnss_synth_atmo_on");
+        let _ = std::fs::remove_dir_all(&out_off);
+        let _ = std::fs::remove_dir_all(&out_on);
+
+        let cfg_off = base_cfg(nav.clone(), start, "2022-01-01T00:00:00Z", out_off.clone());
+        let off = run(&cfg_off, |_, _| {}).unwrap();
+        let m_off: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&off.manifest_path).unwrap()).unwrap();
+        assert_eq!(m_off["atmosphere"]["iono"], "off");
+        assert_eq!(m_off["atmosphere"]["tropo"], "off");
+        assert_eq!(m_off["atmosphere"]["iono_alpha"][0], 0.0);
+        assert_eq!(m_off["atmosphere"]["iono_beta"][0], 0.0);
+        let truth_off = std::fs::read_to_string(&off.truth_path).unwrap();
+        assert!(truth_off.lines().skip(1).all(|l| l.ends_with(",0.0,0.0")));
+
+        let mut cfg_on = base_cfg(nav, start, "2022-01-01T00:00:00Z", out_on.clone());
+        cfg_on.iono_model = gnss_core::atmo::IonoModel::Klobuchar;
+        cfg_on.tropo_model = gnss_core::atmo::TropoModel::Saastamoinen;
+        let on = run(&cfg_on, |_, _| {}).unwrap();
+        let m_on: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&on.manifest_path).unwrap()).unwrap();
+        assert_eq!(m_on["atmosphere"]["iono"], "klobuchar");
+        assert_eq!(m_on["atmosphere"]["tropo"], "saastamoinen");
+        // SAMPLE_RINEX carries ION ALPHA 0.1211e-7, so the RINEX set is used.
+        let alpha0 = m_on["atmosphere"]["iono_alpha"][0].as_f64().unwrap();
+        assert!((alpha0 - 0.1211e-7).abs() < 1e-18);
+        let truth_on = std::fs::read_to_string(&on.truth_path).unwrap();
+        for line in truth_on.lines().skip(1) {
+            let mut fields = line.rsplitn(3, ',');
+            let tropo: f64 = fields.next().unwrap().parse().unwrap();
+            let iono: f64 = fields.next().unwrap().parse().unwrap();
+            assert!(iono > 0.0, "iono_m {iono}");
+            assert!(tropo > 0.0, "tropo_m {tropo}");
+        }
+        let _ = std::fs::remove_dir_all(&out_off);
+        let _ = std::fs::remove_dir_all(&out_on);
     }
 
     #[test]
@@ -2108,8 +2392,18 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 10_000_000.0;
         let duration = 0.002;
-        let channels =
-            build_glonass_g2_channels(&nav, start, &path, duration, fs, 18, -90.0, 1, 45.0);
+        let channels = build_glonass_g2_channels(
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        );
         assert_eq!(channels.len(), 1);
         let total = (duration * fs).round() as u64;
         correlation_peak(
@@ -2151,7 +2445,17 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         let fs = 4_092_000.0;
         let duration = 0.002;
-        let channels = build_beidou_b2i_channels(&nav, start, &path, duration, fs, -90.0, 1, 45.0);
+        let channels = build_beidou_b2i_channels(
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            -90.0,
+            1,
+            45.0,
+            AtmoConfig::default(),
+        );
         assert_eq!(channels.len(), 1);
         let total = (duration * fs).round() as u64;
         correlation_peak(&channels, total, fs, 4092, "gnss_synth_b2i_iq_test.bin");

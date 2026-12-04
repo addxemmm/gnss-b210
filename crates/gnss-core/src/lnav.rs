@@ -874,6 +874,35 @@ mod tests {
     }
 
     #[test]
+    fn page18_round_trips_default_daytime_iono() {
+        let params = IonoParams::default_daytime();
+        let bits = build_subframe(&sample_eph(), &utc(), &params, 2190, 4, 18, 18.0);
+        let w = decode_subframe(&bits).unwrap();
+        let a = |word: u32, start: usize| sx(bits_of(word, start, 8), 8) as f64;
+        let alpha = [
+            a(w[2], 8) * 2f64.powi(-30),
+            a(w[2], 16) * 2f64.powi(-27),
+            a(w[3], 0) * 2f64.powi(-24),
+            a(w[3], 8) * 2f64.powi(-24),
+        ];
+        let beta = [
+            a(w[3], 16) * 2f64.powi(11),
+            a(w[4], 0) * 2f64.powi(14),
+            a(w[4], 8) * 2f64.powi(16),
+            a(w[4], 16) * 2f64.powi(16),
+        ];
+        for (got, want) in alpha.iter().zip(params.alpha.iter()) {
+            assert!(
+                (got - want).abs() <= 2f64.powi(-24),
+                "alpha {got} != {want}"
+            );
+        }
+        for (got, want) in beta.iter().zip(params.beta.iter()) {
+            assert!((got - want).abs() <= 2f64.powi(16), "beta {got} != {want}");
+        }
+    }
+
+    #[test]
     fn page18_carries_utc_and_iono() {
         let bits = sf(4, 18, 18.0);
         let w = decode_subframe(&bits).unwrap();

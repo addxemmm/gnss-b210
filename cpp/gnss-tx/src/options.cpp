@@ -147,6 +147,11 @@ Options parse_options(int argc, char** argv) {
                 throw UsageError("--loop takes no value");
             }
             opts.loop = true;
+        } else if (name == "--realtime") {
+            if (has_inline_value) {
+                throw UsageError("--realtime takes no value");
+            }
+            opts.realtime_priority = true;
         } else {
             throw UsageError("unknown option: " + name);
         }
@@ -334,6 +339,7 @@ std::string usage_text() {    return
         "  --num-send-frames <n>      UHD TX buffered frames (default: 512)\n"
         "  --channel <0|1>    TX channel (0 = TX/RX A, 1 = TX/RX B; default 0)\n"
         "  --loop             Repeat the file until --duration is reached\n"
+        "  --realtime         Request UHD real-time thread priority (off by default)\n"
         "  --tx               Actually transmit (requires GNSS_ALLOW_TX=1)\n"
         "  --dry-run          Validate only; this is the default (device is not opened)\n"
         "  -h, --help         Show this help\n"

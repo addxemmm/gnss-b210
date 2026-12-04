@@ -45,11 +45,13 @@
 
 1. **`[M14-1 · P0 · ✅ 已完成 2026-12-04 · 纯软件 NO_TX]`** **Rust `gnss-synth` 热循环 2.3–2.7× 提速与并行几何/直写（`omp` 执行 + AGY 审查）**：`rng.rs` 改 ZIGNOR Ziggurat 快正态采样、`synth.rs` 改 1 ms `f32` 蓄积/12 倍频 LUT/持久线程池/Unix `pwrite` 直写、`plan.rs` 改毫秒级并行几何；30 s `20.46M` `/dev/shm` `26.50→11.1 s`（磁盘 `9.30 s`, **2.5×**），`25M` `/dev/shm` `31.25→13.5 s`（磁盘 `10.68 s`, **2.7×**），输出 SHA 与 AGC 逐位不变，GNSS-SDR 5/5 PASS，`cargo test` **281 passed**。
 2. **`[M14-2 · P1 · ✅ 已完成 2026-12-04 · 纯软件 NO_TX]`** **C++ `gnss-tx` UHD RT 线程优先级与启动超时分离（`omp` 执行 + AGY 审查）**：启用 `uhd::set_thread_priority_safe(1.0F, true)` 并分离 `startup_timeouts`（`--start-delay + 2.0 s` 窗口）与稳态 `send_timeouts`，补齐 `test_tx_stats`；`-Wall -Wextra` 0 警告、CTest 4/4 PASS、`test_quick_telemetry/gain` 13 passed、`NO_TX`（RT 实机日志与 `startup_timeouts` 首行待 `M14-3` 复核）。
-3. **`[M14-3 · P0 · 🟡 进行中 · Round 1 部分达标 / 授权屏蔽箱真发]`** **宽带 `20.46M` 3A/3C 零欠载闭环复测 & `25 Msps / MCR 50 MHz` 转正**：Round 1 已实现 **`25 Msps / MCR 50 MHz` `333.63 s` `uf=0`（3D `1.5 m`, `used=13`, `OBSVMA_max=14`）** 与 **`20.46M` `1005.97 s` / 36 块全段连续定位（`matched=785 / P95 3.23 m`）**；暴露 `gnss-web.service` `LimitRTPRIO=0` 致 UHD RT 失效（`14-3A uf=19`, `14-3B uf=2`），已修 `deploy/systemd/gnss-web.service`（`LimitRTPRIO=99` + `AmbientCapabilities=CAP_SYS_NICE`），待 `sudo bash deploy/install.sh` 后重跑 `14-3A/3B` 收口。
-4. **`[M15 · P1 · NO_TX → 授权真发]`** **物理层仿真深化（电离层/对流层 + 城市峡谷/2-Ray 多径/定时干扰）**：Klobuchar + Saastamoinen + 方位仰角遮挡 + 可控 J/S 干扰，并做 UB482 vs Mi 10 屏蔽箱损伤对照基准。
-5. **`[M16 · P1 · NO_TX + ADB + 授权真发]`** **小米 10 (`GNSScope 1.3.0`) + UB482 `#OBSVMA` 原始观测深度适配**：App 增 `CLEAR_AIDING` 免重启清辅助 + `GnssMeasurement` 原始测量流，补齐 `phone_sidecar.py --tag` 与 `180 s` 宽带 Fix；新增 `obs_quality.py` 评 UB482 伪距/多普勒/周跳残差，完成全双机宽带同步 Fix 与安全位置牵引对照。
-6. **`[M17 · P2 · NO_TX → 授权批量真发]`** **Web 物理损伤控面 / 双机三曲线（Truth/UB482/Mi 10）叠绘与 `bench_suite.py` 自动化回归**。
-7. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + PocketSDR / UM980。
+3. **`[M14-3 · P0 · 🟡 PARTIAL 收口 2026-12-04 · 授权屏蔽箱真发 + Phase 1 加固]`** **`25 Msps` 转正突破 + Round 2 RT 退化定位与防呆加固**：`14-3C` 达成 **`25 Msps / MCR 50 MHz` `333.63 s uf=0 / 3D 1.5 m / used=13`**（仅 `OBSVMA_max=14 < 16`）；`14-3B` Round 1 跑满 `1005.97 s / 36 块`（`matched=785 / P95 3.23 m`, `uf=2`）；Round 2 实测揭示仅主发送线程开 `RTPRIO=99` 抢占 USB 线程导致退化（`3B uf 2→24`）。已落地 `gnss-tx --realtime` 默认关闭、`install.sh` 自动 `restart`、`bench_preflight` `usb3_5000m` 硬阻断，待后续有条件开启内核 `isolcpus` 后再追 20.46M `uf==0`。
+4. **`[M15-1 · P1 · ✅ 已完成 2026-12-04 · NO_TX 纯软件 + GNSS-SDR 4/4 PASS]`** **可选 Klobuchar 电离层 + Saastamoinen 对流层物理模型**：新增 `atmo.rs`，`code_delay` 加电离层/对流层、`carrier_delay` 减电离层（默认全 `off` 逐位不变），写入 LNAV SF4 Page 18 与 `manifest.json`；Rust **`300 passed`**，GNSS-SDR 4/4 PASS 且 6 位小数末 10% 3D 收敛至 **`1.57 m` (GPS)** / **`0.63 m` (GAL)**。
+5. **`[Phase 2 / M17-UI · P1 · 🟡 下一阶段 · NO_TX]`** **Web UI 专业仪器控制台大改版 & `M15-1` 大气参数透传**：深色仪器主题、顶部硬件安全光带、Skyplot 星空图、RF 频带标尺条、4 工作区导航整合 + 路由懒加载拆包，以及 `/quick/start` 透传 `iono_model`/`tropo_model`。
+6. **`[M15-2 · P1 · NO_TX → 授权真发]`** **城市峡谷遮蔽、2-Ray 多径与可控 CW/带限干扰注入**（接 `M15-3` UB482 vs Mi 10 损伤对照基准）。
+7. **`[M16 · P1 · NO_TX + ADB + 授权真发]`** **小米 10 (`GNSScope 1.3.0`) + UB482 `#OBSVMA` 原始观测深度适配**（免重启 `CLEAR_AIDING` + `GnssMeasurement`/AGC + `obs_quality.py` + 全双机同步 Fix 与位置牵引）。
+8. **`[M17-2 · P2 · 授权批量真发]`** **`bench_suite.py` 无人值守屏蔽箱回归报告套件**。
+9. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + UM980 / 10 MHz GPSDO / 程控衰减器。
 
 #### Wave 13 收口摘要（`M13-1 ✅` · `M13-2 ✅` · `M13-3 🟡 PARTIAL` · `M13-4 ✅` · 基线 `e86b855`）
 
@@ -276,12 +278,17 @@
 - **目标文件**：`cpp/gnss-tx/src/{sdr_sink.hpp,sdr_sink.cpp,tx_engine.cpp}`、`cpp/gnss-tx/CMakeLists.txt`、`cpp/gnss-tx/tests/test_tx_stats.cpp`、`docs/handbook/{SDR_ABSTRACTION,HARDWARE_AND_SAFETY}.md`
 - **最终闭环交付**：`tx_engine.cpp` 启用 `uhd::set_thread_priority_safe(1.0F, true)`、通过 `is_startup_timeout_window` / `record_send_timeout` 分离 `--start-delay + 2.0 s` 窗口内 `startup_timeouts` 与稳态 `send_timeouts` 并在摘要打印 `startup_timeouts=<n>`；新增 `test_tx_stats.cpp`（CTest 4/4 PASS、`-Wall -Wextra` 0 警告、`test_quick_{telemetry,gain}` 13 passed、`NO_TX`；实机 RT 首行日志待 `M14-3` 复核）。
 
-### `M14-3` · 宽带 `20.46M` 3A/3C 零欠载闭环复测 & `25 Msps` 转正（P0 · 🟡 进行中 · Round 1 推进至 `LimitRTPRIO` 部署修复）
+### `M14-3` · 宽带 `20.46M` 3A/3C 零欠载复测 & `25 Msps` 转正（P0 · 🟡 PARTIAL 收口 2026-12-04 · 含 Phase 1 加固）
 
-- **Round 1 实测（2026-12-04 · 详数见 `EVIDENCE_LOG.md §-0.05`）**：通过 `herdr-omp-dispatch` 完成 `14-3A/B/C` 三轮实测——**`14-3C` `25 Msps / MCR 50 MHz` 跑满 `333.63 s / 13 块` `uf=0 / stalls=0 / rate=25.000 Msps / 3D 1.5 m / used=13`**（仅 `OBSVMA_max=14 < 16`）；`14-3B` 跑满 `1005.97 s / 36 块` 且真值全 PASS（`matched=785 / 20189.5 m / P95 3.23 m`），但 `tx.log` 暴露服务器 systemd `LimitRTPRIO=0` 令 `gnss-tx` RT 提权失效，导致 `14-3A` `uf=19`、`14-3B` `uf=2`。
-- **下一步闭环**：已更新 `deploy/systemd/gnss-web.service` 增加 `LimitRTPRIO=99` + `AmbientCapabilities=CAP_SYS_NICE`；管理员在服务器执行 `sudo bash deploy/install.sh` 后重跑 `14-3A/3B` 验证 `realtime priority enabled` 与全程 `uf=0`。
+- **Round 1 & Round 2 实测与根因定论（`EVIDENCE_LOG.md §-0.05 / §-0.06`）**：`14-3C` 已破 **`25 Msps / MCR 50 MHz` `333.63 s` `uf=0`（`25.000 Msps / 3D 1.5 m / used=13`**, `OBSVMA_max=14`）；`14-3B` Round 1 跑满 `1005.97 s / 36 块` 且全段高精度（`matched=785 / P95 3.23 m`, `uf=2`）；Round 2 开启 `RTPRIO=99` 反证仅主线程提权会抢占 UHD USB 线程导致欠载恶化（`3B uf 2→24`），触发 2 次止损。
+- **Phase 1 加固落地**：`gnss-tx` 默认普通优先级并新增 `--realtime`（`0.5F`）可选项（CTest 4/4 PASS, 0 警告）；`deploy/install.sh` 改为 `enable` + `restart`；`bench_preflight.py` 新增 `usb3_5000m` 硬阻断（Python 121 passed）。`20.46M` 长稳绝对 `uf=0` 留待主机内核 `isolcpus` 调优后复测。
 
-> `Wave 15–17`（`M15-1..3`、`M16-1..3`、`M17-1..2`）详细任务卡与验收门禁见 [`WAVE14_17_ROADMAP.md`](WAVE14_17_ROADMAP.md)。
+### `M15-1` · Klobuchar 电离层 + Saastamoinen 对流层物理模型（P1 · ✅ 已完成 2026-12-04 · `NO_TX`）
+
+- **目标文件**：`crates/gnss-core/src/{atmo.rs,lib.rs,rinex.rs,lnav.rs}`、`crates/gnss-synth/src/{plan.rs,lib.rs}`、`crates/gnss-cli/src/main.rs`、`docs/handbook/{SIGNAL_ENGINE_GUIDE,ARCHITECTURE}.md`
+- **最终交付（详数见 `EVIDENCE_LOG.md §-0.06.2`）**：实现 IS-GPS-200 Klobuchar + Saastamoinen、`code_delay`/`carrier_delay` 反向色散、`off` 逐位等价、LNAV SF4 Page 18 昼间回落参数广播、`--iono`/`--tropo` CLI 与 `manifest.json` `atmosphere` 字段；Rust **`300 passed`**，GNSS-SDR 120 s A/B 4/4 PASS（GPS 末 10% 3D `10.59 → 1.57 m`，GAL `10.66 → 0.63 m`），并查明旧脚本 `E −34.2 m` 源自 INFO 日志 3 位小数截断。
+
+> `Wave 15–17`（Phase 2 Web UI 大改版、`M15-2..3`、`M16-1..3`、`M17-1..2`）详细任务卡与验收门禁见 [`WAVE14_17_ROADMAP.md`](WAVE14_17_ROADMAP.md)。
 
 ---
 

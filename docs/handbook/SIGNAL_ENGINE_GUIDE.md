@@ -31,6 +31,16 @@ $$\rho = r_{\text{geom}}(t_{\text{rx}}, t_{\text{tx}}) + \text{Sagnac} - c \cdot
 ### 1.3 `f64` 连续相位累加原则
 载波相位与码相位**绝不允许在每 1 ms 边界重新从浮点截断时间计算或归零**。所有多普勒/时延变化必须使用 `f64` 在整个合成区间或连续分块之间平滑步进，最终混频查表前再换算为局部整数相位。
 
+### 1.4 可选大气传播模型（`M15-1`：Klobuchar 电离层 + Saastamoinen 对流层）
+为确保回归基线零风险，大气延迟默认全关（`--iono off --tropo off`）：当关闭时，`code_delay` 与 `carrier_delay` 直接取几何 `geom.delay` 且不做任何 `+0.0` 浮点运算，输出与既有基线**逐位一致**。开启后的物理耦合位于 `crates/gnss-core/src/atmo.rs` 与 `crates/gnss-synth/src/plan.rs`：
+
+- **色散与折射约定**：
+  - `code_delay = geom.delay + dt_tropo + dt_iono`（电离层延迟码群速度）
+  - `carrier_delay = geom.delay + dt_tropo - dt_iono`（电离层使载波相位超前，码相分离；对流层非色散，两者同号叠加）
+- **Klobuchar 电离层（`--iono klobuchar`）**：按 IS-GPS-200 §20.3.3.5.2.5 / Fig. 20-4（半周角度、`PER >= 72000`、`AMP >= 0`）计算 L1 垂直/斜路径延迟，并按 $(F_{L1} / f_{\text{carrier}})^2$ 自动缩放至 L1 / B1I / L5 / E5a 等频点；若 RINEX 导航头未含 `ION ALPHA/BETA` 或 RINEX 3 `GPSA/GPSB`（即系数全 0），自动使用标准昼间参数 `IonoParams::default_daytime()` 并通过 `effective_iono_params()` 写入 GPS LNAV SF4 Page 18 广播。
+- **Saastamoinen 对流层（`--tropo saastamoinen`）**：采用海平面参考标准大气（$P_0=1013.25\text{ hPa}$、$T_0=288.15\text{ K}$、RH $70\%$）随高程衰减并使用 $1/\sin(\text{el})$（$\text{el}\in[1^\circ, 90^\circ]$）映射（海平面天顶约 $8.10\text{ ns} \approx 2.428\text{ m}$）。
+- **副产物**：`truth.csv` `iono_m` / `tropo_m` 记录当前历元斜路径延迟米数；`manifest.json` 新增 `atmosphere: {iono, tropo, iono_alpha, iono_beta}`。
+
 ---
 
 ## 第 2 章：扩频码、二级码与调制架构
