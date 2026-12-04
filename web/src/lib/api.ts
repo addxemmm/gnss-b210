@@ -470,6 +470,8 @@ export type QuickSession = {
   source_stalls?: number
   gain_online?: number
   tx_rate_msps?: number
+  iono_model?: IonoModel
+  tropo_model?: TropoModel
   error?: string | null
   job_error?: string | null
 }
@@ -495,6 +497,10 @@ export type OutageWindow = {
   start_s: number
   end_s: number
 }
+
+/** M15-1 atmospheric propagation models (omit/off = none). */
+export type IonoModel = 'off' | 'klobuchar'
+export type TropoModel = 'off' | 'saastamoinen'
 
 export type QuickStartPayload = {
   mode: 'static' | 'route'
@@ -529,6 +535,8 @@ export type QuickStartPayload = {
   climb_m?: number
   gain?: number
   atten_db?: number
+  iono_model?: IonoModel
+  tropo_model?: TropoModel
   tx?: boolean
   loop?: boolean
   start?: string | null
@@ -553,8 +561,11 @@ export async function startQuickSim(payload: QuickStartPayload): Promise<QuickSe
   )
 }
 
-export async function stopQuickSim(): Promise<{ stopped: boolean; session?: QuickSession }> {
-  return json(await fetch('/api/v1/quick/stop', { method: 'POST' }))
+export async function stopQuickSim(
+  sessionId?: string | null,
+): Promise<{ stopped: boolean; session?: QuickSession }> {
+  const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''
+  return json(await fetch(`/api/v1/quick/stop${query}`, { method: 'POST' }))
 }
 
 export async function setQuickGain(
@@ -588,6 +599,61 @@ export type BenchPreflight = {
 
 export async function getBenchPreflight(): Promise<BenchPreflight> {
   return json(await fetch('/api/v1/bench/preflight', { cache: 'no-store' }))
+}
+
+/**
+ * Skyplot payload.  The backend may describe a satellite with either
+ * `az_deg`/`el_deg` or `az`/`el`; normalize once in `SkyplotCard`.
+ */
+export type SkyplotSatellite = {
+  prn?: string | number
+  system?: string
+  constellation?: string
+  signal?: string
+  az_deg?: number
+  el_deg?: number
+  az?: number
+  el?: number
+  cn0?: number
+  cn0_dbhz?: number
+  doppler_hz?: number
+  doppler?: number
+  pilot?: boolean
+  is_pilot?: boolean
+}
+
+export type SkyplotAtmosphere = {
+  iono_model?: string | null
+  tropo_model?: string | null
+  [key: string]: unknown
+}
+
+export type SkyplotResponse = {
+  schema?: number
+  available?: boolean
+  source?: 'live' | 'job' | 'latest' | 'none' | string
+  generated_utc?: string
+  kind?: 'run' | 'job'
+  id?: string
+  signal?: string | null
+  rf_freq_hz?: number | null
+  sample_rate_hz?: number | null
+  atmosphere?: SkyplotAtmosphere | null
+  satellites: SkyplotSatellite[]
+  message?: string | null
+}
+
+export async function getBenchSkyplot(params?: {
+  kind?: 'run' | 'job'
+  id?: string
+}): Promise<SkyplotResponse> {
+  const qs = new URLSearchParams()
+  if (params?.kind) qs.set('kind', params.kind)
+  if (params?.id) qs.set('id', params.id)
+  const query = qs.toString()
+  return json(
+    await fetch(`/api/v1/bench/skyplot${query ? `?${query}` : ''}`, { cache: 'no-store' }),
+  )
 }
 
 export type TruthPoint = {

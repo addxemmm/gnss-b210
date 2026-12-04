@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ApiOutlined,
   DashboardOutlined,
@@ -9,22 +9,25 @@ import {
   LineChartOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  MoonOutlined,
+  PoweroffOutlined,
   SettingOutlined,
-  StopOutlined,
+  SunOutlined,
   ThunderboltOutlined,
   UnorderedListOutlined,
   UsbOutlined,
 } from '@ant-design/icons'
-import { App as AntApp, Button, Layout, Menu, Modal, Popconfirm, Tag, Tooltip, type MenuProps } from 'antd'
+import { App as AntApp, Button, Layout, Menu, Modal, Spin, Tag, Tooltip, type MenuProps } from 'antd'
 import Console from './pages/Console'
-import Dashboard from './pages/Dashboard'
-import Scene from './pages/Scene'
-import Motion from './pages/Motion'
-import Gnss from './pages/Gnss'
-import Ephemeris from './pages/Ephemeris'
-import Jobs from './pages/Jobs'
-import Settings from './pages/Settings'
-import Storage from './pages/Storage'
+
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Scene = lazy(() => import('./pages/Scene'))
+const Motion = lazy(() => import('./pages/Motion'))
+const Gnss = lazy(() => import('./pages/Gnss'))
+const Ephemeris = lazy(() => import('./pages/Ephemeris'))
+const Jobs = lazy(() => import('./pages/Jobs'))
+const Settings = lazy(() => import('./pages/Settings'))
+const Storage = lazy(() => import('./pages/Storage'))
 import {
   getBenchPreflight,
   stopQuickSim,
@@ -102,14 +105,14 @@ const PAGE_META: Record<PageKey, PageMeta> = {
 const menuItems: MenuProps['items'] = [
   {
     type: 'group',
-    label: '实时发射',
+    label: '实时控制台',
     children: [
       { key: 'console', icon: <ThunderboltOutlined />, label: '任务台' },
     ],
   },
   {
     type: 'group',
-    label: '场景与信号',
+    label: '场景与信号工坊',
     children: [
       { key: 'scene', icon: <GlobalOutlined />, label: '场景与路线' },
       { key: 'motion', icon: <LineChartOutlined />, label: '运动剖面' },
@@ -119,17 +122,17 @@ const menuItems: MenuProps['items'] = [
   },
   {
     type: 'group',
-    label: '任务与运维',
+    label: '任务与实测资产',
     children: [
-      { key: 'dashboard', icon: <DashboardOutlined />, label: '设备健康' },
       { key: 'jobs', icon: <UnorderedListOutlined />, label: '任务管理' },
       { key: 'storage', icon: <DatabaseOutlined />, label: '存储与清理' },
     ],
   },
   {
     type: 'group',
-    label: '系统',
+    label: '系统与运维',
     children: [
+      { key: 'dashboard', icon: <DashboardOutlined />, label: '设备健康' },
       { key: 'settings', icon: <SettingOutlined />, label: '系统设置' },
     ],
   },
@@ -141,6 +144,8 @@ export default function App() {
   const { message } = AntApp.useApp()
   const page = useAppStore((s) => s.page)
   const setPage = useAppStore((s) => s.setPage)
+  const themeMode = useAppStore((s) => s.themeMode)
+  const toggleThemeMode = useAppStore((s) => s.toggleThemeMode)
   const siderCollapsed = useAppStore((s) => s.siderCollapsed)
   const setSiderCollapsed = useAppStore((s) => s.setSiderCollapsed)
   const quickStatus = useAppStore((s) => s.quickStatus)
@@ -158,16 +163,42 @@ export default function App() {
     return () => window.clearInterval(timer)
   }, [refreshQuickStatus])
 
+  // Hardware safety strip: a slow preflight poll, silent on transient errors.
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      try {
+        const doc = await getBenchPreflight()
+        if (!cancelled) setBench(doc)
+      } catch {
+        // Keep the last known strip state instead of flashing red on a blip.
+      }
+    }
+    void load()
+    const timer = window.setInterval(() => void load(), 15_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [])
+
   const currentMeta = useMemo(() => PAGE_META[page] ?? PAGE_META.console, [page])
 
   const device = quickStatus?.device
   const session = quickStatus?.session
   const isTxActive = Boolean(session && ACTIVE_TX_STATES.has(session.state))
-  const isTransmitting = session?.state === 'transmitting'
   const txMeta = session ? (QUICK_STATE_META[session.state] ?? QUICK_STATE_META.idle) : null
   const diskFreeGb = quickStatus?.disk_free_gb
   const shmFreeGb = quickStatus?.shm_free_gb
-  const shmLow = typeof shmFreeGb === 'number' && shmFreeGb < 13
+
+  const checkById = (id: string) => bench?.checks.find((c) => c.id === id)
+  const fpgaCheck = checkById('fpga_md5')
+  const fpgaOk: boolean | null = fpgaCheck ? fpgaCheck.ok : device ? device.fpga_ok : null
+  const usb3Check = checkById('usb3_5000m') ?? bench?.checks.find((c) => c.id.includes('usb3'))
+  const usb3Ok: boolean | null = usb3Check?.ok ?? null
+  const shmCheck = checkById('shm_free')
+  const shmFromCheck = shmCheck ? Number.parseFloat(/free\s+([\d.]+)\s+GB/.exec(shmCheck.detail)?.[1] ?? '') : NaN
+  const shmDisplayGb = typeof shmFreeGb === 'number' ? shmFreeGb : Number.isFinite(shmFromCheck) ? shmFromCheck : null
 
   const runBenchPreflight = async () => {
     setBenchLoading(true)
@@ -185,7 +216,7 @@ export default function App() {
   const handleStopTx = async () => {
     setStoppingTx(true)
     try {
-      await stopQuickSim()
+      await stopQuickSim(session?.id ?? null)
       message.success('已发送停止信号')
       await refreshQuickStatus()
     } catch (err) {
@@ -194,6 +225,19 @@ export default function App() {
       setStoppingTx(false)
     }
   }
+
+  // Global emergency stop: Ctrl/Cmd+Shift+X only acts while a TX is live.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey) return
+      if (e.key.toLowerCase() !== 'x') return
+      if (!isTxActive || stoppingTx) return
+      e.preventDefault()
+      void handleStopTx()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isTxActive, stoppingTx, session?.id])
 
   return (
     <Layout className="app-shell">
@@ -254,6 +298,73 @@ export default function App() {
           </div>
 
           <div className="app-header-right">
+            <div className="hw-strip" role="status" aria-label="硬件安全光带">
+              <Tooltip title={fpgaOk === null ? 'FPGA 校验状态未知' : fpgaOk ? 'BlackSDR FPGA 镜像 MD5 校验通过' : 'FPGA MD5 异常：禁止发射，检查 /usr/share/uhd/images/usrp_b210_fpga.bin'}>
+                <button
+                  type="button"
+                  className={`hw-pill ${fpgaOk === null ? 'hw-pill-muted' : fpgaOk ? 'hw-pill-ok' : 'hw-pill-bad'}`}
+                  onClick={() => setPage('dashboard')}
+                >
+                  <span className="hw-led" />
+                  <span className="hw-key">FPGA</span>
+                </button>
+              </Tooltip>
+              <Tooltip title={usb3Ok === null ? '后端未提供 USB3 速率检查' : usb3Ok ? 'USB3 链路 5000M，满足 20–25 Msps 流式发射' : 'USB3 链路仅 480M：高速流会 underflow，检查线缆与端口'}>
+                <button
+                  type="button"
+                  className={`hw-pill ${usb3Ok === null ? 'hw-pill-muted' : usb3Ok ? 'hw-pill-ok' : 'hw-pill-bad'}`}
+                  onClick={() => setPage('dashboard')}
+                >
+                  <span className="hw-led" />
+                  <span className="hw-key">USB3</span>
+                  <b className="mono-num">{usb3Ok === null ? '--' : usb3Ok ? '5000M' : '480M'}</b>
+                </button>
+              </Tooltip>
+              <Tooltip
+                title={
+                  shmDisplayGb == null
+                    ? '/dev/shm 不可用（非 Linux 主机或未挂载）'
+                    : shmDisplayGb < 13
+                      ? '/dev/shm 不足 13 GB：10/20.46/25 Msps 高速流将回落磁盘 tmp/ 并可能 underflow'
+                      : '/dev/shm 余量充足，可持续流式发射'
+                }
+              >
+                <button
+                  type="button"
+                  className={`hw-pill ${shmDisplayGb == null ? 'hw-pill-muted' : shmDisplayGb < 13 ? 'hw-pill-warn' : 'hw-pill-ok'}`}
+                  onClick={() => setPage('storage')}
+                >
+                  <span className="hw-led" />
+                  <span className="hw-key">SHM</span>
+                  <b className="mono-num">{shmDisplayGb == null ? '--' : `${shmDisplayGb.toFixed(1)}G`}</b>
+                </button>
+              </Tooltip>
+              {isTxActive && session ? (
+                <button
+                  type="button"
+                  className="hw-pill hw-pill-tx"
+                  onClick={() => setPage('console')}
+                  title="正在发射/生成：点击回到任务台"
+                >
+                  <span className="tx-pulse-dot" />
+                  <span className="hw-key">TX</span>
+                  <b className="mono-num hw-tx-state">{txMeta?.text ?? session.state}</b>
+                </button>
+              ) : (
+                <Tooltip title={quickStatus?.tx_allowed ? '允许实时 RF 发射' : '仅离线生成基带，禁止 RF 发射'}>
+                  <button
+                    type="button"
+                    className={`hw-pill ${!quickStatus ? 'hw-pill-muted' : quickStatus.tx_allowed ? 'hw-pill-ok' : 'hw-pill-warn'}`}
+                    onClick={() => setPage('console')}
+                  >
+                    <span className="hw-led" />
+                    <span className="hw-key">TX</span>
+                    <b className="mono-num">{!quickStatus ? '--' : quickStatus.tx_allowed ? 'ARMED' : 'DRY'}</b>
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+
             <Tooltip title="查看设备健康详情">
               <button
                 type="button"
@@ -276,91 +387,6 @@ export default function App() {
                 </span>
               </button>
             </Tooltip>
-
-            <Tooltip title="查看 FPGA 镜像校验状态">
-              <button
-                type="button"
-                className={`status-pill ${
-                  !device
-                    ? 'status-pill-muted'
-                    : device.fpga_ok
-                      ? 'status-pill-success'
-                      : 'status-pill-danger'
-                }`}
-                onClick={() => setPage('dashboard')}
-              >
-                <span
-                  className={`status-dot ${
-                    !device ? 'muted' : device.fpga_ok ? 'success' : 'danger'
-                  }`}
-                />
-                <span>{!device ? 'FPGA --' : device.fpga_ok ? 'FPGA OK' : 'FPGA 异常'}</span>
-              </button>
-            </Tooltip>
-
-            {isTxActive && session ? (
-              <div className="status-pill status-pill-live">
-                <button
-                  type="button"
-                  className="status-pill-link"
-                  onClick={() => setPage('console')}
-                  title="跳转到任务台"
-                >
-                  <span className="live-dot" />
-                  <span>
-                    {txMeta?.text ?? session.state}
-                    {session.signal ? ` · ${session.signal}` : ''}
-                  </span>
-                </button>
-                {isTransmitting || session.state === 'generating' || session.state === 'starting_tx' ? (
-                  <Popconfirm
-                    title="确认停止当前任务？"
-                    description="将终止当前射频发射或基带生成会话。"
-                    okText="停止"
-                    cancelText="取消"
-                    okButtonProps={{ danger: true, loading: stoppingTx }}
-                    onConfirm={handleStopTx}
-                  >
-                    <button
-                      type="button"
-                      className="status-pill-stop"
-                      onClick={(e) => e.stopPropagation()}
-                      title="停止当前发射/生成"
-                    >
-                      <StopOutlined />
-                      <span>停止</span>
-                    </button>
-                  </Popconfirm>
-                ) : null}
-              </div>
-            ) : (
-              <Tooltip title={quickStatus?.tx_allowed ? '允许实时 RF 发射' : '仅离线生成基带，禁止 RF 发射'}>
-                <button
-                  type="button"
-                  className={`status-pill ${
-                    !quickStatus
-                      ? 'status-pill-muted'
-                      : quickStatus.tx_allowed
-                        ? 'status-pill-info'
-                        : 'status-pill-warning'
-                  }`}
-                  onClick={() => setPage('console')}
-                >
-                  <span
-                    className={`status-dot ${
-                      !quickStatus ? 'muted' : quickStatus.tx_allowed ? 'info' : 'warning'
-                    }`}
-                  />
-                  <span>
-                    {!quickStatus
-                      ? 'TX --'
-                      : quickStatus.tx_allowed
-                        ? 'TX 已解锁'
-                        : '仅生成(dry-run)'}
-                  </span>
-                </button>
-              </Tooltip>
-            )}
 
             <Tooltip title="台架体检：FPGA / UHD / NO_TX / /dev/shm / 活跃会话（本地 COM5/ADB 由脚本检查）">
               <button
@@ -412,30 +438,28 @@ export default function App() {
               </button>
             </Tooltip>
 
-            <Tooltip
-              title={
-                typeof shmFreeGb === 'number'
-                  ? shmLow
-                    ? '/dev/shm 不足 13 GB：10/20.46/25 Msps 高速流将回落磁盘 tmp/ 并可能 underflow'
-                    : '/dev/shm 余量充足，可持续流式发射'
-                  : '/dev/shm 不可用（非 Linux 主机或未挂载）'
-              }
-            >
+            <Tooltip title={themeMode === 'dark' ? '切换到浅色报告主题' : '切换到暗色实验室主题'}>
               <button
                 type="button"
-                className={`status-pill ${
-                  typeof shmFreeGb !== 'number'
-                    ? 'status-pill-muted'
-                    : shmLow
-                      ? 'status-pill-warning'
-                      : 'status-pill-neutral'
-                }`}
-                onClick={() => setPage('storage')}
+                className="theme-toggle-btn"
+                onClick={toggleThemeMode}
+                aria-label="切换主题"
               >
-                <DatabaseOutlined />
-                <span className="mono-num">
-                  shm {typeof shmFreeGb === 'number' ? `${shmFreeGb.toFixed(1)} GB` : '--'}
-                </span>
+                {themeMode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+                <span className="theme-toggle-label">{themeMode === 'dark' ? '暗色' : '浅色'}</span>
+              </button>
+            </Tooltip>
+
+            <Tooltip title="急停：立即终止当前射频发射/基带生成（Ctrl+Shift+X）">
+              <button
+                type="button"
+                className="estop-btn"
+                disabled={!isTxActive || stoppingTx}
+                onClick={() => void handleStopTx()}
+              >
+                <PoweroffOutlined />
+                <span>急停</span>
+                <kbd>Ctrl+Shift+X</kbd>
               </button>
             </Tooltip>
           </div>
@@ -444,23 +468,33 @@ export default function App() {
         <Content className="app-content">
           {page === 'console' ? (
             <Console />
-          ) : page === 'dashboard' ? (
-            <Dashboard />
-          ) : page === 'scene' ? (
-            <Scene />
-          ) : page === 'motion' ? (
-            <Motion />
-          ) : page === 'gnss' ? (
-            <Gnss />
-          ) : page === 'ephemeris' ? (
-            <Ephemeris />
-          ) : page === 'jobs' ? (
-            <Jobs />
-          ) : page === 'storage' ? (
-            <Storage />
-          ) : page === 'settings' ? (
-            <Settings />
-          ) : null}
+          ) : (
+            <Suspense
+              fallback={
+                <div style={{ padding: 48, textAlign: 'center' }}>
+                  <Spin size="large" />
+                </div>
+              }
+            >
+              {page === 'dashboard' ? (
+                <Dashboard />
+              ) : page === 'scene' ? (
+                <Scene />
+              ) : page === 'motion' ? (
+                <Motion />
+              ) : page === 'gnss' ? (
+                <Gnss />
+              ) : page === 'ephemeris' ? (
+                <Ephemeris />
+              ) : page === 'jobs' ? (
+                <Jobs />
+              ) : page === 'storage' ? (
+                <Storage />
+              ) : page === 'settings' ? (
+                <Settings />
+              ) : null}
+            </Suspense>
+          )}
         </Content>
       </Layout>
 

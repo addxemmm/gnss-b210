@@ -318,6 +318,16 @@ def status() -> dict:
     }
 
 
+def active_session() -> dict[str, Any] | None:
+    """Return the raw session dict (internal fields such as stream_dir included).
+
+    ``status()`` publishes a sanitized copy; bench/skyplot still needs the live
+    stream directory while the manifest is being written there.
+    """
+    with _lock:
+        return _session
+
+
 def _set_state(session: dict[str, Any], **fields: Any) -> None:
     with _lock:
         session.update(fields)
@@ -410,6 +420,8 @@ def start(req: dict[str, Any]) -> dict:
             "stop_event": threading.Event(),
             "live": False,
             "chunks_generated": 0,
+            "iono_model": str(req.get("iono_model") or "off"),
+            "tropo_model": str(req.get("tropo_model") or "off"),
             "message": "准备任务",
             "progress": 0.0,
             "log_tail": "",
@@ -552,6 +564,8 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "beidou_b3i": b3i,
         "no_gps": (not with_gps) and signal.startswith(("Galileo", "BeiDou", "GLONASS", "QZSS")),
         "outage_windows": outage_windows,
+        "iono_model": str(session.get("iono_model") or "off"),
+        "tropo_model": str(session.get("tropo_model") or "off"),
         "atten_db": atten,
         "tx_channel": int(
             req.get("tx_channel") if req.get("tx_channel") is not None else 0
@@ -923,19 +937,19 @@ def _clip_outage_windows(
     return clipped
 
 
-def _generate_live_chunk(
+def _live_cmd(
     params: dict[str, Any],
     plan: dict[str, Any],
-    stream_dir: Path,
-    index: int,
-    stop: threading.Event,
-) -> bool:
-    build = stream_dir / "build"
-    shutil.rmtree(build, ignore_errors=True)
-    build.mkdir(parents=True, exist_ok=True)
+    out_dir: Path,
+    chunk_offset_s: float,
+    reused: bool,
+) -> list[str]:
+    """Build one live-chunk ``gnss-sim`` argv.
+
+    Pure so tests can assert the atmosphere flags without spawning a process.
+    Keep the default (off/off) argv bit-for-bit identical to earlier releases.
+    """
     chunk_s = float(params.get("chunk_s", LIVE_CHUNK_S))
-    chunk_offset_s = index * chunk_s
-    reused = _acquire_recycled_chunk(stream_dir, build)
     cmd = _with_taskset([
         str(_sim_bin()),
         "--rinex",
@@ -949,7 +963,7 @@ def _generate_live_chunk(
         "--freq",
         str(params["freq"]),
         "--out",
-        str(build),
+        str(out_dir),
         "--cn0",
         str(params["cn0"]),
         "--elev-mask",
@@ -1000,6 +1014,10 @@ def _generate_live_chunk(
         cmd += ["--no-gps"]
     if params.get("wideband_b1i_l1"):
         cmd += ["--wideband-b1i-l1"]
+    if params.get("iono_model") == "klobuchar":
+        cmd += ["--iono", "klobuchar"]
+    if params.get("tropo_model") == "saastamoinen":
+        cmd += ["--tropo", "saastamoinen"]
     if params.get("retime"):
         cmd += ["--retime", "--retime-to", str(params["start"])]
     for lo, hi in _clip_outage_windows(
@@ -1010,6 +1028,23 @@ def _generate_live_chunk(
         cmd += ["--trajectory", str(plan["trajectory"])]
     if reused:
         cmd += ["--reuse-out"]
+    return cmd
+
+
+def _generate_live_chunk(
+    params: dict[str, Any],
+    plan: dict[str, Any],
+    stream_dir: Path,
+    index: int,
+    stop: threading.Event,
+) -> bool:
+    build = stream_dir / "build"
+    shutil.rmtree(build, ignore_errors=True)
+    build.mkdir(parents=True, exist_ok=True)
+    chunk_s = float(params.get("chunk_s", LIVE_CHUNK_S))
+    chunk_offset_s = index * chunk_s
+    reused = _acquire_recycled_chunk(stream_dir, build)
+    cmd = _live_cmd(params, plan, build, chunk_offset_s, reused)
     with (stream_dir / "generate.log").open("a", encoding="utf-8") as log:
         log.write(f"=== chunk {index + 1} @ {_now()} ===\n")
         log.write("$ " + " ".join(cmd) + "\n")

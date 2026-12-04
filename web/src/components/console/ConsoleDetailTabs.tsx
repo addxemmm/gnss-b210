@@ -1,5 +1,11 @@
 import { Card, Space, Tabs } from 'antd'
-import { ClockCircleOutlined, EnvironmentOutlined, NodeIndexOutlined, SlidersOutlined } from '@ant-design/icons'
+import {
+  AimOutlined,
+  ClockCircleOutlined,
+  EnvironmentOutlined,
+  NodeIndexOutlined,
+  SlidersOutlined,
+} from '@ant-design/icons'
 import type { MotionPreset, QuickStatus, SdrDriverSpec } from '../../lib/api'
 import type { DriverInfo } from '../../hooks/useConsoleResources'
 import { DEFAULT_POINT } from '../../hooks/useRoutePlan'
@@ -10,11 +16,13 @@ import type { SceneMode } from './ConsoleMap'
 import RoutePanel from './RoutePanel'
 import TimePanel from './TimePanel'
 import RfTunePanel from './RfTunePanel'
+import SkyplotCard from './SkyplotCard'
+import { WIDEBAND, isWidebandSignal } from '../../lib/deviceCapabilities'
 
 export type ConsoleDetailTabsProps = {
   mode: SceneMode
-  detailTab: 'point' | 'time' | 'tune'
-  onChangeTab: (key: 'point' | 'time' | 'tune') => void
+  detailTab: 'point' | 'time' | 'tune' | 'sky'
+  onChangeTab: (key: 'point' | 'time' | 'tune' | 'sky') => void
   tx: TxSettingsApi
   route: RoutePlanApi
   simTime: SimTimeApi
@@ -60,7 +68,7 @@ export default function ConsoleDetailTabs({
       <Tabs
         size="small"
         activeKey={detailTab}
-        onChange={(k) => onChangeTab(k as 'point' | 'time' | 'tune')}
+        onChange={(k) => onChangeTab(k as 'point' | 'time' | 'tune' | 'sky')}
         items={[
           {
             key: 'point',
@@ -171,6 +179,31 @@ export default function ConsoleDetailTabs({
                 onChangeLinkMode={tx.setLinkMode}
                 onUseTokyoCoords={onUseTokyoCoords}
                 onResetProfile={() => tx.applyProfile(tx.signal, true)}
+                ionoModel={tx.ionoModel}
+                tropoModel={tx.tropoModel}
+                onChangeIonoModel={tx.setIonoModel}
+                onChangeTropoModel={tx.setTropoModel}
+              />
+            ),
+          },
+          {
+            key: 'sky',
+            label: (
+              <Space size={4}>
+                <AimOutlined />
+                <span>星空/频谱</span>
+              </Space>
+            ),
+            children: (
+              <SkyplotCard
+                signal={tx.signal}
+                freqHz={tx.signalFreqHz}
+                fsHz={tx.effFsUsed}
+                mcrHz={isWidebandSignal(tx.signal) ? WIDEBAND.mcrHz : null}
+                ionoModel={tx.ionoModel}
+                tropoModel={tx.tropoModel}
+                sessionId={session?.id ?? null}
+                running={running}
               />
             ),
           },

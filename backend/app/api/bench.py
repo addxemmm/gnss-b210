@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import json
 import re
 import shutil
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -61,6 +62,35 @@ def _uhd_check(health_doc: dict) -> dict[str, Any]:
         "detail": f"serial {device.get('serial_expected', settings.device_serial)} "
         f"{'found' if found else 'missing'}",
         "advice": None if found else "re-seat the B210 USB3 cable, then run uhd_find_devices",
+        "local_only": False,
+    }
+
+
+def _usb3_check(health_doc: dict[str, Any]) -> dict[str, Any]:
+    """Mirror health's ``checks.usb3`` so the topbar shows the real link speed.
+
+    ``health.health()`` already reduces ``usb`` to a boolean in ``checks.usb3``;
+    older payloads only carry the raw ``usb`` string.  Prefer the boolean when
+    present so a cached/partial probe still reports the last known good link.
+    """
+    checks = health_doc.get("checks") or {}
+    flag = checks.get("usb3")
+    if flag is None:
+        flag = health_doc.get("usb3")
+    if isinstance(flag, bool):
+        ok = flag
+    else:
+        ok = health_doc.get("usb") == "5000M"
+    link = health_doc.get("usb")
+    return {
+        "id": "usb3_5000m",
+        "ok": ok,
+        "detail": "USB 3.0 5000M"
+        if ok
+        else f"USB not 5000M (link {link or 'unknown'}; check cable/port)",
+        "advice": None
+        if ok
+        else "re-seat the B210 USB 3.0 cable onto a motherboard SuperSpeed (5000M) port",
         "local_only": False,
     }
 
@@ -120,6 +150,7 @@ def preflight() -> dict[str, Any]:
     checks = [
         _fpga_check(doc),
         _uhd_check(doc),
+        _usb3_check(doc),
         _no_tx_check(),
         _shm_check(),
         _session_check(),
@@ -146,6 +177,185 @@ def preflight() -> dict[str, Any]:
         "blocking": blocking,
         "checks": checks,
     }
+
+
+_MAX_MANIFEST_SCAN = 20
+
+
+def _empty_skyplot() -> dict[str, Any]:
+    return {
+        "available": False,
+        "source": "none",
+        "signal": None,
+        "rf_freq_hz": None,
+        "sample_rate_hz": None,
+        "atmosphere": None,
+        "satellites": [],
+    }
+
+
+def _read_manifest(path: Path) -> dict[str, Any] | None:
+    """Parse a manifest, returning None for a missing/partial concurrent write."""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _resolve_manifest(kind: str, item_id: str) -> Path:
+    """Resolve ``runs/<id>/manifest.json`` or ``runs/<jid>/out/manifest.json``."""
+    if kind not in {"run", "job"}:
+        raise HTTPException(status_code=400, detail="kind must be 'run' or 'job'")
+    if not _ID_RE.match(item_id):
+        raise HTTPException(status_code=400, detail="invalid id")
+    layout = store()
+    base = layout.runs
+    if kind == "run":
+        candidate = base / item_id / "manifest.json"
+    else:
+        job = jobs.job_dir(item_id)
+        candidate = job / "manifest.json"
+        if not candidate.is_file():
+            candidate = job / "out" / "manifest.json"
+    base_resolved = base.resolve()
+    try:
+        resolved = candidate.resolve()
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail="invalid path") from exc
+    if base_resolved not in resolved.parents or resolved.name != "manifest.json":
+        raise HTTPException(status_code=400, detail="path escapes the storage root")
+    if not resolved.is_file():
+        raise HTTPException(status_code=404, detail="manifest.json not found")
+    return resolved
+
+
+def _session_manifest_sources(session: dict[str, Any]) -> list[tuple[Path, str]]:
+    """Candidate manifests for the active session, newest state first."""
+    out: list[tuple[Path, str]] = []
+    manifest_path = session.get("manifest_path")
+    if manifest_path:
+        out.append((Path(str(manifest_path)), "live"))
+    for key in ("stream_dir", "out_dir"):
+        value = session.get(key)
+        if value:
+            out.append((Path(str(value)) / "manifest.json", "live"))
+    job_id = session.get("job_id")
+    if job_id:
+        job = jobs.job_dir(str(job_id))
+        out.append((job / "manifest.json", "job"))
+        out.append((job / "out" / "manifest.json", "job"))
+    return out
+
+
+def _latest_manifest() -> Path | None:
+    """Newest manifest among a bounded slice of recent run directories."""
+    runs = store().runs
+    try:
+        children = [path for path in runs.iterdir() if path.is_dir()]
+    except OSError:
+        return None
+
+    def _mtime(path: Path) -> float:
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    children.sort(key=_mtime, reverse=True)
+    for run in children[:_MAX_MANIFEST_SCAN]:
+        for candidate in (run / "manifest.json", run / "out" / "manifest.json"):
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def _manifest_run_id(path: Path) -> str:
+    parent = path.parent
+    return parent.parent.name if parent.name == "out" else parent.name
+
+
+def _skyplot_doc(
+    manifest: dict[str, Any],
+    source: str,
+    item_id: str | None,
+    signal: str | None = None,
+) -> dict[str, Any]:
+    """Project ``gnss-sim/manifest/v1`` onto the UI's skyplot contract."""
+    inputs = manifest.get("inputs")
+    inputs = inputs if isinstance(inputs, dict) else {}
+    satellites: list[dict[str, Any]] = []
+    for sat in manifest.get("satellites") or []:
+        if not isinstance(sat, dict):
+            continue
+        satellites.append(
+            {
+                "system": sat.get("system"),
+                "signal": sat.get("signal"),
+                "prn": sat.get("prn"),
+                "az": sat.get("az_deg"),
+                "el": sat.get("el_deg"),
+                "cn0": sat.get("cn0_dbhz"),
+                "doppler": sat.get("doppler_hz"),
+                "is_pilot": sat.get("is_pilot"),
+            }
+        )
+    if signal is None:
+        names = sorted({str(s["signal"]) for s in satellites if s.get("signal")})
+        signal = ", ".join(names) if names else None
+    atmosphere = manifest.get("atmosphere")
+    return {
+        "available": True,
+        "source": source,
+        "id": item_id,
+        "generated_utc": manifest.get("generated_utc"),
+        "signal": signal,
+        "rf_freq_hz": inputs.get("rf_frequency"),
+        "sample_rate_hz": inputs.get("sample_rate"),
+        "atmosphere": atmosphere if isinstance(atmosphere, dict) else None,
+        "satellites": satellites,
+    }
+
+
+@router.get("/skyplot")
+def skyplot(
+    kind: Literal["run", "job"] | None = None,
+    item_id: str | None = Query(default=None, alias="id"),
+) -> dict[str, Any]:
+    """Satellite az/el/C/N0/Doppler for the active or most recent simulation."""
+    if not isinstance(item_id, str):
+        # Direct calls (tests, internal use) receive FastAPI's Query sentinel.
+        item_id = None
+    if kind is not None or item_id is not None:
+        if kind is None or item_id is None:
+            raise HTTPException(
+                status_code=400, detail="kind and id must be provided together"
+            )
+        manifest = _read_manifest(_resolve_manifest(kind, item_id))
+        if manifest is None:
+            return _empty_skyplot()
+        return _skyplot_doc(manifest, kind, item_id)
+
+    session = quick.active_session() or {}
+    if isinstance(session, dict):
+        for path, source in _session_manifest_sources(session):
+            if not path.is_file():
+                continue
+            manifest = _read_manifest(path)
+            if manifest is not None:
+                return _skyplot_doc(
+                    manifest,
+                    source,
+                    session.get("id"),
+                    signal=session.get("signal"),
+                )
+
+    latest = _latest_manifest()
+    if latest is not None:
+        manifest = _read_manifest(latest)
+        if manifest is not None:
+            return _skyplot_doc(manifest, "latest", _manifest_run_id(latest))
+    return _empty_skyplot()
 
 
 def _resolve_truth(kind: str, run_id: str) -> Path:

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-12-04",
-  "git_baseline": "02a3161",
+  "git_baseline": "fa47a23",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -10,9 +10,9 @@
   },
   "test_counts": {
     "rust": 300,
-    "backend": 257,
+    "backend": 279,
     "python": 121,
-    "web": 60
+    "web": 67
   },
   "signals": [
     {
@@ -699,12 +699,18 @@
       "id": "M17",
       "priority": "P2",
       "title": "Wave 17 · Web 物理损伤控面、双机三曲线对比面板与 bench_suite.py 自动回归",
-      "status": "na",
+      "status": "partial",
       "acceptance": "M17-1 Console 损伤控面 + /bench/dual-rx + Truth/UB482/Mi10 三曲线叠绘；M17-2 bench_suite.py 无人值守屏蔽箱回归报告",
-      "note": "2026-12-04 立项（详见 docs/tracking/WAVE14_17_ROADMAP.md §5）"
+      "note": "Phase 2 Web UI 专业仪器工作台改版（深/浅双主题、硬件安全光带+Ctrl+Shift+X 急停、SkyplotCard+RfBandBar、M15-1 控面、4组导航+8页lazy拆包至118.26 kB）及后端 /bench/skyplot+iono/tropo 透传已完成（Backend 279 / Web 67）；M17-1 损伤控面与 M17-2 bench_suite 待 Wave 15-2/16 完成后落地。"
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-04",
+      "item": "Phase 2 · Web UI 专业仪器工作台大改版 & 后端 M15-1 透传 / /bench/skyplot（herdr-omp-dispatch · t1m + t1n）",
+      "mode": "NO_TX 纯软件（服务器隔离 pytest + Chromium + 本地 Vitest/Vite）",
+      "result": "✅ 后端 quick.py/jobs.py 透传 iono_model/tropo_model，bench.py 增 usb3_5000m 与 GET /bench/skyplot（Backend 279 passed, ruff OK）；前端深/浅双主题、硬件安全光带+Ctrl+Shift+X 急停、SkyplotCard+RfBandBar、RfTunePanel M15-1 控面、4 组导航+8 页 lazy&manualChunks（index.js 2.62 MB→118.26 kB，Web 67 passed，0 TS 错误）"
+    },
     {
       "date": "2026-12-04",
       "item": "Wave 15 · M15-1 Klobuchar 电离层 + Saastamoinen 对流层物理模型实现与 GNSS-SDR A/B 收敛验证（herdr-omp-dispatch · t1j）",
@@ -1139,12 +1145,6 @@
     }
   ],
   "next_up": [
-    {
-      "id": "M17-UI",
-      "priority": "P1",
-      "title": "Phase 2 · Web UI 专业仪器工作台大改版 & M15-1 大气参数透传",
-      "detail": "深色/浅色双主题与等宽遥测字体、顶部硬件安全光带（USB3 5000M/FPGA/shm/急停）、Skyplot 星空图、RF 频带标尺、TruthSpark 升级、4 工作区导航 + 路由懒加载拆包，以及 /quick/start 透传 iono_model/tropo_model。"
-    },
     {
       "id": "M15-2",
       "priority": "P1",

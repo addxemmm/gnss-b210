@@ -47,7 +47,7 @@ export default function Console() {
   const [providerId, setProviderId] = useState<MapProviderId>(
     outsideChina(DEFAULT_POINT.lat, DEFAULT_POINT.lon) ? 'osm' : DEFAULT_PROVIDER.id,
   )
-  const [detailTab, setDetailTab] = useState<'point' | 'time' | 'tune'>('point')
+  const [detailTab, setDetailTab] = useState<'point' | 'time' | 'tune' | 'sky'>('point')
   const [defaultsOpen, setDefaultsOpen] = useState(false)
   const [logOpen, setLogOpen] = useState(false)
   const [scenarioId, setScenarioId] = useState<string | null>(null)
@@ -194,6 +194,8 @@ export default function Console() {
       start: tx.startMode === 'now' ? undefined : simTime.startIso || undefined,
       gain: tx.effGain,
       atten: tx.effAtten,
+      ionoModel: tx.ionoModel,
+      tropoModel: tx.tropoModel,
       tx: txAfterGenerate,
       loop: tx.effLoop,
       geometry: payloadMode === 'route' ? route.combinedGeometry : null,

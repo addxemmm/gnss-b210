@@ -197,8 +197,8 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 02a3161</span>
-      <span class="chip">单测 Rust 300 / BE 257 / Py 121 / Web 60</span>
+      <span class="chip">16 信号 · 基线 fa47a23</span>
+      <span class="chip">单测 Rust 300 / BE 279 / Py 121 / Web 67</span>
     </div>
   </header>
 
@@ -217,10 +217,6 @@
       <div class="sub">每次完成功能或实测后必须同步 <code>EVIDENCE_LOG.md</code> + <code>BACKLOG.md</code> + <code>status.json</code> → 重跑 <code>render_progress.py --check</code></div>
     </div>
     <div class="next-grid">
-      <div class="next-item">
-        <div class="ntop"><span class="tag part">M17-UI · P1</span><span>Phase 2 · Web UI 专业仪器工作台大改版 &amp; M15-1 大气参数透传</span></div>
-        <div class="ndet">深色/浅色双主题与等宽遥测字体、顶部硬件安全光带（USB3 5000M/FPGA/shm/急停）、Skyplot 星空图、RF 频带标尺、TruthSpark 升级、4 工作区导航 + 路由懒加载拆包，以及 /quick/start 透传 iono_model/tropo_model。</div>
-      </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M15-2 · P1</span><span>Wave 15 · M15-2 城市峡谷扇区遮蔽、2-Ray 多径与可控干扰注入（NO_TX）</span></div>
         <div class="ndet">实现方位/仰角遮挡扇区、--elev-cn0-model、2-Ray 镜面多径与定时 CW/带限 J/S 干扰，完成后执行 M15-3 UB482 vs Mi 10 损伤对照。</div>
@@ -587,9 +583,9 @@
           </tr>
           <tr>
             <td class="num"><b>M17</b> · P2</td>
-            <td class="left"><b>Wave 17 · Web 物理损伤控面、双机三曲线对比面板与 bench_suite.py 自动回归</b><br><span class="next">2026-12-04 立项（详见 docs/tracking/WAVE14_17_ROADMAP.md §5）</span></td>
+            <td class="left"><b>Wave 17 · Web 物理损伤控面、双机三曲线对比面板与 bench_suite.py 自动回归</b><br><span class="next">Phase 2 Web UI 专业仪器工作台改版（深/浅双主题、硬件安全光带+Ctrl+Shift+X 急停、SkyplotCard+RfBandBar、M15-1 控面、4组导航+8页lazy拆包至118.26 kB）及后端 /bench/skyplot+iono/tropo 透传已完成（Backend 279 / Web 67）；M17-1 损伤控面与 M17-2 bench_suite 待 Wave 15-2/16 完成后落地。</span></td>
             <td class="note">M17-1 Console 损伤控面 + /bench/dual-rx + Truth/UB482/Mi10 三曲线叠绘；M17-2 bench_suite.py 无人值守屏蔽箱回归报告</td>
-            <td><span class="tag na-rx">接收端不支持</span></td>
+            <td><span class="tag part">🟡</span></td>
           </tr>
         </tbody>
       </table>
@@ -618,6 +614,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-12-04</td>
+            <td class="left"><b>Phase 2 · Web UI 专业仪器工作台大改版 &amp; 后端 M15-1 透传 / /bench/skyplot（herdr-omp-dispatch · t1m + t1n）</b></td>
+            <td>NO_TX 纯软件（服务器隔离 pytest + Chromium + 本地 Vitest/Vite）</td>
+            <td class="note">✅ 后端 quick.py/jobs.py 透传 iono_model/tropo_model，bench.py 增 usb3_5000m 与 GET /bench/skyplot（Backend 279 passed, ruff OK）；前端深/浅双主题、硬件安全光带+Ctrl+Shift+X 急停、SkyplotCard+RfBandBar、RfTunePanel M15-1 控面、4 组导航+8 页 lazy&amp;manualChunks（index.js 2.62 MB→118.26 kB，Web 67 passed，0 TS 错误）</td>
+          </tr>
           <tr>
             <td class="num">2026-12-04</td>
             <td class="left"><b>Wave 15 · M15-1 Klobuchar 电离层 + Saastamoinen 对流层物理模型实现与 GNSS-SDR A/B 收敛验证（herdr-omp-dispatch · t1j）</b></td>

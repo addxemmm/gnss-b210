@@ -42,6 +42,8 @@ class QuickStart(BaseModel):
     qzss_ignore_health: bool | None = None
     with_gps: bool | None = None
     outage_windows: list[OutageWindow] | None = None
+    iono_model: Literal["off", "klobuchar"] | None = None
+    tropo_model: Literal["off", "saastamoinen"] | None = None
     start: str | None = None
     name: str | None = None
 

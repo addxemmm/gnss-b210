@@ -1,6 +1,7 @@
 import { Button, Input, Segmented, Slider, Space, Switch, Tag, Tooltip, Typography } from 'antd'
 import { AimOutlined, QuestionCircleOutlined, WarningOutlined } from '@ant-design/icons'
 import { WIDEBAND, isWidebandSignal } from '../../lib/deviceCapabilities'
+import type { IonoModel, TropoModel } from '../../lib/api'
 import {
   RF_LINK_MODES,
   linkGainFor,
@@ -37,6 +38,8 @@ export type RfTunePanelProps = {
   linkMode: RfLinkMode
   running?: boolean
   onlineGain?: number
+  ionoModel: IonoModel
+  tropoModel: TropoModel
   onApplyGain?: (gain: number) => void
   onChangeCn0: (v: number) => void
   onChangeGain: (v: number) => void
@@ -45,6 +48,8 @@ export type RfTunePanelProps = {
   onChangeQzssIgnoreHealth: (v: boolean) => void
   onChangeOutageRaw: (v: string) => void
   onChangeLinkMode: (mode: RfLinkMode) => void
+  onChangeIonoModel: (mode: IonoModel) => void
+  onChangeTropoModel: (mode: TropoModel) => void
   onUseTokyoCoords?: () => void
   onResetProfile: () => void
 }
@@ -70,6 +75,8 @@ export default function RfTunePanel({
   linkMode,
   running = false,
   onlineGain,
+  ionoModel,
+  tropoModel,
   onApplyGain,
   onChangeCn0,
   onChangeGain,
@@ -78,6 +85,8 @@ export default function RfTunePanel({
   onChangeQzssIgnoreHealth,
   onChangeOutageRaw,
   onChangeLinkMode,
+  onChangeIonoModel,
+  onChangeTropoModel,
   onUseTokyoCoords,
   onResetProfile,
 }: RfTunePanelProps) {
@@ -96,11 +105,20 @@ export default function RfTunePanel({
         </Text>
       ) : null}
 
-      <div className="rf-link-mode">
+      <div className={`rf-link-mode rf-link-mode-${linkMode}`}>
         <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            RF 链路模式
-          </Text>
+          <Space size={6}>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              RF 链路模式
+            </Text>
+            <Tag
+              color={linkMode === 'near_field' ? 'blue' : 'volcano'}
+              className="mono-num"
+              style={{ marginInlineEnd: 0 }}
+            >
+              {linkMode === 'near_field' ? '近场直连' : '屏蔽箱 + 衰减链'}
+            </Tag>
+          </Space>
           <Tooltip title={RF_LINK_MODES[linkMode].hint}>
             <QuestionCircleOutlined style={{ color: '#64748b', cursor: 'help' }} />
           </Tooltip>
@@ -135,6 +153,66 @@ export default function RfTunePanel({
           </Text>
         </div>
       ) : null}
+
+      <div className="atmo-box">
+        <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 4 }}>
+          <Space size={4}>
+            <Text style={{ fontSize: 12, fontWeight: 600 }}>
+              大气传播模型 <span className="mono-num" style={{ color: 'var(--text-muted)' }}>(M15-1)</span>
+            </Text>
+            <Tooltip
+              title={
+                <span>
+                  GPS L1 / GAL E1 的电离层群时延在实验室链路中通常为 5–15 m 等效距离，
+                  对流层天顶延迟约 2.3 m（海平面）。Klobuchar 使用广播电离层系数；
+                  星历缺少 ION 头时回落 default_daytime 模型。对流层采用 Saastamoinen 海平面气压/湿度。
+                  发射中不支持热切换，改动将在下一次任务生效。
+                </span>
+              }
+            >
+              <QuestionCircleOutlined style={{ color: '#64748b', cursor: 'help' }} />
+            </Tooltip>
+          </Space>
+          {running ? <Tag color="processing" style={{ marginInlineEnd: 0 }}>下次任务生效</Tag> : null}
+        </Space>
+        <div className="atmo-row">
+          <Text type="secondary" style={{ fontSize: 11.5, width: 52 }}>
+            电离层
+          </Text>
+          <Segmented
+            size="small"
+            block
+            disabled={running}
+            value={ionoModel}
+            onChange={(v) => onChangeIonoModel(v as IonoModel)}
+            options={[
+              { label: '关闭', value: 'off' },
+              { label: 'Klobuchar', value: 'klobuchar' },
+            ]}
+          />
+        </div>
+        <div className="atmo-row">
+          <Text type="secondary" style={{ fontSize: 11.5, width: 52 }}>
+            对流层
+          </Text>
+          <Segmented
+            size="small"
+            block
+            disabled={running}
+            value={tropoModel}
+            onChange={(v) => onChangeTropoModel(v as TropoModel)}
+            options={[
+              { label: '关闭', value: 'off' },
+              { label: 'Saastamoinen', value: 'saastamoinen' },
+            ]}
+          />
+        </div>
+        <Text type="secondary" style={{ fontSize: 11 }}>
+          {ionoModel === 'klobuchar' || tropoModel === 'saastamoinen'
+            ? `已启用：${[ionoModel === 'klobuchar' ? 'Klobuchar 电离层' : null, tropoModel === 'saastamoinen' ? 'Saastamoinen 对流层' : null].filter(Boolean).join(' + ')}；接收机解算将看到更接近真实的对流层/电离层延迟。`
+            : '当前为纯几何距离（无大气延迟），适合台架定量对标。'}
+        </Text>
+      </div>
 
       <div>
         <Space style={{ width: '100%', justifyContent: 'space-between' }}>

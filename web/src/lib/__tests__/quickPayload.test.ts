@@ -77,4 +77,26 @@ describe('buildQuickPayload', () => {
     })
     expect(withOutage.outage_windows).toEqual([{ start_s: 210, end_s: 230 }])
   })
+
+  it('omits atmospheric models when switched off', () => {
+    const payload = buildQuickPayload({ ...base, ionoModel: 'off', tropoModel: 'off' })
+    expect(payload.iono_model).toBeUndefined()
+    expect(payload.tropo_model).toBeUndefined()
+    expect('iono_model' in payload).toBe(true)
+    expect(payload.iono_model).not.toBe('off')
+  })
+
+  it('forwards Klobuchar ionosphere and Saastamoinen troposphere', () => {
+    const payload = buildQuickPayload({
+      ...base,
+      ionoModel: 'klobuchar',
+      tropoModel: 'saastamoinen',
+    })
+    expect(payload.iono_model).toBe('klobuchar')
+    expect(payload.tropo_model).toBe('saastamoinen')
+
+    const ionoOnly = buildQuickPayload({ ...base, ionoModel: 'klobuchar' })
+    expect(ionoOnly.iono_model).toBe('klobuchar')
+    expect(ionoOnly.tropo_model).toBeUndefined()
+  })
 })

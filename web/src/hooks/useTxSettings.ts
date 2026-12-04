@@ -3,10 +3,12 @@ import { message } from 'antd'
 import type {
   GnssCapabilities,
   GnssSignal,
+  IonoModel,
   QuickSession,
   QuickStatus,
   SdrDriverSpec,
   SignalProfile,
+  TropoModel,
 } from '../lib/api'
 import { capabilityIssues, parseOutageWindows, widebandChecks } from '../lib/deviceCapabilities'
 import { toLocalInput } from '../lib/format'
@@ -58,6 +60,8 @@ export function useTxSettings({
   const [routeHold, setRouteHold] = useState<number | null>(null)
   const [txChannel, setTxChannel] = useState<0 | 1>(0)
   const [qzssIgnoreHealth, setQzssIgnoreHealth] = useState(false)
+  const [ionoModel, setIonoModelState] = useState<IonoModel>('off')
+  const [tropoModel, setTropoModelState] = useState<TropoModel>('off')
   const [outageRaw, setOutageRaw] = useState('')
   const [profileApplied, setProfileApplied] = useState<string | null>(null)
   const [linkMode, setLinkModeState] = useState<RfLinkMode>(() => readRfLinkMode())
@@ -177,7 +181,10 @@ export function useTxSettings({
     if (syncedSession.current === session.id) return
     syncedSession.current = session.id
     if (session.signal !== signalRef.current) setSignal(session.signal)
-  }, [running, session?.id, session?.signal])
+    // Show what is actually on the air; the next run may still change it.
+    setIonoModelState(session.iono_model ?? 'off')
+    setTropoModelState(session.tropo_model ?? 'off')
+  }, [running, session?.id, session?.signal, session?.iono_model, session?.tropo_model])
 
   useEffect(() => {
     if (!autoSignalProfile || !activeProfile || lastProfileSignal.current === signal) return
@@ -239,6 +246,8 @@ export function useTxSettings({
     routeHold,
     txChannel,
     qzssIgnoreHealth,
+    ionoModel,
+    tropoModel,
     outageRaw,
     // effective values
     effDuration,
@@ -272,6 +281,8 @@ export function useTxSettings({
     setRouteHold,
     setTxChannel,
     setQzssIgnoreHealth,
+    setIonoModel: setIonoModelState,
+    setTropoModel: setTropoModelState,
     setOutageRaw,
     setProfileApplied,
     // actions

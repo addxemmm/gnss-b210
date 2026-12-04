@@ -60,12 +60,13 @@ GNSS_ROOT/
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | `GET` | `/quick/status` | 当前生成/发射会话状态、硬件与门禁状态、`defaults`；持续流会话额外暴露 `stream_storage: "shm" \| "disk"`（磁盘回落可见）。2026-12-01 起增补 `shm_free_gb` 与活跃会话的 `underflows` / `tx_rate_msps`，2026-12-03 起增补 `source_stalls` / `gain_online`（仅读取 `tx.log` 末 40 行，O(1) 轻量；均为可选字段，零破坏现有契约） |
-| `POST` | `/quick/start` | 启动静态或逐段路线模拟（支持单系统 16 信号、`Multi L1 (GPS+GAL)` / `Multi L1 (GPS+GAL+QZSS)` 及 `Multi Wideband (BDS+GPS+GAL)`、`loop=true` 持续分块流、`tx_channel=0\|1`、`outage_windows` 遮挡窗口、`climb_m` 三维爬坡、`with_gps` 等）。**有活跃会话时默认 409**（`detail.reason="session_active"` 且带 `active_session{id,signal,state,started_at}`），仅 `force=true` 时接管 |
+| `POST` | `/quick/start` | 启动静态或逐段路线模拟（支持单系统 16 信号、`Multi L1 (GPS+GAL)` / `Multi L1 (GPS+GAL+QZSS)` 及 `Multi Wideband (BDS+GPS+GAL)`、`loop=true` 持续分块流、`tx_channel=0\|1`、`outage_windows` 遮挡窗口、`climb_m` 三维爬坡、`with_gps`、`iono_model` / `tropo_model`（`M15-1`）等）。**有活跃会话时默认 409**（`detail.reason="session_active"` 且带 `active_session{id,signal,state,started_at}`），仅 `force=true` 时接管 |
 | `POST` | `/quick/stop` | 停止当前生成与 `gnss-tx` 发射，等待目录清理；可选 `?session_id=s_xxxxxx` 做归属校验，不匹配返回 409 `session_mismatch`（无参调用保持兼容） |
 | `GET` | `/quick/log?lines=60` | 读取最新发射日志 |
 | `POST` | `/quick/gain` | **在线调增益（M12-1）**：`{gain: 0..89.75, session_id?}`；校验归属（不匹配 409 `session_mismatch`），原子写控制文件、更新 `session.gain` 并写 `tx_audit.ndjson`；发射流不中断 |
-| `GET` | `/bench/preflight` | **台架体检（M12-3）**：FPGA MD5 / UHD / NO_TX / `/dev/shm` / 活跃会话；本地 COM5 与 ADB 标 `local_only` |
+| `GET` | `/bench/preflight` | **台架体检（M12-3 / Phase 1）**：FPGA MD5 / UHD / `usb3_5000m` / NO_TX / `/dev/shm` / 活跃会话；本地 COM5 与 ADB 标 `local_only` |
 | `GET` | `/bench/truth/{kind}/{id}?points=200` | **真值轨迹抽样**：`kind ∈ run\|job`，`points ≤ 300`，严格 id 白名单 + 根目录逃逸校验，`job` 自动兼容 `truth.csv` 与 `out/truth.csv`，返回 `points/total_rows/sha256_16` |
+| `GET` | `/bench/skyplot?kind=run\|job&id=...` | **星空图与频段视图（Phase 2）**：无参时优先读取当前活跃 `quick` 会话 `stream_dir` 或最新 `run` 的 `manifest.json`（含路径逃逸校验），返回 `satellites`（方位角/仰角/system/sv/cn0）、`rf_freq_hz`、`sample_rate_hz`、`atmosphere` |
 | `GET/PUT` | `/quick/defaults` | 读写默认参数与 `signal_profiles` |
 | `GET/POST` | `/jobs` & `/jobs/{id}/{start,stop,artifacts/{name}}` | 离线/手动队列任务管理（同样透传 `Multi L1`、`Multi Wideband`、`climb_m` 与 `outage_windows`）与产物下载 (`rf.iq`, `truth.csv`, `rf.sigmf-meta`, `manifest.json`) |
 | `WS` | `/ws/jobs/{id}` | 任务实时事件流 |

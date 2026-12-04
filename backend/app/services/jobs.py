@@ -383,6 +383,10 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         cmd += ["--no-gps"]
     if p.get("wideband_b1i_l1"):
         cmd += ["--wideband-b1i-l1"]
+    if p.get("iono_model") == "klobuchar":
+        cmd += ["--iono", "klobuchar"]
+    if p.get("tropo_model") == "saastamoinen":
+        cmd += ["--tropo", "saastamoinen"]
     if p.get("retime"):
         cmd += ["--retime"]
     if p.get("atten_db"):

@@ -18,9 +18,33 @@ export type StaticPoint = {
   alt: number
 }
 
+export type ThemeMode = 'dark' | 'light'
+
+const THEME_STORAGE_KEY = 'gnss_theme_mode'
+
+/** Lab default is dark; a stored preference always wins. */
+function readThemeMode(): ThemeMode {
+  try {
+    const stored = localStorage.getItem(THEME_STORAGE_KEY)
+    return stored === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
+function applyThemeMode(mode: ThemeMode) {
+  try {
+    document.documentElement.dataset.theme = mode
+  } catch {
+    // SSR / test environment without a document.
+  }
+}
+
 type AppState = {
   page: PageKey
   setPage: (page: PageKey) => void
+  themeMode: ThemeMode
+  toggleThemeMode: () => void
   siderCollapsed: boolean
   setSiderCollapsed: (collapsed: boolean) => void
   staticPoint: StaticPoint | null
@@ -33,9 +57,24 @@ type AppState = {
   refreshQuickStatus: () => Promise<void>
 }
 
+const initialThemeMode = readThemeMode()
+applyThemeMode(initialThemeMode)
+
 export const useAppStore = create<AppState>((set) => ({
   page: 'console',
   setPage: (page) => set({ page }),
+  themeMode: initialThemeMode,
+  toggleThemeMode: () =>
+    set((state) => {
+      const themeMode: ThemeMode = state.themeMode === 'dark' ? 'light' : 'dark'
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, themeMode)
+      } catch {
+        // Storage can be unavailable (private mode / Vitest); in-memory wins.
+      }
+      applyThemeMode(themeMode)
+      return { themeMode }
+    }),
   siderCollapsed: false,
   setSiderCollapsed: (collapsed) => set({ siderCollapsed: collapsed }),
   staticPoint: null,

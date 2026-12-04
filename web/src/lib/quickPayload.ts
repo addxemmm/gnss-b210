@@ -33,6 +33,8 @@ export type QuickPayloadInput = {
   start?: string
   gain: number
   atten: number
+  ionoModel?: 'off' | 'klobuchar'
+  tropoModel?: 'off' | 'saastamoinen'
   tx: boolean
   loop: boolean
   geometry: { type: 'LineString'; coordinates: [number, number][] } | null
@@ -70,6 +72,10 @@ export function buildQuickPayload(input: QuickPayloadInput): QuickStartPayload {
     start: input.start || undefined,
     gain: input.gain,
     atten_db: input.atten,
+    iono_model:
+      input.ionoModel && input.ionoModel !== 'off' ? input.ionoModel : undefined,
+    tropo_model:
+      input.tropoModel && input.tropoModel !== 'off' ? input.tropoModel : undefined,
     tx: input.tx,
     loop: input.loop,
     geometry: route ? input.geometry : null,

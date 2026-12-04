@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
 from app.api import bench
 from app.services import quick
@@ -45,6 +47,8 @@ def test_preflight_reports_server_checks(monkeypatch: pytest.MonkeyPatch) -> Non
         lambda: {
             "fpga": {"ok": True, "md5": "f8a3511c7a2a5d13ed07a494b49c874e"},
             "device": {"found": True, "serial_expected": "2548123"},
+            "checks": {"usb3": True},
+            "usb": "5000M",
         },
     )
     monkeypatch.setattr(bench.quick, "status", lambda: {"session": None})
@@ -69,7 +73,12 @@ def test_preflight_blocks_on_fpga_and_tx(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(
         bench.health,
         "health",
-        lambda: {"fpga": {"ok": False, "md5": "deadbeef"}, "device": {"found": False}},
+        lambda: {
+            "fpga": {"ok": False, "md5": "deadbeef"},
+            "device": {"found": False},
+            "checks": {"usb3": False},
+            "usb": "480M",
+        },
     )
     monkeypatch.setattr(bench.quick, "status", lambda: {"session": None})
     monkeypatch.setattr(
@@ -79,7 +88,7 @@ def test_preflight_blocks_on_fpga_and_tx(monkeypatch: pytest.MonkeyPatch) -> Non
     )
     doc = bench.preflight()
     assert doc["ok"] is False
-    assert set(doc["blocking"]) == {"fpga_md5", "uhd_device", "no_tx"}
+    assert set(doc["blocking"]) == {"fpga_md5", "uhd_device", "usb3_5000m", "no_tx"}
 
 
 def test_truth_sample_evenly_sampled(runs_root: Path) -> None:
@@ -154,3 +163,192 @@ def test_quick_status_gain_field_is_exposed() -> None:
     session = {"id": "s_1", "state": "transmitting", "gain": 71.5, "job_id": None}
     public = quick._public(session)
     assert public["gain"] == 71.5
+
+
+SAMPLE_MANIFEST = {
+    "schema": "gnss-sim/manifest/v1",
+    "generated_utc": "2026-12-04T12:00:00Z",
+    "inputs": {"rf_frequency": 1_575_420_000, "sample_rate": 20_460_000},
+    "atmosphere": {
+        "iono": "klobuchar",
+        "tropo": "saastamoinen",
+        "iono_alpha": [1e-8, 0.0, -1e-7, 0.0],
+        "iono_beta": [1e5, 0.0, -1e5, 0.0],
+    },
+    "satellites": [
+        {
+            "system": "GPS",
+            "signal": "L1 C/A",
+            "prn": 12,
+            "az_deg": 45.0,
+            "el_deg": 30.0,
+            "cn0_dbhz": 45.5,
+            "doppler_hz": -1200.0,
+            "is_pilot": False,
+        }
+    ],
+}
+
+
+def _write_manifest(run_dir: Path, doc: dict, *, out: bool = False) -> Path:
+    target = run_dir / "out" if out else run_dir
+    target.mkdir(parents=True, exist_ok=True)
+    path = target / "manifest.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return path
+
+
+def test_usb3_check_accepts_5000m() -> None:
+    check = bench._usb3_check({"checks": {"usb3": True}, "usb": "5000M"})
+    assert check == {
+        "id": "usb3_5000m",
+        "ok": True,
+        "detail": "USB 3.0 5000M",
+        "advice": None,
+        "local_only": False,
+    }
+
+
+def test_usb3_check_blocks_on_480m() -> None:
+    check = bench._usb3_check({"checks": {"usb3": False}, "usb": "480M"})
+    assert check["ok"] is False
+    assert check["id"] == "usb3_5000m"
+    assert "480M" in check["detail"]
+    assert "SuperSpeed" in check["advice"]
+
+
+def test_usb3_check_falls_back_to_raw_usb_string() -> None:
+    # A partial health payload without checks must still use the raw link speed.
+    assert bench._usb3_check({"usb": "5000M"})["ok"] is True
+    assert bench._usb3_check({"usb": "unknown"})["ok"] is False
+
+
+def test_skyplot_idle_returns_empty_document(
+    runs_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bench.quick, "active_session", lambda: None)
+    assert bench.skyplot() == {
+        "available": False,
+        "source": "none",
+        "signal": None,
+        "rf_freq_hz": None,
+        "sample_rate_hz": None,
+        "atmosphere": None,
+        "satellites": [],
+    }
+
+
+def test_skyplot_reads_active_live_session(
+    runs_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = runs_root / "live_20261204_120000_abcdef"
+    _write_manifest(run, SAMPLE_MANIFEST)
+    monkeypatch.setattr(
+        bench.quick,
+        "active_session",
+        lambda: {
+            "id": "s_120000",
+            "state": "transmitting",
+            "signal": "GPS L1 C/A",
+            "stream_dir": str(run),
+        },
+    )
+    doc = bench.skyplot()
+    assert doc["available"] is True
+    assert doc["source"] == "live"
+    assert doc["id"] == "s_120000"
+    assert doc["rf_freq_hz"] == 1_575_420_000
+    assert doc["sample_rate_hz"] == 20_460_000
+    assert doc["atmosphere"]["iono"] == "klobuchar"
+    assert doc["satellites"] == [
+        {
+            "system": "GPS",
+            "signal": "L1 C/A",
+            "prn": 12,
+            "az": 45.0,
+            "el": 30.0,
+            "cn0": 45.5,
+            "doppler": -1200.0,
+            "is_pilot": False,
+        }
+    ]
+
+
+def test_skyplot_reads_explicit_run(runs_root: Path) -> None:
+    run = runs_root / "live_20261204_130000_abcdef"
+    _write_manifest(run, SAMPLE_MANIFEST)
+    doc = bench.skyplot(kind="run", item_id=run.name)
+    assert doc["available"] is True
+    assert doc["source"] == "run"
+    assert doc["signal"] == "L1 C/A"
+    assert doc["satellites"][0]["az"] == 45.0
+
+
+def test_skyplot_reads_explicit_job_out_directory(
+    runs_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bench.jobs, "job_dir", lambda jid: runs_root / jid)
+    job = runs_root / "j_abcdef1234"
+    _write_manifest(job, SAMPLE_MANIFEST, out=True)
+    doc = bench.skyplot(kind="job", item_id=job.name)
+    assert doc["source"] == "job"
+    assert doc["id"] == job.name
+    assert doc["satellites"][0]["doppler"] == -1200.0
+
+
+def test_skyplot_rejects_traversal(runs_root: Path) -> None:
+    with pytest.raises(HTTPException) as exc:
+        bench.skyplot(kind="run", item_id="../etc")
+    assert exc.value.status_code == 400
+    with pytest.raises(HTTPException) as exc2:
+        bench.skyplot(kind="run")
+    assert exc2.value.status_code == 400
+
+
+def test_skyplot_hides_missing_manifest(runs_root: Path) -> None:
+    with pytest.raises(HTTPException) as exc:
+        bench.skyplot(kind="run", item_id="live_missing")
+    assert exc.value.status_code == 404
+
+
+def test_skyplot_malformed_manifest_is_not_a_500(runs_root: Path) -> None:
+    run = runs_root / "live_partial"
+    run.mkdir()
+    (run / "manifest.json").write_text('{"satellites": [', encoding="utf-8")
+    doc = bench.skyplot(kind="run", item_id=run.name)
+    assert doc["available"] is False
+    assert doc["satellites"] == []
+
+
+def test_skyplot_falls_back_to_newest_run(
+    runs_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bench.quick, "active_session", lambda: None)
+    old = runs_root / "live_old"
+    new = runs_root / "live_new"
+    _write_manifest(old, SAMPLE_MANIFEST)
+    _write_manifest(new, SAMPLE_MANIFEST)
+    os.utime(old, (100.0, 100.0))
+    os.utime(new, (200.0, 200.0))
+    doc = bench.skyplot()
+    assert doc["available"] is True
+    assert doc["source"] == "latest"
+    assert doc["id"] == "live_new"
+
+
+def test_skyplot_route_binds_id_alias(
+    runs_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = runs_root / "live_route"
+    _write_manifest(run, SAMPLE_MANIFEST)
+    monkeypatch.setattr(bench.quick, "active_session", lambda: None)
+    app = FastAPI()
+    app.include_router(bench.router)
+    client = TestClient(app)
+
+    ok = client.get(f"/api/v1/bench/skyplot?kind=run&id={run.name}")
+    assert ok.status_code == 200
+    assert ok.json()["satellites"][0]["prn"] == 12
+
+    traversal = client.get("/api/v1/bench/skyplot?kind=run&id=..%2Fetc")
+    assert traversal.status_code == 400
