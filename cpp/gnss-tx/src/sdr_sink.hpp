@@ -18,9 +18,22 @@ struct TxStats {
     std::uint64_t underflows = 0;
     std::uint64_t async_errors = 0;
     std::uint64_t send_timeouts = 0;
+    // send() returning 0 while the timed burst is still waiting for its
+    // `start_delay` to elapse.  Distinct from steady-state USB3 stalls.
+    std::uint64_t startup_timeouts = 0;
     bool interrupted = false;
     bool completed = false;
 };
+
+// True while a timed burst has not started yet: with `start_delay_s > 0`, the
+// first send()s block until hardware time reaches the burst start, so a 0-byte
+// progress timeout before `start_delay_s + send_timeout_s` is expected.
+bool is_startup_timeout_window(double elapsed_s, double start_delay_s,
+                               double send_timeout_s);
+
+// Attributes one send() timeout to startup_timeouts or send_timeouts.
+void record_send_timeout(TxStats& stats, double elapsed_s, double start_delay_s,
+                         double send_timeout_s);
 
 struct SdrDriverCapabilities {
     std::string name;

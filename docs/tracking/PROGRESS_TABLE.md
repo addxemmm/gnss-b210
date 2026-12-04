@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-12-04` · 基线提交：`f0537d4` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-12-04` · 基线提交：`66c7b18` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,7 +17,6 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M14-2 · P1] Wave 14 · C++ gnss-tx UHD RT 线程优先级与启动超时分离（NO_TX）**：调用 uhd::set_thread_priority_safe(1.0F, true)，将 --start-delay 首包等待拆为 startup_timeouts 与稳态 send_timeouts 分离统计并补齐 CTest。
 - **[M14-3 · P0] Wave 14 · 宽带 20.46M 3A/3C 零欠载闭环复测与 25 Msps 转正（授权真发）**：部署 M14-1/2 后复跑 20.46M 遮挡爬坡与 900 s 30 块循环达成全程 uf=0，并实测 25 Msps / MCR 50 MHz 240–300 s 持续零欠载转正。
 - **[M15 · P1] Wave 15 · 物理层仿真深化（电离层/对流层 + 城市峡谷/多径/干扰 + 双机对抗）**：接入 Klobuchar/Saastamoinen、方位仰角遮挡扇区、2-Ray 多径与可控 CW/带限干扰，输出 UB482 vs Mi 10 屏蔽箱物理损伤对照基准。
 - **[M16 · P1] Wave 16 · 小米 10 (GNSScope 1.3.0) + UB482 #OBSVMA/#BESTVELA 原始观测适配**：升级 GNSScope 1.3.0（CLEAR_AIDING + GnssMeasurement NDJSON），补齐 phone_sidecar --tag，新增 obs_quality.py 评定伪距/多普勒残差并打通全双机宽带 3D Fix 与牵引对照。
@@ -73,6 +72,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-12-04 | Wave 14 · M14-2 C++ gnss-tx UHD RT 线程优先级与启动超时分离（omp 执行 + AGY 审查） | NO_TX 纯软件编译与单测 | ✅ 启用 uhd::set_thread_priority_safe(1.0F, true)，新增 is_startup_timeout_window / record_send_timeout 将 --start-delay+2s 内 startup_timeouts 与稳态 send_timeouts 分离统计并在摘要打印；新增 test_tx_stats.cpp，-Wall -Wextra 0 警告，CTest 4/4 PASS，test_quick_telemetry/gain 13 passed；RT 首行日志待 M14-3 真发复核 |
 | 2026-12-04 | Wave 14 · M14-1 Rust gnss-synth 2.3–2.7× 提速与并行几何/直写（AGY 调度 + omp 执行） | NO_TX 纯软件 + 服务器离线回归 | ✅ ZIGNOR Ziggurat RNG + 1 ms f32 NCO/12 倍频 LUT + 持久线程池/pwrite + plan.rs 并行几何；30 s 宽带 20.46M 磁盘 9.30 s / shm 11.1 s（2.4–2.5×），25M 磁盘 10.68 s / shm 13.5 s（2.3–2.7×）；输出 SHA 逐字节等价、AGC 不变、clipped=0；GNSS-SDR 5/5 PASS，Rust 281 passed |
 | 2026-12-04 | 发布 Wave 14–17 深化演进总计划与任务书（M14–M17 · AGY + omp + Mi 10 + UB482） | 规划 + 文档/SSOT + 预制简报 | ✅ 发布 WAVE14_17_ROADMAP.md（4 波次 11 张可执行卡片：M14 合成 2–3× 提速与 20.46M/25M 零欠载 → M15 大气/多径/干扰注入 → M16 Mi 10 GNSScope 1.3.0 + UB482 #OBSVMA 残差与全双机闭环 → M17 Web 损伤控面与自动回归）；✅ 同步 INDEX/BACKLOG/status.json/AGENTS 并预置 M14-1_brief.md 待确认起跑 |
 | 2026-12-03 | Wave 13 · M13-4 全仓配置/进度一致性门禁与 Wave 13 收口（AGY 调度 + omp 执行） | NO_TX 纯软件 | ✅ 新增 test_repo_consistency.py（+8 校验 SSOT/场景预设/宽带 20.46M 三方对齐/INDEX 链接）；✅ check_all.sh 支持 --log 与跨平台 Python/fastapi 探活；✅ gnav.rs 新增字 6–15 nA=0/C=0 占位回归测试；✅ check_all 9/9 全绿（Rust 278 / Backend 257 / Python 120 / Web 60），M13 记为 partial 并转 Wave 14 长流优化 |

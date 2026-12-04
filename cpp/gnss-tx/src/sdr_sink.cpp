@@ -12,6 +12,20 @@
 
 namespace gnss_tx {
 
+bool is_startup_timeout_window(double elapsed_s, double start_delay_s,
+                               double send_timeout_s) {
+    return start_delay_s > 0.0 && elapsed_s < start_delay_s + send_timeout_s;
+}
+
+void record_send_timeout(TxStats& stats, double elapsed_s, double start_delay_s,
+                         double send_timeout_s) {
+    if (is_startup_timeout_window(elapsed_s, start_delay_s, send_timeout_s)) {
+        ++stats.startup_timeouts;
+    } else {
+        ++stats.send_timeouts;
+    }
+}
+
 const std::vector<std::string>& active_driver_names() {
 #if defined(GNSS_TX_ENABLE_HACKRF) && GNSS_TX_ENABLE_HACKRF
     static const std::vector<std::string> kActive = {"uhd", "hackrf"};

@@ -17,6 +17,7 @@
 
 #include <uhd/types/time_spec.hpp>
 #include <uhd/types/tune_request.hpp>
+#include <uhd/utils/thread.hpp>
 
 namespace gnss_tx {
 namespace {
@@ -271,6 +272,13 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
         std::cout << "[control] watching " << opts_.control_file << " (gain=<dB>)\n";
     }
 
+    // Ask for a real-time scheduling priority for this thread.  This is best
+    // effort: without CAP_SYS_NICE (or a realtime-capable kernel config) UHD
+    // returns false and streaming continues at normal priority.
+    const bool rt_ok = uhd::set_thread_priority_safe(1.0F, true);
+    std::cout << "thread:   realtime priority "
+              << (rt_ok ? "enabled" : "unavailable (normal priority)") << "\n";
+
     TxStats stats;
     std::uint64_t sent_total = 0;
     std::uint64_t last_reported = 0;
@@ -336,11 +344,21 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
                     tx_stream_->send(buffer_.data() + offset, got - offset, metadata_, kSendTimeout);
 
                 if (sent == 0) {
-                    ++stats.send_timeouts;
-                    ++consecutive_timeouts;
-                    if (consecutive_timeouts >= kMaxConsecutiveSendTimeouts) {
-                        throw std::runtime_error(
-                            "TX stream stalled: repeated send() timeouts");
+                    // A timed burst (--start-delay > 0) keeps send() blocked
+                    // until hardware time reaches the burst start; those 0.5 s
+                    // returns are expected and must not trip the stall guard.
+                    const double elapsed_s = std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - started).count();
+                    const bool startup_window = is_startup_timeout_window(
+                        elapsed_s, opts_.start_delay, kSendTimeout);
+                    record_send_timeout(stats, elapsed_s, opts_.start_delay,
+                                        kSendTimeout);
+                    if (!startup_window) {
+                        ++consecutive_timeouts;
+                        if (consecutive_timeouts >= kMaxConsecutiveSendTimeouts) {
+                            throw std::runtime_error(
+                                "TX stream stalled: repeated send() timeouts");
+                        }
                     }
                     continue;
                 }
@@ -423,6 +441,7 @@ TxStats UhdB210Sink::run(SampleSource& src, std::uint64_t target_samples,
               << " | underflows=" << stats.underflows
               << " | async_errors=" << stats.async_errors
               << " | send_timeouts=" << stats.send_timeouts
+              << " | startup_timeouts=" << stats.startup_timeouts
               << " | source_stalls=" << source_stalls
               << " (max " << format_seconds(max_source_stall_s) << ")\n";
     if (stats.underflows > 0) {

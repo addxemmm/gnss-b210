@@ -33,6 +33,17 @@ target_link_libraries(follow_dir_test PRIVATE Threads::Threads)
 target_compile_options(follow_dir_test PRIVATE -Wall -Wextra)
 add_test(NAME follow_dir COMMAND follow_dir_test)
 
+add_executable(tx_stats_test
+  tests/test_tx_stats.cpp
+  src/options.cpp
+  src/sdr_sink.cpp
+  src/tx_engine.cpp
+)
+target_include_directories(tx_stats_test PRIVATE src ${UHD_INCLUDE_DIRS})
+target_link_libraries(tx_stats_test PRIVATE ${UHD_LIBRARIES} Threads::Threads)
+target_compile_options(tx_stats_test PRIVATE -Wall -Wextra)
+add_test(NAME tx_stats COMMAND tx_stats_test)
+
 add_executable(control_file_test
   tests/test_control_file.cpp
   src/options.cpp
