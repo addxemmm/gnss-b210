@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-12-04` · 基线提交：`e86b855` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-12-04` · 基线提交：`f0537d4` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,7 +17,6 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M14-1 · P0] Wave 14 · Rust gnss-synth 热循环 2–3× 提速与并行直写（NO_TX）**：优化 rng.rs 快正态采样 + synth.rs 1 ms f32 蓄积 / 12 倍频 LUT / 并行 pwrite，将 30 s 20.46M 合成从 29.5 s 压低至 ≤ 15 s（25M ≤ 20 s），离线 GNSS-SDR 全绿。
 - **[M14-2 · P1] Wave 14 · C++ gnss-tx UHD RT 线程优先级与启动超时分离（NO_TX）**：调用 uhd::set_thread_priority_safe(1.0F, true)，将 --start-delay 首包等待拆为 startup_timeouts 与稳态 send_timeouts 分离统计并补齐 CTest。
 - **[M14-3 · P0] Wave 14 · 宽带 20.46M 3A/3C 零欠载闭环复测与 25 Msps 转正（授权真发）**：部署 M14-1/2 后复跑 20.46M 遮挡爬坡与 900 s 30 块循环达成全程 uf=0，并实测 25 Msps / MCR 50 MHz 240–300 s 持续零欠载转正。
 - **[M15 · P1] Wave 15 · 物理层仿真深化（电离层/对流层 + 城市峡谷/多径/干扰 + 双机对抗）**：接入 Klobuchar/Saastamoinen、方位仰角遮挡扇区、2-Ray 多径与可控 CW/带限干扰，输出 UB482 vs Mi 10 屏蔽箱物理损伤对照基准。
@@ -65,7 +64,7 @@
 | **M11** | P1 | Wave 10–11 生产加固：会话并发互斥 / 台架一键预检 / 北京 GAL 预设 / 箱内零拆线标定 (M4-2c) | backend /quick/start 409 会话锁 + python/bench_preflight.py 预检脚本 + Web 北京 GAL 模板与 409 处理 + python/box_link_cal.py 箱内多频标定 | ✅ |
 | **M12** | P1 | Wave 12 产品化与极限验收收官：在线动态增益 / 宽带动态与 GAL 900 s / Web 台架体检与复盘 | M12-1 gnss-tx --control-file + /quick/gain + box_link_cal 单会话 85→50 dB 扫频；M12-2 宽带 20.46M 动态 uf=0 + GAL E1 遮挡/900s 满贯；M12-3 Web 台架体检徽标/实时增益/宽带预设/Runs 轨迹复盘；M12-4 scripts/check_all.sh 全栈门禁 | ✅ |
 | **M13** | P1 | Wave 13 · 配置一致化与 Live 轨迹联动 / 算法 A/B 与 25 Msps 极限压测 / 宽带复合长稳 | M13-1 宽带默认档对齐 20.46M + Storage Live TruthSpark + telemetry 补齐；M13-2 E1-C π A/B + 25 Msps/MCR 50 摸底 + GNAV 历书评估；M13-3 宽带 20.46M 遮挡爬坡与 900 s 30 块复用长稳；M13-4 全仓配置/进度一致性门禁 | 🟡 |
-| **M14** | P0 | Wave 14 · 合成引擎 2–3× 提速 / UHD RT 零欠载 / 25 Msps 突破 | M14-1 gnss-synth 30s 宽带 20.46M<=15s 且 25M<=20s；M14-2 gnss-tx RT 优先级与启动超时分离；M14-3 复测 20.46M 遮挡爬坡与 900s 30 块复用 uf=0 + 25M 240s+ uf=0 转正 | — |
+| **M14** | P0 | Wave 14 · 合成引擎 2–3× 提速 / UHD RT 零欠载 / 25 Msps 突破 | M14-1 gnss-synth 30s 宽带 20.46M<=15s 且 25M<=20s；M14-2 gnss-tx RT 优先级与启动超时分离；M14-3 复测 20.46M 遮挡爬坡与 900s 30 块复用 uf=0 + 25M 240s+ uf=0 转正 | 🟡 |
 | **M15** | P1 | Wave 15 · 物理层仿真深化（电离层/对流层 + 城市峡谷/2-Ray 多径/可控干扰） | M15-1 Klobuchar + Saastamoinen（GNSS-SDR 偏移收敛 <=10m）；M15-2 方位扇区遮挡/多径/定时 CW 与带限干扰；M15-3 UB482 vs Mi 10 屏蔽箱物理损伤对照基准 | — |
 | **M16** | P1 | Wave 16 · Mi 10 GNSScope 1.3.0 + UB482 #OBSVMA/#BESTVELA 原始观测深度适配 | M16-1 GNSScope 1.3.0（CLEAR_AIDING + GnssMeasurement NDJSON）与 phone_sidecar --tag/180s 修复；M16-2 obs_quality.py 伪距<1m/多普勒<0.1m/s 残差评定；M16-3 全双机宽带 3D Fix 与安全位置牵引对照 | — |
 | **M17** | P2 | Wave 17 · Web 物理损伤控面、双机三曲线对比面板与 bench_suite.py 自动回归 | M17-1 Console 损伤控面 + /bench/dual-rx + Truth/UB482/Mi10 三曲线叠绘；M17-2 bench_suite.py 无人值守屏蔽箱回归报告 | — |
@@ -74,6 +73,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-12-04 | Wave 14 · M14-1 Rust gnss-synth 2.3–2.7× 提速与并行几何/直写（AGY 调度 + omp 执行） | NO_TX 纯软件 + 服务器离线回归 | ✅ ZIGNOR Ziggurat RNG + 1 ms f32 NCO/12 倍频 LUT + 持久线程池/pwrite + plan.rs 并行几何；30 s 宽带 20.46M 磁盘 9.30 s / shm 11.1 s（2.4–2.5×），25M 磁盘 10.68 s / shm 13.5 s（2.3–2.7×）；输出 SHA 逐字节等价、AGC 不变、clipped=0；GNSS-SDR 5/5 PASS，Rust 281 passed |
 | 2026-12-04 | 发布 Wave 14–17 深化演进总计划与任务书（M14–M17 · AGY + omp + Mi 10 + UB482） | 规划 + 文档/SSOT + 预制简报 | ✅ 发布 WAVE14_17_ROADMAP.md（4 波次 11 张可执行卡片：M14 合成 2–3× 提速与 20.46M/25M 零欠载 → M15 大气/多径/干扰注入 → M16 Mi 10 GNSScope 1.3.0 + UB482 #OBSVMA 残差与全双机闭环 → M17 Web 损伤控面与自动回归）；✅ 同步 INDEX/BACKLOG/status.json/AGENTS 并预置 M14-1_brief.md 待确认起跑 |
 | 2026-12-03 | Wave 13 · M13-4 全仓配置/进度一致性门禁与 Wave 13 收口（AGY 调度 + omp 执行） | NO_TX 纯软件 | ✅ 新增 test_repo_consistency.py（+8 校验 SSOT/场景预设/宽带 20.46M 三方对齐/INDEX 链接）；✅ check_all.sh 支持 --log 与跨平台 Python/fastapi 探活；✅ gnav.rs 新增字 6–15 nA=0/C=0 占位回归测试；✅ check_all 9/9 全绿（Rust 278 / Backend 257 / Python 120 / Web 60），M13 记为 partial 并转 Wave 14 长流优化 |
 | 2026-12-03 | Wave 13 · M13-3 宽带 20.46 Msps 复合压力验收（3B PASS · 3A/3C PARTIAL，AGY 调度 + omp 执行） | 真发（20.46 Msps，授权屏蔽环境） | ✅ Test 3B 动态在线调增益 89.75→75→85 dB 全 PASS（uf=0/stalls=0/P95 2.83 m/3D 16.67 m/审计齐全）；🟡 Test 3A (uf=1/431 s) 与 Test 3C 33 块 shm 循环 (uf=5/961 s) 精度与块复用全过（3A P95 3.85/Up 18.70 m；3C matched 789/20.19 km/P95 6.18 m/3D 17.41 m/stalls=0），但 30 s 合成耗时 29.25–29.83 s 致长流 USB3/CPU 裕量不足，已止损并转 Wave 14 优化 |

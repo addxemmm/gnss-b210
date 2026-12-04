@@ -1633,6 +1633,13 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         total
     }
 
+    /// Peak-to-noise ratio of a channel at `external_shift_hz`.
+    ///
+    /// The numerator is the best correlation over a Doppler grid, so the null
+    /// estimate must be the best-over-the-same-grid value for shifted codes.
+    /// Comparing a max-of-17 scan against single-bin shifted correlations
+    /// underestimates the null spread and made this metric flap when the noise
+    /// realization changed.
     fn correlation_z(
         bytes: &[u8],
         channel: &Channel,
@@ -1640,36 +1647,28 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         fs: f64,
         external_shift_hz: f64,
     ) -> f64 {
-        let mut best_peak = 0.0;
-        let mut best_dop = 0.0;
-        for dop in (-6_000..=6_000).step_by(750) {
-            let peak = correlation_at(
-                bytes,
-                channel,
-                spm,
-                fs,
-                external_shift_hz,
-                dop as f64,
-                0,
-                10,
-            );
-            if peak > best_peak {
-                best_peak = peak;
-                best_dop = dop as f64;
-            }
+        let dopplers: Vec<f64> = (-6_000..=6_000).step_by(750).map(|d| d as f64).collect();
+        let mut best_peak = 0.0f64;
+        for &dop in &dopplers {
+            let peak = correlation_at(bytes, channel, spm, fs, external_shift_hz, dop, 0, 10);
+            best_peak = best_peak.max(peak);
         }
         let mut noise = Vec::new();
         for k in 1..=8 {
-            noise.push(correlation_at(
-                bytes,
-                channel,
-                spm,
-                fs,
-                external_shift_hz,
-                best_dop,
-                k * 97,
-                10,
-            ));
+            let mut peak = 0.0f64;
+            for &dop in &dopplers {
+                peak = peak.max(correlation_at(
+                    bytes,
+                    channel,
+                    spm,
+                    fs,
+                    external_shift_hz,
+                    dop,
+                    k * 97,
+                    10,
+                ));
+            }
+            noise.push(peak);
         }
         let mean = noise.iter().sum::<f64>() / noise.len() as f64;
         let var = noise.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / noise.len() as f64;

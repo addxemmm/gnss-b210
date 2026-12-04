@@ -4,6 +4,34 @@
 
 ---
 
+## -0.04 2026-12-04 Wave 14 · M14-1 `gnss-synth` 2.3–2.7× 提速基准与 GNSS-SDR 离线回归（NO_TX）
+
+> **调度与边界**：Antigravity 调度 `omp`（`opencode-go-plana/deepseek-v4.1-flash`）改动 `crates/gnss-synth/src/{rng.rs,synth.rs,plan.rs,lib.rs}` 并于服务器 `/tmp/m14_1_bench/` 隔离构建评测（24 核 i7-13700F，`taskset -c 4-23`，27 通道宽带，`--duration 30`）；全程 `NO_TX`、未改 `/home/emba/workspace/gnss/app`、结束清理 `/tmp/m14_1_bench`，FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`。
+
+### -0.04.1 30 s 宽带生成吞吐对比与字节一致性
+
+| 场景 | 基线（s） | 新版（s） | 加速比 | 门禁目标 |
+|---|---:|---:|---:|---|
+| 磁盘 `20.46 Msps` | 25.39 / 23.24 / 23.15（中位 `23.24`） | **`9.30 / 9.29`** | **2.5×** | `≤ 15 s` ✅ |
+| `/dev/shm --reuse-out 20.46 Msps`（12 workers） | 26.53 / 26.47（中位 `26.50`） | **`11.14 / 11.07`** | **2.4×** | `≤ 15 s` ✅ |
+| 磁盘 `25.00 Msps` | 28.46 / 29.60 / 26.86（中位 `28.46`） | 10.67 / 10.68 / 10.68 / 11.62（中位 **`10.68`**） | **2.7×** | `≤ 20 s` ✅ |
+| `/dev/shm --reuse-out 25.00 Msps`（12 workers） | 30.35 / 32.15（中位 `31.25`） | **`13.52 / 13.49`** | **2.3×** | `≤ 20 s` ✅ |
+
+- **确定性与 AGC 逐位不变**：固定起点下磁盘与 `/dev/shm` 重复输出 SHA-256 前缀完全一致（`20.46M`: `165b371f79b2e40b`；`25M`: `91c95917467e704c`），且「仅改 `rng/synth`」与「补充 `plan.rs` 并行几何」前后 SHA 完全一致；`scale/noise/signal/clipped` 与基线逐位一致（`20.46M`: `2939.297016 / 2939.297 / 600.444 / 0`；`25M`: `2950.047039 / 2950.047 / 545.181 / 0`）。
+- **单测与静态门禁**：`cargo fmt --check` / `cargo clippy --all-targets -- -D warnings` 全绿，`cargo test --workspace` **`281 passed`**（24 + 191 + 66，+3 新增：`gaussian_tail_fraction`、`subcarrier_tables_match_continuous_signs`、`parallel_geometry_matches_serial`）。
+
+### -0.04.2 GNSS-SDR 120 s 离线回归（优化后 `gnss-sim`）
+
+| 链路 | 采样率 | `clipped` | C/N0 中位 (dB-Hz) | 末次 3D 误差 | 结果 |
+|---|---|---:|---:|---:|---|
+| `GPS_L1CA` | `2.5 Msps` | `0` | 47.0 | 7.6 m | **PASS** |
+| `BDS_B1I` | `4.092 Msps` | `0` | 39.1 | 44.9 m | **PASS** |
+| `GAL_E1` | `5.0 Msps` | `0` | 41.4 | 35.4 m | **PASS** |
+| `GAL_E1` | `20.46 Msps` | `0` | 40.5 | 34.8 m | **PASS** |
+| `BDS_B3I` | `20.46 Msps` | `0` | 42.1 | 35.7 m | **PASS** |
+
+---
+
 ## -0.03 2026-12-03 Wave 13 · M13-3 宽带 20.46 Msps 复合压力验收（3B PASS · 3A/3C 精度 PASS / 欠载 PARTIAL）
 
 > **边界与调度**：Antigravity 调度 `omp`（`opencode-go-plana/deepseek-v4.1-flash`）在用户授权屏蔽环境执行（`bench_preflight.py` 8/8 OK）；参数统一为 `Multi Wideband (BDS+GPS+GAL)`、`fs=20.46 Msps / MCR 40.920000 MHz`、`gain=89.75 dB`、`stream_storage=shm`、`async_errors=0`、`source_stalls=0`（三轮均出现 `send_timeouts=2`，30 s 块生成中位耗时 **`29.25–29.83 s`（`97.5–99.4%` 实时）**）。每轮停发后均确认 `NO_TX`，FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`。

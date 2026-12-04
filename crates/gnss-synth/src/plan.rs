@@ -2026,24 +2026,27 @@ pub(crate) fn replan_with_baseband_offset(
     plan_channel(channel, start, path, n_ms);
 }
 
+/// Upper bound on threads used for the per-millisecond geometry grid.  A live
+/// chunk can be planned while the previous chunk is transmitting, so leave
+/// headroom for UHD.
+const MAX_PLAN_THREADS: usize = 8;
+/// Keep very short chunks on the calling thread.
+const MIN_STEPS_PER_PLAN_THREAD: usize = 1024;
+
 fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usize) {
     let start_abs = start.absolute();
+    // Geometry is the expensive part (three light-time solves per millisecond)
+    // and each millisecond is independent, so evaluate the grid on several
+    // cores.  The step builder below stays serial: it carries the previous
+    // delay and the navigation-message state.
+    let geoms = plan_geometry(channel, start_abs, path, n_ms);
     let mut prev: Option<(f64, f64)> = None; // (pseudorange delay, tx time)
-    for k in 0..=n_ms {
-        let elapsed = k as f64 * 1e-3;
-        let (lat, lon, alt) = path.lla_at(elapsed);
-        let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
-        let t_rx = start_abs + elapsed;
-        let g = if let Some(geph) = &channel.glonass_eph {
-            solve_glonass_geometry(geph, rx, t_rx, (lat, lon))
-        } else {
-            solve_geometry(&channel.setup.eph, rx, t_rx, (lat, lon))
-        };
+    for (k, &(delay, t_tx)) in geoms.iter().enumerate() {
         if let Some((delay0, tx0)) = prev {
             // Received baseband carrier phase is -2*pi*f_c*tau, so only the
             // *change* in propagation delay produces the Doppler; the 1 ms of
             // receiver time is not added to the carrier phase.
-            let delay_delta = g.delay - delay0;
+            let delay_delta = delay - delay0;
             // Code phase is f_ca*(t - tau); over one millisecond the code
             // advances one code length minus the delay-rate contribution.
             let d_delay = 1e-3 - delay_delta;
@@ -2146,7 +2149,51 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                 bit_sign,
             });
         }
-        prev = Some((g.delay, g.t_tx));
+        prev = Some((delay, t_tx));
+    }
+}
+
+/// Pseudorange delay and transmit time for every millisecond boundary.
+fn plan_geometry(channel: &Channel, start_abs: f64, path: &RxPath, n_ms: usize) -> Vec<(f64, f64)> {
+    let count = n_ms + 1;
+    let mut geoms = vec![(0.0, 0.0); count];
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(MAX_PLAN_THREADS)
+        .min(count.div_ceil(MIN_STEPS_PER_PLAN_THREAD));
+    if threads <= 1 {
+        fill_geometry(&mut geoms, 0, channel, start_abs, path);
+        return geoms;
+    }
+    let chunk = count.div_ceil(threads);
+    std::thread::scope(|scope| {
+        for (index, part) in geoms.chunks_mut(chunk).enumerate() {
+            let base = index * chunk;
+            scope.spawn(move || fill_geometry(part, base, channel, start_abs, path));
+        }
+    });
+    geoms
+}
+
+fn fill_geometry(
+    out: &mut [(f64, f64)],
+    base: usize,
+    channel: &Channel,
+    start_abs: f64,
+    path: &RxPath,
+) {
+    for (offset, slot) in out.iter_mut().enumerate() {
+        let elapsed = (base + offset) as f64 * 1e-3;
+        let (lat, lon, alt) = path.lla_at(elapsed);
+        let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+        let t_rx = start_abs + elapsed;
+        let g = if let Some(geph) = &channel.glonass_eph {
+            solve_glonass_geometry(geph, rx, t_rx, (lat, lon))
+        } else {
+            solve_geometry(&channel.setup.eph, rx, t_rx, (lat, lon))
+        };
+        *slot = (g.delay, g.t_tx);
     }
 }
 
@@ -2264,6 +2311,36 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
         let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
         let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
         build_gps_l5_channels(&nav, start, &path, 0.005, 20_460_000.0, 18, -90.0, 1, 45.0).unwrap()
+    }
+
+    #[test]
+    fn parallel_geometry_matches_serial() {
+        // >1024 ms exercises the chunked geometry grid.
+        let nav = RinexNav::parse_str(SAMPLE_RINEX).unwrap();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let eph = nav.best_for_prn(1, &start).unwrap().clone();
+        let rx = gnss_core::coords::lla_to_ecef(31.2304, 121.4737, 10.0);
+        let g = solve_geometry(&eph, rx, start.absolute(), (31.2304, 121.4737));
+        let setup = ChannelSetup {
+            prn: 1,
+            eph,
+            az: g.az,
+            el: g.el,
+            range: g.range,
+            range_rate: g.range_rate,
+            doppler: doppler_from_delay_rate_at(gnss_core::rinex::F_L1, g.delay_rate),
+            cn0_dbhz: 45.0,
+        };
+        let channels =
+            build_channels(vec![setup], &nav, start, &path, 2.0, 1_023_000.0, 18).unwrap();
+        let channel = &channels[0];
+        let n_ms = 2_000;
+        let start_abs = start.absolute();
+        let parallel = plan_geometry(channel, start_abs, &path, n_ms);
+        let mut serial = vec![(0.0, 0.0); n_ms + 1];
+        fill_geometry(&mut serial, 0, channel, start_abs, &path);
+        assert_eq!(parallel, serial);
     }
 
     #[test]

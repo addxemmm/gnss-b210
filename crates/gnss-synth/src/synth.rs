@@ -3,15 +3,22 @@
 //!
 //! The ms grid is independent: every millisecond carries its own code phase,
 //! carrier phase and data bit in [`MsStep`].  We therefore render blocks of
-//! milliseconds in parallel on all available cores and write them in order.
-//! Noise is seeded per millisecond so the output does not depend on thread
-//! scheduling.
+//! milliseconds in parallel on all available cores.  Inside a millisecond the
+//! code/carrier state is carried in `f32` and sub-carriers come from a 12-step
+//! per-chip lookup table; the `f64` [`MsStep`] boundary values re-seed that
+//! state every millisecond, so nothing drifts over long runs.
+//!
+//! Each worker owns its scratch buffers and (on Unix) writes its block straight
+//! to the final file offset, so synthesis and disk/tmpfs I/O overlap.  Noise is
+//! seeded per millisecond, so the output does not depend on thread scheduling.
 
 use std::fs::File;
+#[cfg(not(unix))]
 use std::io::{BufWriter, Write};
 use std::path::Path;
+use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
 
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use gnss_core::galileo::{E1_ALPHA, E1_BETA};
 
 use crate::plan::{Channel, MsStep, Subcarrier};
@@ -47,26 +54,17 @@ const BLOCK_MS: usize = 100;
 /// Cap the worker count so a live TX still has CPU headroom.
 const MAX_WORKERS: usize = 20;
 
-struct BlockStats {
-    bytes: Vec<u8>,
-    samples: u64,
-    max_abs: i64,
-    clipped: u64,
-}
+/// Sub-carrier samples per code chip: BOC(6,1) flips every half sub-chip.
+const SUB_STEPS: usize = 12;
 
-/// Sign of `sin(2*pi*ratio*code_phase)`: one BOC sub-carrier half-period is
-/// positive, the next is negative.  `ratio` is the sub-carrier rate divided by
-/// the code chip rate (1 for BOC(1,1), 6 for BOC(6,1)).
-#[inline]
-fn boc_sign(code_phase_chips: f64, ratio: f64) -> f64 {
-    let x = code_phase_chips * ratio;
-    let frac = x - x.floor();
-    if frac < 0.5 {
-        1.0
-    } else {
-        -1.0
-    }
-}
+/// `sc(1.023 MHz)` sign per 1/12-chip step.
+const SUB_BOC11: [f32; SUB_STEPS] = [
+    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0,
+];
+/// `sc(6.138 MHz)` sign per 1/12-chip step.
+const SUB_BOC61: [f32; SUB_STEPS] = [
+    1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0,
+];
 
 /// `sqrt(29/33)`: BOC(1,1) amplitude of the unit-power QMBOC(6,1,4/33)
 /// pilot sub-carrier (29/33 of the pilot power).
@@ -75,102 +73,169 @@ const QMBOC_BOC11: f64 = 0.937_436_866_561_092;
 /// pilot sub-carrier (4/33 of the pilot power).
 const QMBOC_BOC61: f64 = 0.348_155_311_911_395_7;
 
+const fn scaled(table: [f32; SUB_STEPS], factor: f32) -> [f32; SUB_STEPS] {
+    let mut out = [0.0f32; SUB_STEPS];
+    let mut i = 0;
+    while i < SUB_STEPS {
+        out[i] = table[i] * factor;
+        i += 1;
+    }
+    out
+}
+
+/// `alpha*sc(1) + s*beta*sc(6)`: composite sub-carrier per sub-chip step.
+const fn combined(alpha: f32, beta: f32, sign: f32) -> [f32; SUB_STEPS] {
+    let mut out = [0.0f32; SUB_STEPS];
+    let mut i = 0;
+    while i < SUB_STEPS {
+        out[i] = alpha * SUB_BOC11[i] + sign * beta * SUB_BOC61[i];
+        i += 1;
+    }
+    out
+}
+
+const SUB_CBOC_B: [f32; SUB_STEPS] = combined(E1_ALPHA as f32, E1_BETA as f32, 1.0);
+const SUB_CBOC_C: [f32; SUB_STEPS] = combined(E1_ALPHA as f32, E1_BETA as f32, -1.0);
+/// In-phase (BOC(1,1)) weights of QMBOC.
+const SUB_QMBOC_I: [f32; SUB_STEPS] = scaled(SUB_BOC11, QMBOC_BOC11 as f32);
+/// Quadrature (BOC(6,1)) weights of QMBOC, sign folded in.
+const SUB_QMBOC_Q: [f32; SUB_STEPS] = scaled(SUB_BOC61, -(QMBOC_BOC61 as f32));
+
+/// Per-worker scratch buffers; reused for every block the worker renders.
+struct Scratch {
+    ibuf: Vec<f32>,
+    qbuf: Vec<f32>,
+    bytes: Vec<u8>,
+    samples: u64,
+    max_abs: i64,
+    clipped: u64,
+}
+
+impl Scratch {
+    fn new(samples_per_ms: usize) -> Self {
+        Self {
+            ibuf: vec![0.0; samples_per_ms],
+            qbuf: vec![0.0; samples_per_ms],
+            bytes: Vec::new(),
+            samples: 0,
+            max_abs: 0,
+            clipped: 0,
+        }
+    }
+}
+
 /// Accumulate one millisecond of a single channel into `(ib, qb)`.
 ///
 /// Dispatching by subcarrier/gating outside this generic helper lets the
 /// compiler monomorphize each modulation into a tight loop with incremental
-/// code-phase tracking and no per-sample `rem_euclid` calls.
+/// code-phase tracking and no per-sample `rem_euclid`/`floor` calls.  `modulate`
+/// receives the chip index, the 1/12-chip sub-carrier step and the signed chip
+/// amplitude.
 #[inline(always)]
 fn accumulate_channel<F>(
-    ib: &mut [f64],
-    qb: &mut [f64],
+    ib: &mut [f32],
+    qb: &mut [f32],
     code: &[i8],
     step: &MsStep,
-    amplitude: f64,
+    amplitude: f32,
     inv_spm: f64,
     mut modulate: F,
 ) where
-    F: FnMut(usize, f64, f64) -> (f64, f64),
+    F: FnMut(usize, usize, f32) -> (f32, f32),
 {
     let n = ib.len();
     let code_len = code.len();
     if code_len == 0 || n == 0 {
         return;
     }
-    let code_len_f = code_len as f64;
-    let code_step = step.code_span * inv_spm;
-    let mut cp = step.code0.rem_euclid(code_len_f);
-    if cp >= code_len_f {
-        cp -= code_len_f;
+
+    // Integer chip index plus the fractional chip position, both carried in
+    // `f32` for the duration of this millisecond.  The advance is split into a
+    // whole-chip part (usually 0) and a fraction so the index stays exact.
+    let code_len_f = code.len() as f64;
+    let advance = (step.code_span * inv_spm).rem_euclid(code_len_f);
+    let whole = advance.floor();
+    let step_chips = whole as usize;
+    let step_frac = (advance - whole) as f32;
+
+    let start = step.code0.rem_euclid(code_len_f);
+    let start_floor = start.floor();
+    let mut idx = (start_floor as usize) % code_len;
+    let mut frac = (start - start_floor) as f32;
+    // `start - start_floor` can round up to 1.0 in f32; fold that chip.
+    if frac >= 1.0 {
+        frac = 0.0;
+        idx += 1;
+        if idx == code_len {
+            idx = 0;
+        }
     }
 
-    // Per-sample phase increment.  Only the fractional part matters for the
+    // Per-sample carrier increment.  Only the fractional part matters for the
     // phasor, but the full increment was built from the light-time difference,
     // so the Doppler is preserved.
-    let delta = (step.dphase * inv_spm).rem_euclid(std::f64::consts::TAU);
+    let delta = (step.dphase * inv_spm).rem_euclid(std::f64::consts::TAU) as f32;
     let (sd, cd) = delta.sin_cos();
-    let (si, co) = step.phase0.sin_cos();
+    let (si, co) = (step.phase0 as f32).sin_cos();
     let (mut zr, mut zi) = (co, si);
-    let signed_amp = amplitude * step.bit_sign;
+    let signed_amp = amplitude * step.bit_sign as f32;
 
     for s in 0..n {
-        let mut idx = cp as usize;
-        if idx >= code_len {
-            idx %= code_len;
-        }
-        let chip = code[idx] as f64;
-        let (vr, vi) = modulate(idx, cp, chip * signed_amp);
+        let chip = code[idx] as f32;
+        // `frac` is in [0, 1), so the product is < 12; clamp guards the
+        // rounding case where it lands exactly on 12.
+        let sub = ((frac * SUB_STEPS as f32) as usize).min(SUB_STEPS - 1);
+        let (vr, vi) = modulate(idx, sub, chip * signed_amp);
         ib[s] += vr * zr - vi * zi;
         qb[s] += vr * zi + vi * zr;
+
         let nr = zr * cd - zi * sd;
         zi = zr * sd + zi * cd;
         zr = nr;
 
-        cp += code_step;
-        if cp >= code_len_f {
-            cp -= code_len_f;
-            if cp >= code_len_f {
-                cp = cp.rem_euclid(code_len_f);
-            }
-        } else if cp < 0.0 {
-            cp += code_len_f;
-            if cp < 0.0 {
-                cp = cp.rem_euclid(code_len_f);
-            }
+        frac += step_frac;
+        let carry = (frac >= 1.0) as usize;
+        if carry == 1 {
+            frac -= 1.0;
         }
+        let mut next = idx + step_chips + carry;
+        while next >= code_len {
+            next -= code_len;
+        }
+        idx = next;
     }
 }
 
-/// Render one block of milliseconds into its own byte buffer.
+/// Render one block of milliseconds into `scratch`, returning its statistics.
+#[allow(clippy::too_many_arguments)]
 fn render_block(
     channels: &[Channel],
     block_index: usize,
     samples_per_ms: usize,
     total_samples: u64,
     seed: u64,
-    scale: f64,
+    scale: f32,
     outage_windows: &[OutageWindow],
-) -> Result<BlockStats> {
+    scratch: &mut Scratch,
+) -> Result<()> {
     let block_samples_total = (BLOCK_MS * samples_per_ms) as u64;
     let first_sample = block_index as u64 * block_samples_total;
+    debug_assert!(first_sample < total_samples);
     if first_sample >= total_samples {
-        return Ok(BlockStats {
-            bytes: Vec::new(),
-            samples: 0,
-            max_abs: 0,
-            clipped: 0,
-        });
+        scratch.samples = 0;
+        scratch.max_abs = 0;
+        scratch.clipped = 0;
+        return Ok(());
     }
     let n_block = (total_samples - first_sample).min(block_samples_total) as usize;
-    let mut bytes = vec![0u8; n_block * 4];
-    let mut ibuf = vec![0f64; samples_per_ms];
-    let mut qbuf = vec![0f64; samples_per_ms];
+    scratch.bytes.resize(n_block * 4, 0);
+    scratch.samples = n_block as u64;
+    scratch.max_abs = 0;
+    scratch.clipped = 0;
 
     let first_ms = block_index * BLOCK_MS;
     let block_ms_count = n_block.div_ceil(samples_per_ms);
     let inv_spm = 1.0 / samples_per_ms as f64;
-    let mut clipped_samples = 0u64;
-    let mut max_abs = 0i64;
     let mut produced = 0usize;
 
     for local_ms in 0..block_ms_count {
@@ -178,81 +243,83 @@ fn render_block(
         let t_ms_s = k as f64 * 1e-3;
         let in_outage = outage_windows.iter().any(|w| w.contains_time(t_ms_s));
         let n = (n_block - produced).min(samples_per_ms);
-        let ib = &mut ibuf[..n];
-        let qb = &mut qbuf[..n];
-        ib.fill(0.0);
-        qb.fill(0.0);
 
-        if !in_outage {
-            for ch in channels {
-                let Some(step) = ch.steps.get(k) else {
-                    continue;
-                };
-                let code = &ch.code[..ch.code_len];
-                let amp = ch.amplitude;
-                match (ch.subcarrier, ch.data_chip_parity) {
-                    // Some signals (L2C) carry data on one chip parity only; the
-                    // other slots stay data-free.
-                    (Subcarrier::None, Some(parity)) => {
-                        let sign = step.bit_sign;
-                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |idx, _, base| {
-                            let v = if (idx as u8 & 1) == parity {
-                                base
-                            } else {
-                                base * sign
-                            };
-                            (v, 0.0)
-                        });
-                    }
-                    (Subcarrier::None, None) => {
-                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, _, base| {
-                            (base, 0.0)
-                        });
-                    }
-                    // Sub-carriers stay locked to the continuous code chip grid
-                    // rather than resetting at millisecond boundaries.
-                    (Subcarrier::Boc11, _) => {
-                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
-                            (base * boc_sign(cp, 1.0), 0.0)
-                        });
-                    }
-                    (Subcarrier::CbocB, _) => {
-                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
-                            (
-                                base * (E1_ALPHA * boc_sign(cp, 1.0) + E1_BETA * boc_sign(cp, 6.0)),
-                                0.0,
-                            )
-                        });
-                    }
-                    (Subcarrier::CbocC, _) => {
-                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
-                            (
-                                base * (E1_ALPHA * boc_sign(cp, 1.0) - E1_BETA * boc_sign(cp, 6.0)),
-                                0.0,
-                            )
-                        });
-                    }
-                    (Subcarrier::Tmboc, _) => {
-                        // TMBOC(6,1,4/33): BOC(6,1) on chips 0, 4, 6 and 29 of
-                        // every 33-chip block, BOC(1,1) elsewhere.
-                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |idx, cp, base| {
-                            let ratio = if matches!(idx % 33, 0 | 4 | 6 | 29) {
-                                6.0
-                            } else {
-                                1.0
-                            };
-                            (base * boc_sign(cp, ratio), 0.0)
-                        });
-                    }
-                    (Subcarrier::Qmboc, _) => {
-                        // QMBOC is complex: BOC(6,1) sits in quadrature with
-                        // BOC(1,1), matching ICD eq. (4-11).
-                        accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, cp, base| {
-                            (
-                                base * QMBOC_BOC11 * boc_sign(cp, 1.0),
-                                -base * QMBOC_BOC61 * boc_sign(cp, 6.0),
-                            )
-                        });
+        {
+            let ib = &mut scratch.ibuf[..n];
+            let qb = &mut scratch.qbuf[..n];
+            ib.fill(0.0);
+            qb.fill(0.0);
+
+            if !in_outage {
+                for ch in channels {
+                    let Some(step) = ch.steps.get(k) else {
+                        continue;
+                    };
+                    let code = &ch.code[..ch.code_len];
+                    let amp = ch.amplitude as f32;
+                    match (ch.subcarrier, ch.data_chip_parity) {
+                        // Some signals (L2C) carry data on one chip parity only; the
+                        // other slots stay data-free.
+                        (Subcarrier::None, Some(parity)) => {
+                            let sign = step.bit_sign as f32;
+                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |idx, _, base| {
+                                let v = if (idx as u8 & 1) == parity {
+                                    base
+                                } else {
+                                    base * sign
+                                };
+                                (v, 0.0)
+                            });
+                        }
+                        (Subcarrier::None, None) => {
+                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, _, base| {
+                                (base, 0.0)
+                            });
+                        }
+                        // Sub-carriers stay locked to the continuous code chip grid
+                        // rather than resetting at millisecond boundaries.
+                        (Subcarrier::Boc11, _) => {
+                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, sub, base| {
+                                (base * SUB_BOC11[sub], 0.0)
+                            });
+                        }
+                        (Subcarrier::CbocB, _) => {
+                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, sub, base| {
+                                (base * SUB_CBOC_B[sub], 0.0)
+                            });
+                        }
+                        (Subcarrier::CbocC, _) => {
+                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, sub, base| {
+                                (base * SUB_CBOC_C[sub], 0.0)
+                            });
+                        }
+                        (Subcarrier::Tmboc, _) => {
+                            // TMBOC(6,1,4/33): BOC(6,1) on chips 0, 4, 6 and 29 of
+                            // every 33-chip block, BOC(1,1) elsewhere.
+                            accumulate_channel(
+                                ib,
+                                qb,
+                                code,
+                                step,
+                                amp,
+                                inv_spm,
+                                |idx, sub, base| {
+                                    let table = if matches!(idx % 33, 0 | 4 | 6 | 29) {
+                                        &SUB_BOC61
+                                    } else {
+                                        &SUB_BOC11
+                                    };
+                                    (base * table[sub], 0.0)
+                                },
+                            );
+                        }
+                        (Subcarrier::Qmboc, _) => {
+                            // QMBOC is complex: BOC(6,1) sits in quadrature with
+                            // BOC(1,1), matching ICD eq. (4-11).
+                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, sub, base| {
+                                (base * SUB_QMBOC_I[sub], base * SUB_QMBOC_Q[sub])
+                            });
+                        }
                     }
                 }
             }
@@ -260,33 +327,141 @@ fn render_block(
 
         // Independent noise stream per millisecond keeps blocks reproducible.
         let mut rng = Rng::new(seed ^ (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        let out_slice = &mut bytes[produced * 4..(produced + n) * 4];
+        let out_slice = &mut scratch.bytes[produced * 4..(produced + n) * 4];
         let (out_chunks, _) = out_slice.as_chunks_mut::<4>();
-        for ((&iv, &qv), dst) in ib.iter().zip(qb.iter()).zip(out_chunks) {
+        let mut clipped = 0u64;
+        let mut max_abs = 0i64;
+        for ((&iv, &qv), dst) in scratch.ibuf[..n]
+            .iter()
+            .zip(&scratch.qbuf[..n])
+            .zip(out_chunks)
+        {
             let (ni, nq) = rng.gaussian_pair();
-            let raw_i = (iv + ni) * scale;
-            let raw_q = (qv + nq) * scale;
-            let ri = raw_i.round();
-            let rq = raw_q.round();
-            let vi = ri.clamp(i16::MIN as f64, i16::MAX as f64) as i64;
-            let vq = rq.clamp(i16::MIN as f64, i16::MAX as f64) as i64;
-            if (ri as i64) != vi || (rq as i64) != vq {
-                clipped_samples += 1;
+            let ri = ((iv + ni as f32) * scale).round();
+            let rq = ((qv + nq as f32) * scale).round();
+            let ci = ri.clamp(i16::MIN as f32, i16::MAX as f32);
+            let cq = rq.clamp(i16::MIN as f32, i16::MAX as f32);
+            if ci != ri || cq != rq {
+                clipped += 1;
             }
-            max_abs = max_abs.max(vi.abs()).max(vq.abs());
-            let [i0, i1] = (vi as i16).to_le_bytes();
-            let [q0, q1] = (vq as i16).to_le_bytes();
+            let vi = ci as i16;
+            let vq = cq as i16;
+            max_abs = max_abs.max((vi as i64).abs()).max((vq as i64).abs());
+            let [i0, i1] = vi.to_le_bytes();
+            let [q0, q1] = vq.to_le_bytes();
             *dst = [i0, i1, q0, q1];
         }
+        scratch.clipped += clipped;
+        scratch.max_abs = scratch.max_abs.max(max_abs);
         produced += n;
     }
 
-    Ok(BlockStats {
-        bytes,
-        samples: n_block as u64,
-        max_abs,
-        clipped: clipped_samples,
-    })
+    Ok(())
+}
+
+#[cfg(unix)]
+fn write_block_at(file: &File, bytes: &[u8], offset: u64) -> std::io::Result<()> {
+    std::os::unix::fs::FileExt::write_all_at(file, bytes, offset)
+}
+
+/// One finished block, reported by a worker.
+struct WorkerDone {
+    slot: usize,
+    /// Only the non-Unix path writes on the main thread, in block order.
+    #[allow(dead_code)]
+    block: usize,
+    #[allow(dead_code)]
+    offset: u64,
+    samples: u64,
+    max_abs: i64,
+    clipped: u64,
+    #[allow(dead_code)]
+    bytes: Option<Vec<u8>>,
+}
+
+enum WorkerMsg {
+    Done(WorkerDone),
+    Failed { slot: usize, message: String },
+}
+
+#[allow(clippy::too_many_arguments)]
+fn worker_loop(
+    slot: usize,
+    jobs: Receiver<Option<usize>>,
+    results: Sender<WorkerMsg>,
+    channels: &[Channel],
+    samples_per_ms: usize,
+    total_samples: u64,
+    seed: u64,
+    scale: f32,
+    outage_windows: &[OutageWindow],
+    file: &File,
+) {
+    let mut scratch = Scratch::new(samples_per_ms);
+    while let Some(block) = jobs.recv().ok().flatten() {
+        let offset = block as u64 * (BLOCK_MS * samples_per_ms) as u64 * 4;
+        // A panic aborts the process in release (panic = "abort"); in debug
+        // builds it is reported instead of wedging the pool.
+        let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            render_block(
+                channels,
+                block,
+                samples_per_ms,
+                total_samples,
+                seed,
+                scale,
+                outage_windows,
+                &mut scratch,
+            )
+        }));
+        let message = match rendered {
+            Err(_) => WorkerMsg::Failed {
+                slot,
+                message: format!("synthesis worker panicked on block {block}"),
+            },
+            Ok(Err(err)) => WorkerMsg::Failed {
+                slot,
+                message: format!("render block {block}: {err}"),
+            },
+            Ok(Ok(())) => {
+                #[cfg(unix)]
+                {
+                    let len = scratch.samples as usize * 4;
+                    match write_block_at(file, &scratch.bytes[..len], offset) {
+                        Ok(()) => WorkerMsg::Done(WorkerDone {
+                            slot,
+                            block,
+                            offset,
+                            samples: scratch.samples,
+                            max_abs: scratch.max_abs,
+                            clipped: scratch.clipped,
+                            bytes: None,
+                        }),
+                        Err(err) => WorkerMsg::Failed {
+                            slot,
+                            message: format!("write block {block} at {offset}: {err}"),
+                        },
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = (file, offset);
+                    WorkerMsg::Done(WorkerDone {
+                        slot,
+                        block,
+                        offset,
+                        samples: scratch.samples,
+                        max_abs: scratch.max_abs,
+                        clipped: scratch.clipped,
+                        bytes: Some(std::mem::take(&mut scratch.bytes)),
+                    })
+                }
+            }
+        };
+        if results.send(message).is_err() {
+            break;
+        }
+    }
 }
 
 /// Generate interleaved little-endian int16 I/Q into `path`.
@@ -384,7 +559,6 @@ pub fn generate_iq_with_outages_reusing(
     let total_bytes = (n_ms as u64) * (samples_per_ms as u64) * 4;
     file.set_len(total_bytes)
         .with_context(|| format!("cannot size IQ file {}", path.display()))?;
-    let mut out = BufWriter::with_capacity(8 << 20, file);
 
     let env_cap = std::env::var("GNSS_SYNTH_THREADS")
         .ok()
@@ -412,44 +586,131 @@ pub fn generate_iq_with_outages_reusing(
     let mut clipped_samples = 0u64;
     let mut max_abs = 0i64;
 
-    for batch_start in (0..n_blocks).step_by(workers) {
-        let batch_end = (batch_start + workers).min(n_blocks);
-        let results: Vec<Result<BlockStats>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (batch_start..batch_end)
-                .map(|block| {
-                    scope.spawn(move || {
-                        render_block(
-                            channels,
-                            block,
-                            samples_per_ms,
-                            total_samples,
-                            seed,
-                            scale,
-                            outage_windows,
-                        )
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|handle| match handle.join() {
-                    Ok(result) => result,
-                    Err(_) => anyhow::bail!("synthesis worker panicked"),
-                })
-                .collect()
-        });
-
-        for result in results {
-            let stats = result?;
-            out.write_all(&stats.bytes)?;
-            written += stats.samples;
-            clipped_samples += stats.clipped;
-            max_abs = max_abs.max(stats.max_abs);
+    std::thread::scope(|scope| -> Result<()> {
+        let (result_tx, result_rx) = channel::<WorkerMsg>();
+        let mut job_txs: Vec<SyncSender<Option<usize>>> = Vec::with_capacity(workers);
+        let file = &file;
+        for slot in 0..workers {
+            let (tx, rx) = sync_channel::<Option<usize>>(0);
+            job_txs.push(tx);
+            let results = result_tx.clone();
+            scope.spawn(move || {
+                worker_loop(
+                    slot,
+                    rx,
+                    results,
+                    channels,
+                    samples_per_ms,
+                    total_samples,
+                    seed,
+                    scale as f32,
+                    outage_windows,
+                    file,
+                )
+            });
         }
+        drop(result_tx);
+
+        // Feed one block per worker, then hand each worker the next block as
+        // soon as it reports the previous one.  This keeps at most `workers`
+        // blocks in flight (bounded memory) and keeps the pool persistent.
+        let mut next_block = 0usize;
+        let mut inflight = 0usize;
+        let mut completed = 0usize;
+        let mut failure: Option<anyhow::Error> = None;
+        for tx in &job_txs {
+            let job = if next_block < n_blocks {
+                let job = Some(next_block);
+                next_block += 1;
+                inflight += 1;
+                job
+            } else {
+                None
+            };
+            if tx.send(job).is_err() {
+                failure.get_or_insert_with(|| anyhow!("synthesis worker stopped unexpectedly"));
+                inflight = inflight.saturating_sub(1);
+            }
+        }
+
+        // Non-Unix platforms write on the main thread, in block order.
+        #[cfg(not(unix))]
+        let mut out = BufWriter::with_capacity(8 << 20, file);
+        #[cfg(not(unix))]
+        let mut pending: std::collections::BTreeMap<usize, Vec<u8>> =
+            std::collections::BTreeMap::new();
+        #[cfg(not(unix))]
+        let mut next_write = 0usize;
+
+        while inflight > 0 {
+            let message = match result_rx.recv() {
+                Ok(message) => message,
+                Err(_) => {
+                    failure.get_or_insert_with(|| anyhow!("synthesis worker exited early"));
+                    break;
+                }
+            };
+            inflight -= 1;
+            let slot = match &message {
+                WorkerMsg::Done(done) => done.slot,
+                WorkerMsg::Failed { slot, .. } => *slot,
+            };
+            match message {
+                WorkerMsg::Failed { message, .. } => {
+                    failure.get_or_insert_with(|| anyhow!(message));
+                }
+                WorkerMsg::Done(done) => {
+                    if failure.is_none() {
+                        written += done.samples;
+                        clipped_samples += done.clipped;
+                        max_abs = max_abs.max(done.max_abs);
+                        completed += 1;
+                        #[cfg(not(unix))]
+                        if let Some(bytes) = done.bytes {
+                            pending.insert(done.block, bytes);
+                            while let Some(bytes) = pending.remove(&next_write) {
+                                if let Err(err) = out.write_all(&bytes) {
+                                    failure.get_or_insert_with(|| {
+                                        anyhow!("cannot write IQ block {next_write}: {err}")
+                                    });
+                                    break;
+                                }
+                                next_write += 1;
+                            }
+                        }
+                        if completed.is_multiple_of(workers) {
+                            progress(written as f64 / total_samples as f64);
+                        }
+                    }
+                }
+            }
+
+            let job = if failure.is_some() || next_block >= n_blocks {
+                None
+            } else {
+                let job = Some(next_block);
+                next_block += 1;
+                job
+            };
+            if job_txs[slot].send(job).is_err() {
+                failure.get_or_insert_with(|| anyhow!("synthesis worker stopped unexpectedly"));
+            } else if job.is_some() && failure.is_none() {
+                inflight += 1;
+            }
+        }
+
+        #[cfg(not(unix))]
+        out.flush()?;
+        if let Some(err) = failure {
+            return Err(err);
+        }
+        Ok(())
+    })?;
+
+    if total_samples > 0 {
         progress(written as f64 / total_samples as f64);
     }
 
-    out.flush()?;
     Ok(SynthStats {
         samples: written,
         scale,
@@ -458,4 +719,34 @@ pub fn generate_iq_with_outages_reusing(
         max_abs,
         clipped_samples,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every 1/12-chip sub-carrier step must carry the same sign the continuous
+    /// `sin(2*pi*ratio*code_phase)` formula gives inside that step.
+    #[test]
+    #[allow(clippy::needless_range_loop)]
+    fn subcarrier_tables_match_continuous_signs() {
+        for j in 0..SUB_STEPS {
+            let frac = (j as f64 + 0.5) / SUB_STEPS as f64;
+            let want11 = if frac < 0.5 { 1.0f32 } else { -1.0 };
+            let x = frac * 6.0;
+            let want61 = if x - x.floor() < 0.5 { 1.0f32 } else { -1.0 };
+            assert_eq!(SUB_BOC11[j], want11, "BOC(1,1) sub-step {j}");
+            assert_eq!(SUB_BOC61[j], want61, "BOC(6,1) sub-step {j}");
+            assert_eq!(
+                SUB_CBOC_B[j],
+                E1_ALPHA as f32 * want11 + E1_BETA as f32 * want61
+            );
+            assert_eq!(
+                SUB_CBOC_C[j],
+                E1_ALPHA as f32 * want11 - E1_BETA as f32 * want61
+            );
+            assert_eq!(SUB_QMBOC_I[j], QMBOC_BOC11 as f32 * want11);
+            assert_eq!(SUB_QMBOC_Q[j], -(QMBOC_BOC61 as f32) * want61);
+        }
+    }
 }

@@ -50,7 +50,10 @@ GNSS 码片速率基频为 $1.023\text{ Mcps}$ 的整数/有理倍，**USRP B210
 ### 2.2 已踩深坑：BOC/CBOC 子载波与多毫秒周期
 1. **E1 码周期为 4 ms（4092 chips），不是 1 ms**：`plan_channel` 按 1 ms 分段规划时，必须把当前毫秒在整个 4 ms 码周期内的偏移量累加上，否则每 1 ms 码相位跳 1023 chips，彻底无法相关。
 2. **BOC/CBOC 子载波锁死在码片网格上**：子载波符号必须由连续码片相位 `chip_phase` 计算（每半片或 $1/12$ 片翻转），绝不能按毫秒时间窗口重置。
-3. **热循环性能设计（`crates/gnss-synth/src/synth.rs`）**：通过按信号调制类型在通道外层单态化（monomorphize），内循环使用增量定步长相位递增与预计算本地码 LUT，避免百万次三角函数计算与分支预测失败，可在 12 线程下实现实时速率数倍的生成吞吐。
+3. **热循环、并行几何与直写性能设计（`crates/gnss-synth/src/{rng.rs,synth.rs,plan.rs}`，`M14-1` 优化 2.3–2.7× 提速）**：
+   - **快正态采样（`rng.rs`）**：采用 Doornik (2005) ZIGNOR Ziggurat 确定性正态采样，常路仅 1 次 `next_u64` + 乘 + 比较，消除逐样本 `f64::ln()/sqrt()/sin_cos()`；
+   - **1 ms 内 `f32` NCO/累加 + 12 倍频 LUT（`synth.rs`）**：外层每毫秒 `MsStep` 保持 `f64` 精确重锚（零长时累积漂移），1 ms 内部改 `f32` 累加、整数 chip + 分数相位增量及 `[f32; 12]` 查表（`SUB_BOC11/61/CBOC/QMBOC`）消除每样本 `f64::floor()`；持久线程池复用缓冲，Unix 下按块偏移 `FileExt::write_all_at` (`pwrite`) 并行落盘（`--reuse-out` 保持 `truncate(false)` 零页分配停顿）；
+   - **并行几何网格（`plan.rs`）**：`plan_channel` 先以 `plan_geometry`（`MAX_PLAN_THREADS=8`，`<1024 ms` 走串行）并行求算每毫秒 `(delay, t_tx)`，再串行生成步进与电文（与串行结果逐字节一致）；服务器 27 通道 30 s 宽带 `/dev/shm` 生成由 `26.5 s` 降至 **`11.1 s`**（`25M` 由 `31.25 s` 降至 **`13.5 s`**）。
 
 ---
 

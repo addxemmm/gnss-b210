@@ -43,8 +43,8 @@
 
 ### Wave 14–17 深化演进顺序（Next Up · AGY 规划审查 + `omp` 执行验证 · 详情见 [`WAVE14_17_ROADMAP.md`](WAVE14_17_ROADMAP.md)）
 
-1. **`[M14-1 · P0 · 纯软件 NO_TX]`** **Rust `gnss-synth` 热循环 2–3× 提速与并行直写**：优化 `rng.rs` 快正态采样、`synth.rs` 1 ms `f32` NCO/累加 + 12 倍频 LUT + 并行 `pwrite` 直写，将 30 s `20.46 Msps` 宽带合成从 `29.5 s` 压低至 `≤ 15 s`（`25 Msps ≤ 20 s`），保持 GNSS-SDR 离线回归全绿。
-2. **`[M14-2 · P1 · 纯软件 NO_TX]`** **C++ `gnss-tx` UHD RT 线程优先级与启动超时分离**：开启 `uhd::set_thread_priority_safe(1.0F, true)` 并分离 `startup_timeouts` 与稳态 `send_timeouts`，补齐 CTest。
+1. **`[M14-1 · P0 · ✅ 已完成 2026-12-04 · 纯软件 NO_TX]`** **Rust `gnss-synth` 热循环 2.3–2.7× 提速与并行几何/直写（`omp` 执行 + AGY 审查）**：`rng.rs` 改 ZIGNOR Ziggurat 快正态采样、`synth.rs` 改 1 ms `f32` 蓄积/12 倍频 LUT/持久线程池/Unix `pwrite` 直写、`plan.rs` 改毫秒级并行几何；30 s `20.46M` `/dev/shm` `26.50→11.1 s`（磁盘 `9.30 s`, **2.5×**），`25M` `/dev/shm` `31.25→13.5 s`（磁盘 `10.68 s`, **2.7×**），输出 SHA 与 AGC 逐位不变，GNSS-SDR 5/5 PASS，`cargo test` **281 passed**。
+2. **`[M14-2 · P1 · 🟡 进行中 / 纯软件 NO_TX]`** **C++ `gnss-tx` UHD RT 线程优先级与启动超时分离**：开启 `uhd::set_thread_priority_safe(1.0F, true)` 并分离 `startup_timeouts` 与稳态 `send_timeouts`，补齐 CTest。
 3. **`[M14-3 · P0 · 用户授权屏蔽箱真发]`** **宽带 `20.46M` 3A/3C 零欠载闭环复测 & `25 Msps / MCR 50 MHz` 转正**：复跑 `210:230` 遮挡 + `200 m` 爬坡与 `900 s` / 30 块循环达成 `uf=0 / stalls=0`，并发起 `25 Msps` 240–300 s 持续流摸底。
 4. **`[M15 · P1 · NO_TX → 授权真发]`** **物理层仿真深化（电离层/对流层 + 城市峡谷/2-Ray 多径/定时干扰）**：Klobuchar + Saastamoinen + 方位仰角遮挡 + 可控 J/S 干扰，并做 UB482 vs Mi 10 屏蔽箱损伤对照基准。
 5. **`[M16 · P1 · NO_TX + ADB + 授权真发]`** **小米 10 (`GNSScope 1.3.0`) + UB482 `#OBSVMA` 原始观测深度适配**：App 增 `CLEAR_AIDING` 免重启清辅助 + `GnssMeasurement` 原始测量流，补齐 `phone_sidecar.py --tag` 与 `180 s` 宽带 Fix；新增 `obs_quality.py` 评 UB482 伪距/多普勒/周跳残差，完成全双机宽带同步 Fix 与安全位置牵引对照。
@@ -266,15 +266,15 @@
   2. 加固 `scripts/check_all.sh`：新增 `--log <file>`（`tee` + `${PIPESTATUS[0]}` 保留真实退出码）、跨平台 Python 探活与 `import fastapi, pytest` 门禁探测；`gnav.rs` 新增 `almanac_placeholder_strings_are_empty_and_ignored_by_icd` 锁定字 6–15 `nA=0/C=0` + Hamming 契约。
   3. **Wave 13 收口总评**：`M13-1 ✅`、`M13-2 ✅`、`M13-3 🟡 PARTIAL`（3B ✅ PASS；3A/3C 精度 PASS / 长流 `uf=1/5` 转 Wave 14）、`M13-4 ✅`。
 
-### `M14-1` · Rust `gnss-synth` 热循环 2–3× 提速与并行直写（P0 · 待启动 · 纯软件 `NO_TX`）
+### `M14-1` · Rust `gnss-synth` 热循环 2.3–2.7× 提速与并行直写（P0 · ✅ 已完成 2026-12-04 · 纯软件 `NO_TX`）
 
-- **目标文件**：`crates/gnss-synth/src/{rng.rs,synth.rs,lib.rs}`、`docs/handbook/SIGNAL_ENGINE_GUIDE.md`
-- **实施与 PASS 门禁**：实现确定性快高斯噪声、1 ms 内 `f32` 蓄积 + 12 倍频 LUT 替代每样本 `f64::floor()`、并行 `pwrite` 直写；目标独立 30 s 宽带合成耗时 `20.46 Msps ≤ 15 s`、`25 Msps ≤ 20 s`，GNSS-SDR 离线回归（GPS/B1I/GAL/Wideband）与 `cargo test` / `clippy` 全绿（详见 [`WAVE14_17_ROADMAP.md §2`](WAVE14_17_ROADMAP.md)）。
+- **目标文件**：`crates/gnss-synth/src/{rng.rs,synth.rs,plan.rs,lib.rs}`、`docs/handbook/SIGNAL_ENGINE_GUIDE.md`、`docs/testing/EVIDENCE_LOG.md`
+- **最终闭环交付（详数见 `EVIDENCE_LOG.md §-0.04`）**：ZIGNOR Ziggurat 确定性采样 + 1 ms 内 `f32` NCO/累加 + `[f32; 12]` LUT + 持久线程池 + Unix `write_all_at` (`pwrite`) + `plan.rs` 并行几何（`MAX_PLAN_THREADS=8`）；实测 30 s 宽带 `20.46M` 磁盘 `9.30 s` / `shm 11.1 s`（**2.4–2.5×**），`25M` 磁盘 `10.68 s` / `shm 13.5 s`（**2.3–2.7×**），输出 SHA 逐字节等价，GNSS-SDR 5/5 PASS，`cargo test` **281 passed**。
 
-### `M14-2` · C++ `gnss-tx` UHD RT 优先级与启动超时分离（P1 · 纯软件 `NO_TX`）
+### `M14-2` · C++ `gnss-tx` UHD RT 优先级与启动超时分离（P1 · 🟡 进行中 · 纯软件 `NO_TX`）
 
-- **目标文件**：`cpp/gnss-tx/src/tx_engine.cpp`、`cpp/gnss-tx/tests/`、`docs/handbook/SDR_ABSTRACTION.md`
-- **实施与 PASS 门禁**：启用 `uhd::set_thread_priority_safe(1.0F, true)`、分离 `startup_timeouts` 与稳态 `send_timeouts`，CTest 全绿。
+- **目标文件**：`cpp/gnss-tx/src/{sdr_sink.hpp,tx_engine.cpp}`、`cpp/gnss-tx/CMakeLists.txt`、`cpp/gnss-tx/tests/`、`docs/handbook/SDR_ABSTRACTION.md`
+- **实施与 PASS 门禁**：启用 `uhd::set_thread_priority_safe(1.0F, true)`、分离 `startup_timeouts` 与稳态 `send_timeouts`，`-Wall -Wextra` 0 警告且 CTest 全绿。
 
 ### `M14-3` · 宽带 `20.46M` 3A/3C 零欠载闭环复测 & `25 Msps` 转正（P0 · 用户授权屏蔽箱真发）
 
