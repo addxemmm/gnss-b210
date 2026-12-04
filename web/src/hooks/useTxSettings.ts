@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { message } from 'antd'
 import type {
+  ElevCn0Model,
   GnssCapabilities,
   GnssSignal,
   IonoModel,
@@ -10,6 +11,7 @@ import type {
   SignalProfile,
   TropoModel,
 } from '../lib/api'
+import { activeImpairmentCount, firstImpairmentError } from '../lib/impairments'
 import { capabilityIssues, parseOutageWindows, widebandChecks } from '../lib/deviceCapabilities'
 import { toLocalInput } from '../lib/format'
 import {
@@ -62,6 +64,10 @@ export function useTxSettings({
   const [qzssIgnoreHealth, setQzssIgnoreHealth] = useState(false)
   const [ionoModel, setIonoModelState] = useState<IonoModel>('off')
   const [tropoModel, setTropoModelState] = useState<TropoModel>('off')
+  const [elevCn0Model, setElevCn0Model] = useState<ElevCn0Model>('off')
+  const [maskSectors, setMaskSectors] = useState<string[]>([])
+  const [multipath, setMultipath] = useState('')
+  const [jammers, setJammers] = useState<string[]>([])
   const [outageRaw, setOutageRaw] = useState('')
   const [profileApplied, setProfileApplied] = useState<string | null>(null)
   const [linkMode, setLinkModeState] = useState<RfLinkMode>(() => readRfLinkMode())
@@ -133,6 +139,22 @@ export function useTxSettings({
   }, [deviceCap, signalFreqHz, effFsUsed, effGain, txChannel, wideband.blockers])
 
   const parsedOutages = useMemo(() => parseOutageWindows(outageRaw), [outageRaw])
+
+  const impairments = useMemo(
+    () => ({
+      elevCn0Model,
+      maskSectors,
+      multipath,
+      jammers,
+      activeCount: activeImpairmentCount({ elevCn0Model, maskSectors, multipath, jammers }),
+      error: firstImpairmentError({ elevCn0Model, maskSectors, multipath, jammers }),
+      setElevCn0Model,
+      setMaskSectors,
+      setMultipath,
+      setJammers,
+    }),
+    [elevCn0Model, maskSectors, multipath, jammers],
+  )
 
   const applyProfile = useCallback(
     (sig: string, notify: boolean) => {
@@ -248,6 +270,12 @@ export function useTxSettings({
     qzssIgnoreHealth,
     ionoModel,
     tropoModel,
+    elevCn0Model,
+    maskSectors,
+    multipath,
+    jammers,
+    impairments,
+    impairmentError: impairments.error,
     outageRaw,
     // effective values
     effDuration,
@@ -283,6 +311,10 @@ export function useTxSettings({
     setQzssIgnoreHealth,
     setIonoModel: setIonoModelState,
     setTropoModel: setTropoModelState,
+    setElevCn0Model,
+    setMaskSectors,
+    setMultipath,
+    setJammers,
     setOutageRaw,
     setProfileApplied,
     // actions

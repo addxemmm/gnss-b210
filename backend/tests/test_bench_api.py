@@ -352,3 +352,118 @@ def test_skyplot_route_binds_id_alias(
 
     traversal = client.get("/api/v1/bench/skyplot?kind=run&id=..%2Fetc")
     assert traversal.status_code == 400
+
+
+# -- M17-1 dual-receiver comparison ----------------------------------------- #
+
+DUAL_RX = {
+    "generated_utc": "2026-12-04T12:00:00Z",
+    "run_id": "dual_20261204_120000",
+    "summary": {
+        "ub482": {"passed": True, "error_3d_m": 1.56},
+        "phone": {"passed": True, "error_3d_m": 3.4},
+        "underflows": 2,
+        "source_stalls": 1,
+    },
+    "tracks": {
+        "truth": [
+            {"lat": 31.2 + i * 1e-6, "lon": 121.4, "alt": 10.0} for i in range(1000)
+        ],
+        "ub482": [{"lat": 31.2, "lon": 121.4 + i * 1e-6} for i in range(600)],
+        "phone": [{"lat": 31.2, "lon": 121.4, "alt": 99.0} for i in range(400)],
+    },
+}
+
+
+def test_dual_rx_missing_returns_empty_state(runs_root: Path) -> None:
+    assert bench.dual_rx() == {
+        "available": False,
+        "generated_utc": None,
+        "run_id": None,
+        "summary": None,
+        "tracks": None,
+    }
+
+
+def test_dual_rx_reads_latest_artifact(runs_root: Path) -> None:
+    (runs_root / "dual_rx_latest.json").write_text(
+        json.dumps(DUAL_RX), encoding="utf-8"
+    )
+    doc = bench.dual_rx()
+    assert doc["available"] is True
+    assert doc["generated_utc"] == "2026-12-04T12:00:00Z"
+    assert doc["run_id"] == "dual_20261204_120000"
+    assert doc["summary"]["ub482"]["passed"] is True
+    assert doc["summary"]["underflows"] == 2
+    assert doc["summary"]["source_stalls"] == 1
+    assert len(doc["tracks"]["truth"]) == 300
+    assert len(doc["tracks"]["ub482"]) == 300
+    assert len(doc["tracks"]["phone"]) == 300
+    # Evenly downsampled endpoints are retained.
+    assert doc["tracks"]["truth"][0] == {
+        "lat": 31.2,
+        "lon": 121.4,
+        "alt": 10.0,
+    }
+    assert doc["tracks"]["truth"][-1]["lat"] == pytest.approx(31.2 + 999e-6)
+    # Non-truth tracks stay lat/lon only.
+    assert set(doc["tracks"]["ub482"][0]) == {"lat", "lon"}
+
+
+def test_dual_rx_caps_small_tracks_untouched(runs_root: Path) -> None:
+    doc = {
+        "run_id": "dual_small",
+        "tracks": {
+            "truth": [{"lat": 0.0, "lon": 0.0, "alt": 0.0}],
+            "ub482": [{"lat": 0.0, "lon": 0.0}],
+            "phone": [{"lat": 0.0, "lon": 0.0}],
+        },
+    }
+    (runs_root / "dual_rx_latest.json").write_text(json.dumps(doc), encoding="utf-8")
+    result = bench.dual_rx()
+    assert len(result["tracks"]["truth"]) == 1
+    assert result["summary"] == {
+        "ub482": None,
+        "phone": None,
+        "underflows": 0,
+        "source_stalls": 0,
+    }
+
+
+def test_dual_rx_falls_back_to_newest_matching_artifact(
+    runs_root: Path,
+) -> None:
+    old = runs_root / "dual_rx_old.json"
+    new = runs_root / "dual_rx_new.json"
+    old.write_text(json.dumps({"run_id": "old"}), encoding="utf-8")
+    new.write_text(json.dumps({"run_id": "new"}), encoding="utf-8")
+    os.utime(old, (100.0, 100.0))
+    os.utime(new, (200.0, 200.0))
+    assert bench.dual_rx()["run_id"] == "new"
+
+
+def test_dual_rx_skips_malformed_artifact(runs_root: Path) -> None:
+    (runs_root / "dual_rx_latest.json").write_text("{not json", encoding="utf-8")
+    assert bench.dual_rx()["available"] is False
+    (runs_root / "dual_rx_latest.json").write_text("[1, 2]", encoding="utf-8")
+    assert bench.dual_rx()["available"] is False
+
+
+def test_dual_rx_rejects_symlink_escape(runs_root: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps({"run_id": "escape"}), encoding="utf-8")
+    link = runs_root / "dual_rx_latest.json"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
+    assert bench.dual_rx()["available"] is False
+
+
+def test_dual_rx_route_returns_200(runs_root: Path) -> None:
+    app = FastAPI()
+    app.include_router(bench.router)
+    client = TestClient(app)
+    response = client.get("/api/v1/bench/dual-rx")
+    assert response.status_code == 200
+    assert response.json()["available"] is False

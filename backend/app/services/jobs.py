@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -280,6 +281,105 @@ def _input_path(job: dict[str, Any], role: str) -> Path | None:
     return None
 
 
+# -- M15-2 physical impairments --------------------------------------------- #
+#
+# The console sends human-authored CLI specs.  Validate them at the API edge so
+# ``gnss-sim`` never has to reject a request mid-run, and keep the default
+# emission empty so legacy callers produce a bit-for-bit identical argv.
+
+ELEV_CN0_MODELS = ("off", "hemisphere")
+_JAMMER_KINDS = ("cw", "band")
+
+
+def _float_field(spec: str, raw: str, name: str) -> float:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"invalid {name} in '{spec}': expected a number") from exc
+    if not math.isfinite(value):
+        raise ValueError(f"invalid {name} in '{spec}': expected a finite number")
+    return value
+
+
+def parse_mask_sector(spec: str) -> str:
+    """Validate ``AZ1:AZ2:MIN_ELEV_DEG`` and return it trimmed."""
+    if not isinstance(spec, str):
+        raise ValueError("mask sector must be a string")  # noqa: TRY004
+    parts = spec.strip().split(":")
+    if len(parts) != 3:
+        raise ValueError(
+            f"invalid mask sector '{spec}'; expected AZ1:AZ2:MIN_ELEV_DEG"
+        )
+    az1 = _float_field(spec, parts[0], "azimuth")
+    az2 = _float_field(spec, parts[1], "azimuth")
+    min_el = _float_field(spec, parts[2], "minimum elevation")
+    if not (0 <= az1 <= 360 and 0 <= az2 <= 360):
+        raise ValueError(f"invalid mask sector '{spec}': azimuth must be 0..360")
+    if not 0 <= min_el <= 90:
+        raise ValueError(
+            f"invalid mask sector '{spec}': minimum elevation must be 0..90"
+        )
+    return spec.strip()
+
+
+def parse_multipath(spec: str) -> str:
+    """Validate ``DELAY_CHIPS:ATTEN_DB:DOPP_HZ`` and return it trimmed."""
+    if not isinstance(spec, str):
+        raise ValueError("multipath must be a string")  # noqa: TRY004
+    parts = spec.strip().split(":")
+    if len(parts) != 3:
+        raise ValueError(
+            f"invalid multipath '{spec}'; expected DELAY_CHIPS:ATTEN_DB:DOPP_HZ"
+        )
+    delay = _float_field(spec, parts[0], "delay")
+    atten = _float_field(spec, parts[1], "attenuation")
+    _float_field(spec, parts[2], "doppler")
+    if delay <= 0:
+        raise ValueError(f"invalid multipath '{spec}': delay_chips must be > 0")
+    if atten < 0:
+        raise ValueError(f"invalid multipath '{spec}': atten_db must be >= 0")
+    return spec.strip()
+
+
+def parse_jammer(spec: str) -> str:
+    """Validate ``cw|band:OFFSET_HZ:JSR_DB:START_S:END_S`` and return it trimmed."""
+    if not isinstance(spec, str):
+        raise ValueError("jammer must be a string")  # noqa: TRY004
+    parts = spec.strip().split(":")
+    if len(parts) != 5:
+        raise ValueError(
+            f"invalid jammer '{spec}'; expected cw|band:OFFSET_HZ:JSR_DB:START_S:END_S"
+        )
+    kind = parts[0].strip().lower()
+    if kind not in _JAMMER_KINDS:
+        raise ValueError(f"invalid jammer '{spec}': kind must be 'cw' or 'band'")
+    _float_field(spec, parts[1], "offset")
+    _float_field(spec, parts[2], "jsr")
+    start_s = _float_field(spec, parts[3], "start_s")
+    end_s = _float_field(spec, parts[4], "end_s")
+    if start_s < 0:
+        raise ValueError(f"invalid jammer '{spec}': start_s must be >= 0")
+    if end_s <= start_s:
+        raise ValueError(f"invalid jammer '{spec}': require 0 <= start_s < end_s")
+    return spec.strip()
+
+
+def impairment_flags(params: dict[str, Any]) -> list[str]:
+    """``gnss-sim`` argv for the M15-2 impairments, empty for defaults."""
+    flags: list[str] = []
+    model = str(params.get("elev_cn0_model") or "off")
+    if model != "off":
+        flags += ["--elev-cn0-model", model]
+    for spec in params.get("mask_sectors") or []:
+        flags += ["--mask-sector", str(spec)]
+    multipath = params.get("multipath")
+    if multipath:
+        flags += ["--multipath", str(multipath)]
+    for spec in params.get("jammers") or []:
+        flags += ["--jammer", str(spec)]
+    return flags
+
+
 def _sim_bin() -> Path:
     env = os.environ.get("GNSS_SIM_BIN")
     if env:
@@ -387,6 +487,7 @@ def _build_cmd(job: dict[str, Any]) -> list[str]:
         cmd += ["--iono", "klobuchar"]
     if p.get("tropo_model") == "saastamoinen":
         cmd += ["--tropo", "saastamoinen"]
+    cmd += impairment_flags(p)
     if p.get("retime"):
         cmd += ["--retime"]
     if p.get("atten_db"):

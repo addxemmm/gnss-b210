@@ -422,6 +422,10 @@ def start(req: dict[str, Any]) -> dict:
             "chunks_generated": 0,
             "iono_model": str(req.get("iono_model") or "off"),
             "tropo_model": str(req.get("tropo_model") or "off"),
+            "elev_cn0_model": str(req.get("elev_cn0_model") or "off"),
+            "mask_sectors": list(req.get("mask_sectors") or []),
+            "multipath": req.get("multipath"),
+            "jammers": list(req.get("jammers") or []),
             "message": "准备任务",
             "progress": 0.0,
             "log_tail": "",
@@ -566,6 +570,10 @@ def _prepare_and_run(session: dict[str, Any], req: dict[str, Any]) -> None:
         "outage_windows": outage_windows,
         "iono_model": str(session.get("iono_model") or "off"),
         "tropo_model": str(session.get("tropo_model") or "off"),
+        "elev_cn0_model": str(session.get("elev_cn0_model") or "off"),
+        "mask_sectors": list(session.get("mask_sectors") or []),
+        "multipath": session.get("multipath"),
+        "jammers": list(session.get("jammers") or []),
         "atten_db": atten,
         "tx_channel": int(
             req.get("tx_channel") if req.get("tx_channel") is not None else 0
@@ -1018,6 +1026,7 @@ def _live_cmd(
         cmd += ["--iono", "klobuchar"]
     if params.get("tropo_model") == "saastamoinen":
         cmd += ["--tropo", "saastamoinen"]
+    cmd += jobs.impairment_flags(params)
     if params.get("retime"):
         cmd += ["--retime", "--retime-to", str(params["start"])]
     for lo, hi in _clip_outage_windows(

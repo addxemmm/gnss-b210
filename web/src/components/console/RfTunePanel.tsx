@@ -2,6 +2,8 @@ import { Button, Input, Segmented, Slider, Space, Switch, Tag, Tooltip, Typograp
 import { AimOutlined, QuestionCircleOutlined, WarningOutlined } from '@ant-design/icons'
 import { WIDEBAND, isWidebandSignal } from '../../lib/deviceCapabilities'
 import type { IonoModel, TropoModel } from '../../lib/api'
+import type { ImpairmentControls } from '../../lib/impairments'
+import ImpairmentsPanel from './ImpairmentsPanel'
 import {
   RF_LINK_MODES,
   linkGainFor,
@@ -40,6 +42,7 @@ export type RfTunePanelProps = {
   onlineGain?: number
   ionoModel: IonoModel
   tropoModel: TropoModel
+  impairments: ImpairmentControls
   onApplyGain?: (gain: number) => void
   onChangeCn0: (v: number) => void
   onChangeGain: (v: number) => void
@@ -77,6 +80,7 @@ export default function RfTunePanel({
   onlineGain,
   ionoModel,
   tropoModel,
+  impairments,
   onApplyGain,
   onChangeCn0,
   onChangeGain,
@@ -213,6 +217,8 @@ export default function RfTunePanel({
             : '当前为纯几何距离（无大气延迟），适合台架定量对标。'}
         </Text>
       </div>
+
+      <ImpairmentsPanel {...impairments} running={running} />
 
       <div>
         <Space style={{ width: '100%', justifyContent: 'space-between' }}>

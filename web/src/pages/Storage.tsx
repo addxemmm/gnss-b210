@@ -31,18 +31,21 @@ import {
   ReloadOutlined,
   SaveOutlined,
   SearchOutlined,
+  SwapOutlined,
 } from '@ant-design/icons'
 import PageHeader from '../components/common/PageHeader'
 import StatCard from '../components/common/StatCard'
 import TruthSpark from '../components/common/TruthSpark'
 import {
   deleteStorageJob,
+  getBenchDualRx,
   getStorageReport,
   getTruthSample,
   purgeStorageIq,
   runStorageCleanup,
   saveStoragePolicy,
   type CleanupResult,
+  type DualRxResponse,
   type StorageCategory,
   type StorageJobEntry,
   type StoragePolicy,
@@ -77,6 +80,39 @@ function canShowTruth(row: StorageJobEntry): boolean {
     Boolean(row.artifacts?.some((a) => a.toLowerCase().includes('truth'))) ||
     row.kind === 'live'
   )
+}
+
+function firstNumeric(...values: unknown[]): number | null {
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value
+  }
+  return null
+}
+
+function fmtNum(value: number | null, digits = 2): string {
+  return value == null ? '—' : value.toFixed(digits)
+}
+
+/** Adapt the dual-RX truth track to the preview component's sample shape. */
+function dualRxTruth(doc: DualRxResponse): TruthSample | null {
+  const points = doc.tracks?.truth ?? []
+  if (points.length < 2) return null
+  return {
+    kind: 'run',
+    id: doc.run_id ?? 'dual-rx',
+    points: points.map((p) => ({
+      utc: null,
+      lat: p.lat,
+      lon: p.lon,
+      alt: p.alt ?? 0,
+      ve: 0,
+      vn: 0,
+      vu: 0,
+    })),
+    total_rows: points.length,
+    sampled: points.length,
+    sha256_16: 'dual-rx',
+  }
 }
 
 const EXTRA_STATE_META: Record<string, { label: string; color: string }> = {
@@ -114,10 +150,12 @@ export default function Storage() {
   const [truthSample, setTruthSample] = useState<TruthSample | null>(null)
   const [truthLoading, setTruthLoading] = useState(false)
   const [truthError, setTruthError] = useState<string | null>(null)
+  const [dualRx, setDualRx] = useState<DualRxResponse | null>(null)
   const [form] = Form.useForm<StoragePolicy>()
 
   const load = async () => {
     setLoading(true)
+    void getBenchDualRx().then(setDualRx)
     try {
       const doc = await getStorageReport()
       setReport(doc)
@@ -254,6 +292,14 @@ export default function Storage() {
 
   const minFreeGb = report?.policy.min_free_gb ?? 15
   const diskCritical = typeof disk?.free_gb === 'number' && disk.free_gb < minFreeGb
+
+  const dualTruth = dualRx ? dualRxTruth(dualRx) : null
+  const dualUb = dualRx?.summary?.ub482
+  const dualPhone = dualRx?.summary?.phone
+  const ubP95 = firstNumeric(dualUb?.p95_horizontal_m, dualUb?.p95_m, dualUb?.p95)
+  const ubCn0 = firstNumeric(dualUb?.cn0_max_dbhz, dualUb?.cn0_dbhz, dualUb?.cn0)
+  const phoneCn0 = firstNumeric(dualPhone?.cn0_max_dbhz, dualPhone?.cn0_dbhz, dualPhone?.cn0)
+  const phoneUsed = firstNumeric(dualPhone?.used_svs, dualPhone?.used)
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
@@ -514,6 +560,70 @@ export default function Storage() {
             </Col>
           </Row>
         </Form>
+      </Card>
+
+      <Card
+        size="small"
+        title={
+          <Space size={6}>
+            <SwapOutlined />
+            <span>双机对比 (Dual-RX)</span>
+          </Space>
+        }
+        extra={
+          dualRx?.available ? (
+            <Text type="secondary" className="mono-num" style={{ fontSize: 11 }}>
+              {dualRx.run_id ? `${dualRx.run_id} · ` : ''}
+              {dualRx.generated_utc ? formatTime(dualRx.generated_utc) : '—'}
+            </Text>
+          ) : null
+        }
+      >
+        {dualRx === null ? (
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            正在读取双机对比…
+          </Text>
+        ) : !dualRx.available || !dualRx.tracks ? (
+          <Alert
+            type="info"
+            showIcon
+            message="尚无双机对比结果"
+            description={
+              <span>
+                运行 <span className="mono-num">python/dual_rx_report.py</span>（或{' '}
+                <span className="mono-num">bench_suite.py</span>）生成{' '}
+                <span className="mono-num">dual_rx_latest.json</span> 后，这里会叠绘 Truth / UB482 /
+                Mi 10 三条轨迹。
+              </span>
+            }
+          />
+        ) : (
+          <Space direction="vertical" size={6} style={{ width: '100%' }}>
+            <Space size={4} wrap>
+              <Tag color="geekblue" className="mono-num">
+                UB482 P95 {fmtNum(ubP95)} m · C/N0 {fmtNum(ubCn0, 1)} dB-Hz
+              </Tag>
+              <Tag color="gold" className="mono-num">
+                Mi 10 C/N0 {fmtNum(phoneCn0, 1)} dB-Hz · used{' '}
+                {phoneUsed == null ? '—' : phoneUsed.toFixed(0)}
+              </Tag>
+              <Tag className="mono-num">
+                underflows {dualRx.summary?.underflows ?? '—'} / stalls{' '}
+                {dualRx.summary?.source_stalls ?? '—'}
+              </Tag>
+            </Space>
+            {dualTruth ? (
+              <TruthSpark
+                truth={dualTruth}
+                ub482Points={dualRx.tracks.ub482}
+                phonePoints={dualRx.tracks.phone}
+                caption={`真值轨迹（${dualTruth.points.length} 点，双机叠绘）`}
+              />
+            ) : (
+              <Alert type="warning" showIcon message="双机结果缺少真值轨迹（truth track）" />
+            )}
+          </Space>
+        )}
       </Card>
 
       <Card

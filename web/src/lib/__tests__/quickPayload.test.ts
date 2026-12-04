@@ -99,4 +99,37 @@ describe('buildQuickPayload', () => {
     expect(ionoOnly.iono_model).toBe('klobuchar')
     expect(ionoOnly.tropo_model).toBeUndefined()
   })
+
+  it('omits M15-2 impairments entirely when off or empty', () => {
+    const payload = buildQuickPayload({
+      ...base,
+      elevCn0Model: 'off',
+      maskSectors: [],
+      multipath: '   ',
+      jammers: [],
+    })
+    expect(payload.elev_cn0_model).toBeUndefined()
+    expect(payload.mask_sectors).toBeUndefined()
+    expect(payload.multipath).toBeUndefined()
+    expect(payload.jammers).toBeUndefined()
+    const wire = JSON.parse(JSON.stringify(payload)) as Record<string, unknown>
+    expect(wire).not.toHaveProperty('elev_cn0_model')
+    expect(wire).not.toHaveProperty('mask_sectors')
+    expect(wire).not.toHaveProperty('multipath')
+    expect(wire).not.toHaveProperty('jammers')
+  })
+
+  it('forwards active M15-2 impairments with multipath trimmed', () => {
+    const payload = buildQuickPayload({
+      ...base,
+      elevCn0Model: 'hemisphere',
+      maskSectors: ['330:30:40', '90:120:15'],
+      multipath: ' 0.5:6:0.2 ',
+      jammers: ['band:0:18:45:65'],
+    })
+    expect(payload.elev_cn0_model).toBe('hemisphere')
+    expect(payload.mask_sectors).toEqual(['330:30:40', '90:120:15'])
+    expect(payload.multipath).toBe('0.5:6:0.2')
+    expect(payload.jammers).toEqual(['band:0:18:45:65'])
+  })
 })

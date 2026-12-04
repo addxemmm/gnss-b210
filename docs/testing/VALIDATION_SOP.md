@@ -262,3 +262,17 @@ tail -3 /dev/shm/gnss_live_*/tx.log     # 应出现 [control] set_tx_gain=65.00 
 1. 北京 `39.9042, 116.4074, 50`，信号 `Galileo E1`，`5.0 Msps / MCR 40 MHz`、`gal_max_sat=12`、`gain=85 dB`、`loop=true`、`stream_storage=shm`。
 2. **`route_hold_s ≥ 120 s`**：起跑前留足 I/NAV（30 s 翻转）与 ≥6 星锁定时间，避免首 25 历元 5 星 `HDOP 7.8` 拉高全段 P95。
 3. 门禁：`underflows=0`、`matched ≥ 200`、位移 ≥ 1000 m、`P95 h ≤ 15 m`、`P95 3D ≤ 30 m`、速度 RMSE ≤ 1.5 m/s；路线直距建议 ≥1.2 km，否则采集窗截断会让 `displacement` 假失败（实测 838/964 m 两轮即为此因）。
+
+### 4.5 无人值守屏蔽箱回归套件（`M17-2`：`python/bench_suite.py`）
+
+```powershell
+# 默认严格 --dry-run（零 HTTP/串口/ADB/RF 调用），打印用例矩阵并生成报告模板
+python python\bench_suite.py --dry-run --profile full --out-dir out\bench_suite_dry
+
+# 仅在用户授权屏蔽箱内执行真发回归（缺 --confirm-shielded-bench 直接退出 2 拒发）
+python python\bench_suite.py --execute --confirm-shielded-bench --profile standard `
+  --out-dir out\bench_suite_run --dual-rx-json out\dual_rx_latest.json
+```
+
+- 支持 `--profile smoke|standard|impairments|full`（涵盖 `GPS L1`、`BDS B1I`、`GAL E1`、`GLO G1`、`Multi L1`、`Wideband 20.46M` 与大气开关/城市峡谷扇区/带限干扰）。
+- 每用例执行前校验 `bench_preflight`（`fpga_md5`、`usb3_5000m`、`no_tx`）；用例内使用 `try/finally` 强制调用 `POST /api/v1/quick/stop` 并校验 `NO_TX`；默认 `--max-consecutive-failures 2` 连败即停损，并导出自包含 HTML 报告（`bench_suite_report.html`）、Markdown 摘要（`bench_suite_report.md`）与兼容 `GET /api/v1/bench/dual-rx` 的 `dual_rx_latest.json`。

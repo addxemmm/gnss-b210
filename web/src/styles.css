@@ -1481,6 +1481,50 @@ body,
   border-radius: 8px;
 }
 
+.truth-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.truth-legend .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+/* ---------- Instrument workbench: M15-2 impairments ---------- */
+
+.impairment-collapse .ant-collapse-header {
+  padding: 4px 0 !important;
+}
+
+.impairment-collapse .ant-collapse-content-box {
+  padding: 0 0 4px !important;
+}
+
+.impairment-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--chip-bg);
+}
+
+.impairment-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .live-log-toolbar {
   display: flex;
   align-items: center;

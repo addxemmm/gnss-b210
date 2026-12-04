@@ -181,6 +181,7 @@ export default function ConsoleDetailTabs({
                 onResetProfile={() => tx.applyProfile(tx.signal, true)}
                 ionoModel={tx.ionoModel}
                 tropoModel={tx.tropoModel}
+                impairments={tx.impairments}
                 onChangeIonoModel={tx.setIonoModel}
                 onChangeTropoModel={tx.setTropoModel}
               />

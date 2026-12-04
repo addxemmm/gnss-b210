@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-12-04",
-  "git_baseline": "1bcb338",
+  "git_baseline": "d05353c",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -10,9 +10,9 @@
   },
   "test_counts": {
     "rust": 312,
-    "backend": 279,
-    "python": 150,
-    "web": 67
+    "backend": 316,
+    "python": 167,
+    "web": 87
   },
   "signals": [
     {
@@ -699,12 +699,18 @@
       "id": "M17",
       "priority": "P2",
       "title": "Wave 17 · Web 物理损伤控面、双机三曲线对比面板与 bench_suite.py 自动回归",
-      "status": "partial",
+      "status": "pass",
       "acceptance": "M17-1 Console 损伤控面 + /bench/dual-rx + Truth/UB482/Mi10 三曲线叠绘；M17-2 bench_suite.py 无人值守屏蔽箱回归报告",
-      "note": "Phase 2 Web UI 专业仪器工作台改版（深/浅双主题、硬件安全光带+Ctrl+Shift+X 急停、SkyplotCard+RfBandBar、M15-1 控面、4组导航+8页lazy拆包至118.26 kB）及后端 /bench/skyplot+iono/tropo 透传已完成（Backend 279 / Web 67）；M17-1 损伤控面与 M17-2 bench_suite 待 Wave 15-2/16 完成后落地。"
+      "note": "2026-12-04 ✅ 全部收口：Phase 2 专业仪器台改版 + Wave 17 M17-1（后端 M15-2 损伤 422 透传与 GET /bench/dual-rx，Backend 316 passed；前端折叠 ImpairmentsPanel + 三曲线 TruthSpark 叠绘 + Storage Dual-RX 卡，Web 87 passed，index.js 125.64 kB）+ M17-2（python/bench_suite.py 默认 dry-run/安全锁/2连败止损/HTML+MD+dual_rx_latest.json，Python 167 passed）。"
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-04",
+      "item": "Wave 17 · M17-1 损伤 UI/API + /bench/dual-rx 三曲线叠绘 & M17-2 bench_suite.py（herdr-omp-dispatch · t1t + t1v + t1w）",
+      "mode": "NO_TX 纯软件（服务器隔离 pytest + Chromium + 本地 Vitest/Vite + full dry-run）",
+      "result": "✅ M17-1 后端透传 elev_cn0/mask_sectors/multipath/jammer + 422 校验并新增 GET /bench/dual-rx（Backend 316 passed）；前端折叠 ImpairmentsPanel + 3 曲线 TruthSpark + Storage Dual-RX 卡（Web 87 passed，0 TS 错误，index.js 125.64 kB）；✅ M17-2 bench_suite.py 默认 dry-run / --confirm-shielded-bench 安全锁 / 2连败止损 / HTML+MD+dual_rx_latest.json（Python 167 passed）"
+    },
     {
       "date": "2026-12-04",
       "item": "Phase 3 · M15-2 物理损伤引擎 + M16-1 GNSScope 1.3.0/sidecar + M16-2 UB482 残差评测（herdr-omp-dispatch · t1p + t1q + t1r）",
@@ -1152,27 +1158,15 @@
   ],
   "next_up": [
     {
-      "id": "M17-1",
-      "priority": "P2",
-      "title": "Wave 17 · 后端/Web 物理损伤控面透传 + GET /bench/dual-rx 与三曲线叠绘（NO_TX）",
-      "detail": "quick/jobs 透传 M15-2 物理损伤参数，Console 折叠损伤卡、TruthSpark 升级为 Truth/UB482/Mi10 三曲线叠绘。"
-    },
-    {
-      "id": "M17-2",
-      "priority": "P2",
-      "title": "Wave 17 · 无人值守屏蔽箱回归总控 python/bench_suite.py（NO_TX 实现）",
-      "detail": "支持 --dry-run / --execute --confirm-shielded-bench、2 次连败止损、try/finally NO_TX 保护及 HTML/MD/dual_rx_latest.json 报告。"
-    },
-    {
       "id": "M15-3",
       "priority": "P1",
-      "title": "Wave 15 · 屏蔽箱双机物理损伤对抗基准（UB482 vs Mi 10，待 Wave 17 收口后授权真发）",
-      "detail": "电离层/对流层开关对比、城市峡谷方位扇区遮蔽与 CW/带限 J/S 扫频失锁重捕基准。"
+      "title": "Wave 15 · 屏蔽箱双机物理损伤对抗基准（UB482 vs Mi 10，授权真发中）",
+      "detail": "电离层/对流层开关对比、城市峡谷方位扇区遮蔽与带限 J/S 扫频失锁重捕基准。"
     },
     {
       "id": "M16-3",
       "priority": "P1",
-      "title": "Wave 16 · Mi 10 GNSScope 1.3.0 宽带全 Fix + raw measurement/AGC 与位置牵引（待授权真发）",
+      "title": "Wave 16 · Mi 10 GNSScope 1.3.0 宽带全 Fix + raw measurement/AGC 与位置牵引（授权真发中）",
       "detail": "补齐实机 measurement/agc_db 与 UB482 #OBSVMA/#BESTVELA 真值残差，验证宽带 180 s 全 3D Fix 与渐进位置牵引对照。"
     },
     {

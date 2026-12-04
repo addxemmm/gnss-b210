@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..config import settings
 from ..models import OutageWindow
@@ -44,6 +44,25 @@ class JobParams(BaseModel):
     atten_db: float = Field(default=0.0, ge=0, le=90)
     trajectory: str | None = None
     outage_windows: list[OutageWindow] | None = None
+    elev_cn0_model: Literal["off", "hemisphere"] = "off"
+    mask_sectors: list[str] = Field(default_factory=list)
+    multipath: str | None = None
+    jammers: list[str] = Field(default_factory=list)
+
+    @field_validator("mask_sectors")
+    @classmethod
+    def _check_mask_sectors(cls, values: list[str]) -> list[str]:
+        return [jobs.parse_mask_sector(value) for value in values]
+
+    @field_validator("multipath")
+    @classmethod
+    def _check_multipath(cls, value: str | None) -> str | None:
+        return None if value is None else jobs.parse_multipath(value)
+
+    @field_validator("jammers")
+    @classmethod
+    def _check_jammers(cls, values: list[str]) -> list[str]:
+        return [jobs.parse_jammer(value) for value in values]
 
 
 class JobParamsPatch(BaseModel):
@@ -62,6 +81,25 @@ class JobParamsPatch(BaseModel):
     trajectory: str | None = None
     signal: str | None = None
     outage_windows: list[OutageWindow] | None = None
+    elev_cn0_model: Literal["off", "hemisphere"] | None = None
+    mask_sectors: list[str] | None = None
+    multipath: str | None = None
+    jammers: list[str] | None = None
+
+    @field_validator("mask_sectors")
+    @classmethod
+    def _check_mask_sectors(cls, values: list[str] | None) -> list[str] | None:
+        return None if values is None else [jobs.parse_mask_sector(item) for item in values]
+
+    @field_validator("multipath")
+    @classmethod
+    def _check_multipath(cls, value: str | None) -> str | None:
+        return None if value is None else jobs.parse_multipath(value)
+
+    @field_validator("jammers")
+    @classmethod
+    def _check_jammers(cls, values: list[str] | None) -> list[str] | None:
+        return None if values is None else [jobs.parse_jammer(item) for item in values]
 
 
 class JobPatch(BaseModel):

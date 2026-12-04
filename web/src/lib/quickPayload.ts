@@ -1,4 +1,4 @@
-import type { OutageWindow, QuickStartPayload } from './api'
+import type { ElevCn0Model, OutageWindow, QuickStartPayload } from './api'
 
 export type PayloadSegment = {
   geometry: { type: 'LineString'; coordinates: [number, number][] }
@@ -35,6 +35,10 @@ export type QuickPayloadInput = {
   atten: number
   ionoModel?: 'off' | 'klobuchar'
   tropoModel?: 'off' | 'saastamoinen'
+  elevCn0Model?: ElevCn0Model
+  maskSectors?: string[]
+  multipath?: string | null
+  jammers?: string[]
   tx: boolean
   loop: boolean
   geometry: { type: 'LineString'; coordinates: [number, number][] } | null
@@ -76,6 +80,11 @@ export function buildQuickPayload(input: QuickPayloadInput): QuickStartPayload {
       input.ionoModel && input.ionoModel !== 'off' ? input.ionoModel : undefined,
     tropo_model:
       input.tropoModel && input.tropoModel !== 'off' ? input.tropoModel : undefined,
+    elev_cn0_model:
+      input.elevCn0Model && input.elevCn0Model !== 'off' ? input.elevCn0Model : undefined,
+    mask_sectors: input.maskSectors?.length ? input.maskSectors : undefined,
+    multipath: input.multipath?.trim() ? input.multipath.trim() : undefined,
+    jammers: input.jammers?.length ? input.jammers : undefined,
     tx: input.tx,
     loop: input.loop,
     geometry: route ? input.geometry : null,

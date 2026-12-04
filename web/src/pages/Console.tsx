@@ -158,6 +158,10 @@ export default function Console() {
       message.warning(tx.parsedOutages.error)
       return
     }
+    if (tx.impairmentError) {
+      message.warning(tx.impairmentError)
+      return
+    }
     const payloadMode: SceneMode = overridePoint ? 'static' : mode
     if (payloadMode === 'route' && !route.hasRoute) {
       message.warning('路径模式至少需要两个点，或先加入一条路径队列')
@@ -196,6 +200,10 @@ export default function Console() {
       atten: tx.effAtten,
       ionoModel: tx.ionoModel,
       tropoModel: tx.tropoModel,
+      elevCn0Model: tx.elevCn0Model,
+      maskSectors: tx.maskSectors,
+      multipath: tx.multipath,
+      jammers: tx.jammers,
       tx: txAfterGenerate,
       loop: tx.effLoop,
       geometry: payloadMode === 'route' ? route.combinedGeometry : null,

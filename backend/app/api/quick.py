@@ -3,11 +3,12 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..config import settings
 from ..models import OutageWindow
 from ..services import defaults, quick
+from ..services.jobs import parse_jammer, parse_mask_sector, parse_multipath
 
 router = APIRouter(prefix="/api/v1/quick", tags=["quick"])
 
@@ -44,8 +45,27 @@ class QuickStart(BaseModel):
     outage_windows: list[OutageWindow] | None = None
     iono_model: Literal["off", "klobuchar"] | None = None
     tropo_model: Literal["off", "saastamoinen"] | None = None
+    elev_cn0_model: Literal["off", "hemisphere"] = "off"
+    mask_sectors: list[str] = Field(default_factory=list)
+    multipath: str | None = None
+    jammers: list[str] = Field(default_factory=list)
     start: str | None = None
     name: str | None = None
+
+    @field_validator("mask_sectors")
+    @classmethod
+    def _check_mask_sectors(cls, values: list[str]) -> list[str]:
+        return [parse_mask_sector(value) for value in values]
+
+    @field_validator("multipath")
+    @classmethod
+    def _check_multipath(cls, value: str | None) -> str | None:
+        return None if value is None else parse_multipath(value)
+
+    @field_validator("jammers")
+    @classmethod
+    def _check_jammers(cls, values: list[str]) -> list[str]:
+        return [parse_jammer(value) for value in values]
 
 
 class QuickGain(BaseModel):

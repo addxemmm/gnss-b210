@@ -502,6 +502,9 @@ export type OutageWindow = {
 export type IonoModel = 'off' | 'klobuchar'
 export type TropoModel = 'off' | 'saastamoinen'
 
+/** M15-2 physical-layer impairments (omit/off = none). */
+export type ElevCn0Model = 'off' | 'hemisphere'
+
 export type QuickStartPayload = {
   mode: 'static' | 'route'
   signal?: string
@@ -537,6 +540,11 @@ export type QuickStartPayload = {
   atten_db?: number
   iono_model?: IonoModel
   tropo_model?: TropoModel
+  /** M15-2 impairments; omitted when off so legacy payloads stay identical. */
+  elev_cn0_model?: ElevCn0Model
+  mask_sectors?: string[]
+  multipath?: string
+  jammers?: string[]
   tx?: boolean
   loop?: boolean
   start?: string | null
@@ -673,6 +681,66 @@ export type TruthSample = {
   total_rows: number
   sampled: number
   sha256_16: string
+}
+
+export type DualRxPoint = { lat: number; lon: number; alt?: number }
+
+/**
+ * Per-receiver summary from `python/dual_rx_report.py`.  The writer emits
+ * `p95_horizontal_m` / `cn0_max_dbhz` / `used_svs`; older artifacts may only
+ * carry shorter aliases, so readers pick the first present key.
+ */
+export type DualRxReceiverSummary = {
+  p95_horizontal_m?: number | null
+  p95_3d_m?: number | null
+  cn0_max_dbhz?: number | null
+  cn0_avg_dbhz?: number | null
+  used_svs?: number | null
+  visible_svs?: number | null
+  [key: string]: unknown
+}
+
+export type DualRxSummary = {
+  ub482?: DualRxReceiverSummary | null
+  phone?: DualRxReceiverSummary | null
+  underflows?: number | null
+  source_stalls?: number | null
+}
+
+export type DualRxTracks = {
+  truth?: DualRxPoint[]
+  ub482?: DualRxPoint[]
+  phone?: DualRxPoint[]
+}
+
+export type DualRxResponse = {
+  available: boolean
+  generated_utc: string | null
+  run_id: string | null
+  summary: DualRxSummary | null
+  tracks: DualRxTracks | null
+}
+
+export const EMPTY_DUAL_RX: DualRxResponse = {
+  available: false,
+  generated_utc: null,
+  run_id: null,
+  summary: null,
+  tracks: null,
+}
+
+/**
+ * Latest dual-receiver comparison.  A missing artifact (or an older backend
+ * without the route) is a normal empty state, never a page error.
+ */
+export async function getBenchDualRx(): Promise<DualRxResponse> {
+  try {
+    return await json<DualRxResponse>(
+      await fetch('/api/v1/bench/dual-rx', { cache: 'no-store' }),
+    )
+  } catch {
+    return EMPTY_DUAL_RX
+  }
 }
 
 export async function getTruthSample(

@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -430,3 +431,204 @@ def truth_sample(
         "sampled": len(sampled),
         "sha256_16": digest,
     }
+
+
+# -- M17-1 dual-receiver comparison ----------------------------------------- #
+
+_DUAL_RX_RE = re.compile(r"^dual[_-]?rx.*\.json$", re.IGNORECASE)
+_MAX_DUAL_RX_SCAN = 100
+_EMPTY_DUAL_RX: dict[str, Any] = {
+    "available": False,
+    "generated_utc": None,
+    "run_id": None,
+    "summary": None,
+    "tracks": None,
+}
+
+
+def _empty_dual_rx() -> dict[str, Any]:
+    return {**_EMPTY_DUAL_RX}
+
+
+def _dual_rx_roots() -> list[Path]:
+    """Configured roots that may hold a dual-RX artifact, in priority order."""
+    layout = store()
+    roots: list[Path] = []
+    runs = getattr(layout, "runs", None)
+    if runs is not None:
+        roots.append(Path(runs))
+    root = getattr(layout, "root", None)
+    if root is not None:
+        base = Path(root)
+        roots.extend([base / "reports", base / "out"])
+    return roots
+
+
+def _dual_rx_mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _dual_rx_files(root: Path) -> list[Path]:
+    """Matching JSON files under *root*, direct and one run-dir level deep."""
+    out: list[Path] = []
+    try:
+        entries = sorted(root.iterdir(), key=_dual_rx_mtime, reverse=True)[
+            :_MAX_DUAL_RX_SCAN
+        ]
+    except OSError:
+        return out
+    for entry in entries:
+        try:
+            if entry.is_file():
+                if _DUAL_RX_RE.match(entry.name):
+                    out.append(entry)
+                continue
+            if not entry.is_dir():
+                continue
+            children = sorted(entry.iterdir(), key=_dual_rx_mtime, reverse=True)[
+                :_MAX_DUAL_RX_SCAN
+            ]
+        except OSError:
+            continue
+        for child in children:
+            if child.is_file() and _DUAL_RX_RE.match(child.name):
+                out.append(child)
+            elif child.is_dir() and child.name in {"out", "reports"}:
+                try:
+                    out.extend(
+                        grand
+                        for grand in child.iterdir()
+                        if grand.is_file() and _DUAL_RX_RE.match(grand.name)
+                    )
+                except OSError:
+                    continue
+    return out
+
+
+def _guard_dual_rx_file(candidate: Path, roots: list[Path]) -> Path | None:
+    """Resolve *candidate*, rejecting escapes and missing/malformed names."""
+    if not _DUAL_RX_RE.match(candidate.name):
+        return None
+    try:
+        resolved = candidate.resolve()
+    except OSError:
+        return None
+    if not resolved.is_file():
+        return None
+    for root in roots:
+        try:
+            root_resolved = root.resolve()
+        except OSError:
+            continue
+        if root_resolved in resolved.parents:
+            return resolved
+    return None
+
+
+def _dual_rx_candidates() -> list[Path]:
+    roots = _dual_rx_roots()
+    candidates: list[Path] = []
+    seen: set[str] = set()
+    for root in roots:
+        latest = _guard_dual_rx_file(root / "dual_rx_latest.json", roots)
+        if latest is not None and str(latest) not in seen:
+            seen.add(str(latest))
+            candidates.append(latest)
+    scanned: list[Path] = []
+    for root in roots:
+        for path in _dual_rx_files(root):
+            guarded = _guard_dual_rx_file(path, roots)
+            if guarded is not None and str(guarded) not in seen:
+                seen.add(str(guarded))
+                scanned.append(guarded)
+
+    def _mtime(path: Path) -> float:
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    scanned.sort(key=_mtime, reverse=True)
+    candidates.extend(scanned)
+    return candidates
+
+
+def _downsample(rows: list[Any], limit: int) -> list[Any]:
+    total = len(rows)
+    if total <= limit:
+        return rows
+    if limit <= 1:
+        return rows[:1]
+    step = (total - 1) / float(limit - 1)
+    return [rows[min(total - 1, round(i * step))] for i in range(limit)]
+
+
+def _dual_rx_track(rows: Any, *, with_alt: bool) -> list[dict[str, float]]:
+    if not isinstance(rows, list):
+        return []
+    points: list[dict[str, float]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            lat = float(row["lat"])
+            lon = float(row["lon"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (math.isfinite(lat) and math.isfinite(lon)):
+            continue
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            continue
+        point = {"lat": lat, "lon": lon}
+        if with_alt:
+            try:
+                alt = float(row.get("alt") or 0.0)
+            except (TypeError, ValueError):
+                alt = 0.0
+            point["alt"] = alt if math.isfinite(alt) else 0.0
+        points.append(point)
+    return _downsample(points, _MAX_POINTS)
+
+
+def _dual_rx_summary(raw: dict[str, Any]) -> dict[str, Any]:
+    summary = raw.get("summary") if isinstance(raw.get("summary"), dict) else {}
+    out = dict(summary)
+    for key in ("ub482", "phone"):
+        value = out.get(key)
+        if not isinstance(value, dict):
+            fallback = raw.get(key)
+            out[key] = fallback if isinstance(fallback, dict) else None
+    for key in ("underflows", "source_stalls"):
+        value = out.get(key, raw.get(key, 0))
+        out[key] = int(value) if isinstance(value, (int, float)) else 0
+    return out
+
+
+def _dual_rx_doc(raw: dict[str, Any], path: Path) -> dict[str, Any]:
+    tracks_raw = raw.get("tracks") if isinstance(raw.get("tracks"), dict) else {}
+    run_id = raw.get("run_id") or raw.get("id") or path.stem
+    generated = raw.get("generated_utc") or raw.get("generated")
+    return {
+        "available": True,
+        "generated_utc": generated if isinstance(generated, str) else None,
+        "run_id": str(run_id),
+        "summary": _dual_rx_summary(raw),
+        "tracks": {
+            "truth": _dual_rx_track(tracks_raw.get("truth"), with_alt=True),
+            "ub482": _dual_rx_track(tracks_raw.get("ub482"), with_alt=False),
+            "phone": _dual_rx_track(tracks_raw.get("phone"), with_alt=False),
+        },
+    }
+
+
+@router.get("/dual-rx")
+def dual_rx() -> dict[str, Any]:
+    """Latest dual-receiver (UB482 + Mi 10) comparison, empty when absent."""
+    for path in _dual_rx_candidates():
+        raw = _read_manifest(path)
+        if raw is not None:
+            return _dual_rx_doc(raw, path)
+    return _empty_dual_rx()
