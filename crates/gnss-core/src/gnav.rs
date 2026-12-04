@@ -414,4 +414,51 @@ mod tests {
         assert!(a.abs() == 1.0 && b.abs() == 1.0 && c.abs() == 1.0);
         assert_ne!(nav.cache_key, i64::MIN);
     }
+
+    /// Strings 6-15 are ICD-valid placeholders: correct string number, an
+    /// all-zero payload (including the `nA` slot and `C^A` health bit of the
+    /// even strings) and a parity tail that still satisfies the ICD checks.
+    #[test]
+    fn almanac_placeholder_strings_are_empty_and_ignored_by_icd() {
+        let eph = sample();
+        for string_id in 6..=15u8 {
+            let bits = build_string(&eph, string_id, 9900.0);
+
+            // (1) 4-bit string number at on-air positions 2..=5 (ICD 81..84).
+            let encoded_id = bits[1..5].iter().fold(0u64, |a, &b| (a << 1) | b as u64);
+            assert_eq!(encoded_id, string_id as u64, "string {string_id} number");
+
+            // (2) Every payload bit outside the string number and parity is 0.
+            assert_eq!(bits[0], 0, "string {string_id} spare bit");
+            for (index, bit) in bits.iter().enumerate().take(77).skip(5) {
+                assert_eq!(*bit, 0, "string {string_id} payload bit at index {index}");
+            }
+
+            // Even strings carry the ICD almanac fields: nA at ICD 73..=77 and
+            // the health bit C^A at ICD 80.  `code_pos = 86 - icd_bit`.
+            if string_id % 2 == 0 {
+                for icd_bit in 73..=77usize {
+                    let code_pos = 86 - icd_bit;
+                    assert_eq!(bits[code_pos - 1], 0, "string {string_id} nA ICD {icd_bit}");
+                }
+                let health_pos = 86 - 80usize;
+                assert_eq!(bits[health_pos - 1], 0, "string {string_id} C^A ICD 80");
+            }
+
+            // (3) Independent GNSS-SDR CRC and the local Hamming encoder agree.
+            assert!(gnss_sdr_crc_ok(&bits), "string {string_id} parity failed");
+            let mut data_only = bits;
+            for bit in data_only.iter_mut().skip(77) {
+                *bit = 0;
+            }
+            let expected = hamming_parity(&data_only);
+            for i in 0..8 {
+                assert_eq!(
+                    bits[77 + i],
+                    (expected >> i) & 1,
+                    "string {string_id} parity bit {i}"
+                );
+            }
+        }
+    }
 }

@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-12-03` · 基线提交：`71311ee` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-12-03` · 基线提交：`dc98948` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,7 +17,6 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M13-4 · P2] 全仓配置/进度一致性门禁与 AGY+OMP 自动化脚本化**：补充 status.json/presets/scenes/INDEX 一致性单测与 gnav 字 6–15 占位回归测试，加固 check_all.sh 跨平台执行与 --log 落盘。
 - **[M13-3 · P2] Wave 14 遗留：20.46 Msps 宽带长流零欠载优化与遮挡独立复测**：M13-3 实测 3B uf=0 PASS，3A/3C 精度与 33 块 shm 复用 PASS 但超 300 s 现 uf=1/5（30 s 块生成占 29.25–29.83 s）；下一波次优化 gnss-sim 合成吞吐与 UHD RT 调度后复测 3A/3C 达成全程 uf=0。
 - **[M6 · P4] 双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）**：QZSS/GAL 独立新硬件与 L1+L5/副频真双发需第二台 SDR 或新接收机；未购置前暂缓。
 
@@ -66,6 +65,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-12-03 | Wave 13 · M13-4 全仓配置/进度一致性门禁与 Wave 13 收口（AGY 调度 + omp 执行） | NO_TX 纯软件 | ✅ 新增 test_repo_consistency.py（+8 校验 SSOT/场景预设/宽带 20.46M 三方对齐/INDEX 链接）；✅ check_all.sh 支持 --log 与跨平台 Python/fastapi 探活；✅ gnav.rs 新增字 6–15 nA=0/C=0 占位回归测试；✅ check_all 9/9 全绿（Rust 278 / Backend 257 / Python 120 / Web 60），M13 记为 partial 并转 Wave 14 长流优化 |
 | 2026-12-03 | Wave 13 · M13-3 宽带 20.46 Msps 复合压力验收（3B PASS · 3A/3C PARTIAL，AGY 调度 + omp 执行） | 真发（20.46 Msps，授权屏蔽环境） | ✅ Test 3B 动态在线调增益 89.75→75→85 dB 全 PASS（uf=0/stalls=0/P95 2.83 m/3D 16.67 m/审计齐全）；🟡 Test 3A (uf=1/431 s) 与 Test 3C 33 块 shm 循环 (uf=5/961 s) 精度与块复用全过（3A P95 3.85/Up 18.70 m；3C matched 789/20.19 km/P95 6.18 m/3D 17.41 m/stalls=0），但 30 s 合成耗时 29.25–29.83 s 致长流 USB3/CPU 裕量不足，已止损并转 Wave 14 优化 |
 | 2026-12-03 | Wave 13 · M13-2 Phase 2 屏蔽箱真发收口（25 Msps 摸底 + UB482 E1-C A/B，AGY 调度 + omp 执行） | 真发（25 / 5.0 Msps，授权屏蔽环境） | ✅ 25 Msps / MCR 50 MHz 硬件/shm 全通且 UB482 3D 5.45 m PASS，但 gnss-sim 合成 30.94 s/30 s 块（96.9% 实时），204 s uf=0、282 s uf=6/stalls=5 → 定论仅作短时实验档、维持 20.46M 为持续基线；✅ UB482 5.0M 纯 GAL 4 臂 C/N0 等价（π 48.5 vs 0.0 46.9–48.1），因 160 s 未出合法 PVT 且保护既有多轮基线，Wave 13 保留 E1-C 0.0 待 M6 |
 | 2026-12-03 | Wave 13 · M13-2 Phase 1 离线实验与评估（E1-C π A/B + GNAV 历书，AGY 调度 + omp 执行） | NO_TX 纯离线 + 架构评估 | ✅ E1-C 0.0 vs π 离线 2.5/5.0/20.46M GNSS-SDR 6/6 PASS（RMS 差分 <0.1%，末 10% 3D 34.6–36.3 m，等价无回归，暂留 0.0 待 UB482 终决）；✅ GNAV 字 6–15 核对 ICD 5.1 为 nA=0/C=0 安全占位，Wave 13 不实现；Phase 2 (25 Msps/MCR 50 + UB482 A/B) 待用户授权真发 |

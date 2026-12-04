@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-12-03",
-  "git_baseline": "71311ee",
+  "git_baseline": "dc98948",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -9,9 +9,9 @@
     "phone": "Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)"
   },
   "test_counts": {
-    "rust": 277,
+    "rust": 278,
     "backend": 257,
-    "python": 112,
+    "python": 120,
     "web": 60
   },
   "signals": [
@@ -669,10 +669,16 @@
       "title": "Wave 13 · 配置一致化与 Live 轨迹联动 / 算法 A/B 与 25 Msps 极限压测 / 宽带复合长稳",
       "status": "partial",
       "acceptance": "M13-1 宽带默认档对齐 20.46M + Storage Live TruthSpark + telemetry 补齐；M13-2 E1-C π A/B + 25 Msps/MCR 50 摸底 + GNAV 历书评估；M13-3 宽带 20.46M 遮挡爬坡与 900 s 30 块复用长稳；M13-4 全仓配置/进度一致性门禁",
-      "note": "2026-12-03 推进中：Antigravity + omp 协同已收口 M13-1 ✅、M13-2 ✅、M13-3 🟡 PARTIAL（3B 在线调增益 uf=0 全 PASS；3A/3C 精度与 33 块 shm 复用 PASS 但超 300 s 出现 uf=1/5，29.25–29.83 s 合成占满裕量，长流优化转 Wave 14）；正在推进 M13-4（NO_TX 一致性门禁）"
+      "note": "2026-12-03 Wave 13 收口：M13-1 ✅、M13-2 ✅、M13-3 🟡 PARTIAL（3B uf=0 PASS；3A/3C 精度与 33 块 shm 复用 PASS，超 300 s 出现 uf=1/5 转 Wave 14）、M13-4 ✅（test_repo_consistency +8 / check_all.sh --log / gnav 占位回归，check_all 9/9 全绿）"
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-03",
+      "item": "Wave 13 · M13-4 全仓配置/进度一致性门禁与 Wave 13 收口（AGY 调度 + omp 执行）",
+      "mode": "NO_TX 纯软件",
+      "result": "✅ 新增 test_repo_consistency.py（+8 校验 SSOT/场景预设/宽带 20.46M 三方对齐/INDEX 链接）；✅ check_all.sh 支持 --log 与跨平台 Python/fastapi 探活；✅ gnav.rs 新增字 6–15 nA=0/C=0 占位回归测试；✅ check_all 9/9 全绿（Rust 278 / Backend 257 / Python 120 / Web 60），M13 记为 partial 并转 Wave 14 长流优化"
+    },
     {
       "date": "2026-12-03",
       "item": "Wave 13 · M13-3 宽带 20.46 Msps 复合压力验收（3B PASS · 3A/3C PARTIAL，AGY 调度 + omp 执行）",
@@ -1065,12 +1071,6 @@
     }
   ],
   "next_up": [
-    {
-      "id": "M13-4",
-      "priority": "P2",
-      "title": "全仓配置/进度一致性门禁与 AGY+OMP 自动化脚本化",
-      "detail": "补充 status.json/presets/scenes/INDEX 一致性单测与 gnav 字 6–15 占位回归测试，加固 check_all.sh 跨平台执行与 --log 落盘。"
-    },
     {
       "id": "M13-3",
       "priority": "P2",

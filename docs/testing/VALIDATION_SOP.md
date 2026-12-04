@@ -242,7 +242,7 @@ tail -3 /dev/shm/gnss_live_*/tx.log     # 应出现 [control] set_tx_gain=65.00 
 
 - `GET /api/v1/bench/preflight` 返回服务端检查项（FPGA/UHD/NO_TX/`/dev/shm`/会话），本地项（COM5/ADB）标 `local_only`；Web 顶栏「台架体检」胶囊即调用此端点。
 - `GET /api/v1/bench/truth/{run|job}/{id}?points=120` 返回等间隔抽样轨迹（≤300 点）与 `sha256_16`，用于前端迷你地图；id 只接受 `[A-Za-z0-9_.-]` 且路径必须落在存储根内。
-- `./scripts/check_all.sh`（可选 `--skip-web` / `--quick`）在修改代码后统一执行 Rust + CTest + Backend + Python + `render_progress.py --check` + Web 全栈门禁。
+- `./scripts/check_all.sh`（可选 `--skip-web` / `--quick` / `--log <file>`）在修改代码后统一执行 Rust + CTest + Backend（自动探测 `fastapi`）+ Python（含 `python/tests/test_repo_consistency.py` 对 `status.json`/场景预设/宽带三方对齐与 `docs/INDEX.md` 链接的静态锁定）+ `render_progress.py --check` + Web 全栈门禁。
 
 ### 4.4 GAL-only 动态转正流程（`M9-3`）
 
