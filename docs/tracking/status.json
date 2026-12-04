@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated_at": "2026-12-04",
-  "git_baseline": "66c7b18",
+  "git_baseline": "91b5ead",
   "devices": {
     "sdr": "USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)",
     "gnss_sdr": "GNSS-SDR 0.0.19 (file-level)",
@@ -677,7 +677,7 @@
       "title": "Wave 14 · 合成引擎 2–3× 提速 / UHD RT 零欠载 / 25 Msps 突破",
       "status": "partial",
       "acceptance": "M14-1 gnss-synth 30s 宽带 20.46M<=15s 且 25M<=20s；M14-2 gnss-tx RT 优先级与启动超时分离；M14-3 复测 20.46M 遮挡爬坡与 900s 30 块复用 uf=0 + 25M 240s+ uf=0 转正",
-      "note": "2026-12-04 推进中：M14-1 ✅ 已达标（20.46M shm 11.1 s / 磁盘 9.30 s，25M shm 13.5 s / 磁盘 10.68 s，GNSS-SDR 5/5 PASS，Rust 281 passed）；M14-2 ✅ 已完成（UHD RT 优先级 + startup_timeouts 分离，CTest 4/4 PASS，NO_TX）；下一步 M14-3（授权真发全闭环复测与 25 Msps 转正）"
+      "note": "2026-12-04 Round 1：M14-1 ✅（20.46M 9.62 s / 25M 11.23 s）与 M14-2 ✅（startup_timeouts=2 分离）均实机生效；14-3C 25 Msps/MCR 50 MHz 达 333.6 s uf=0 PASS（3D 1.5 m, used=13, OBSVMA_max=14）；14-3B 1006 s/36 块精度 PASS（P95 3.23 m）但 uf=2、14-3A uf=19，根因为 gnss-web.service LimitRTPRIO=0 致 RT 提权失败。已修 unit 加 LimitRTPRIO=99 + CAP_SYS_NICE，待 sudo bash deploy/install.sh 后重跑 14-3A/3B 收口"
     },
     {
       "id": "M15",
@@ -705,6 +705,12 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-04",
+      "item": "Wave 14 · M14-3 Round 1 屏蔽箱宽带复测与 25 Msps 转正（herdr-omp-dispatch · batch 20261204-120300-2ddb6a）",
+      "mode": "授权屏蔽箱真发（20.46 Msps + 25 Msps · gain 89.75 dB）",
+      "result": "🟡 14-3C 25 Msps/MCR 50 MHz 突破 333.63 s uf=0/stalls=0（M14-1 2.6× + 3D 1.5 m + used=13 + Mi 10 used=6，OBSVMA_max=14）；14-3B 1005.97 s/36 块精度全 PASS（785 历元/P95 3.23 m）但 uf=2、14-3A uf=19；根因查明为 gnss-web.service LimitRTPRIO=0 阻塞 UHD RT 提权，已补 LimitRTPRIO=99 + CAP_SYS_NICE 待 sudo install.sh 后重跑 14-3A/3B"
+    },
     {
       "date": "2026-12-04",
       "item": "Wave 14 · M14-2 C++ gnss-tx UHD RT 线程优先级与启动超时分离（omp 执行 + AGY 审查）",
@@ -1124,8 +1130,8 @@
     {
       "id": "M14-3",
       "priority": "P0",
-      "title": "Wave 14 · 宽带 20.46M 3A/3C 零欠载闭环复测与 25 Msps 转正（授权真发）",
-      "detail": "部署 M14-1/2 后复跑 20.46M 遮挡爬坡与 900 s 30 块循环达成全程 uf=0，并实测 25 Msps / MCR 50 MHz 240–300 s 持续零欠载转正。"
+      "title": "Wave 14 · 服务器应用 RT 权限后重跑 20.46M 3A/3B 达成全程 uf=0（25M 333.6 s uf=0 已破）",
+      "detail": "服务器执行 sudo bash deploy/install.sh 使 LimitRTPRIO=99 + AmbientCapabilities=CAP_SYS_NICE 生效并确认 realtime priority enabled 后，在保留的 Herdr 标签页重跑 14-3A/3B 达成全程 uf=0。"
     },
     {
       "id": "M15",

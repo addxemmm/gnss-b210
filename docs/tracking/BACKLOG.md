@@ -45,7 +45,7 @@
 
 1. **`[M14-1 · P0 · ✅ 已完成 2026-12-04 · 纯软件 NO_TX]`** **Rust `gnss-synth` 热循环 2.3–2.7× 提速与并行几何/直写（`omp` 执行 + AGY 审查）**：`rng.rs` 改 ZIGNOR Ziggurat 快正态采样、`synth.rs` 改 1 ms `f32` 蓄积/12 倍频 LUT/持久线程池/Unix `pwrite` 直写、`plan.rs` 改毫秒级并行几何；30 s `20.46M` `/dev/shm` `26.50→11.1 s`（磁盘 `9.30 s`, **2.5×**），`25M` `/dev/shm` `31.25→13.5 s`（磁盘 `10.68 s`, **2.7×**），输出 SHA 与 AGC 逐位不变，GNSS-SDR 5/5 PASS，`cargo test` **281 passed**。
 2. **`[M14-2 · P1 · ✅ 已完成 2026-12-04 · 纯软件 NO_TX]`** **C++ `gnss-tx` UHD RT 线程优先级与启动超时分离（`omp` 执行 + AGY 审查）**：启用 `uhd::set_thread_priority_safe(1.0F, true)` 并分离 `startup_timeouts`（`--start-delay + 2.0 s` 窗口）与稳态 `send_timeouts`，补齐 `test_tx_stats`；`-Wall -Wextra` 0 警告、CTest 4/4 PASS、`test_quick_telemetry/gain` 13 passed、`NO_TX`（RT 实机日志与 `startup_timeouts` 首行待 `M14-3` 复核）。
-3. **`[M14-3 · P0 · 🟡 进行中 · 用户授权屏蔽箱真发]`** **宽带 `20.46M` 3A/3C 零欠载闭环复测 & `25 Msps / MCR 50 MHz` 转正**：复跑 `210:230` 遮挡 + `200 m` 爬坡与 `900 s` / 30 块循环达成 `uf=0 / stalls=0`，并发起 `25 Msps` 240–300 s 持续流摸底。
+3. **`[M14-3 · P0 · 🟡 进行中 · Round 1 部分达标 / 授权屏蔽箱真发]`** **宽带 `20.46M` 3A/3C 零欠载闭环复测 & `25 Msps / MCR 50 MHz` 转正**：Round 1 已实现 **`25 Msps / MCR 50 MHz` `333.63 s` `uf=0`（3D `1.5 m`, `used=13`, `OBSVMA_max=14`）** 与 **`20.46M` `1005.97 s` / 36 块全段连续定位（`matched=785 / P95 3.23 m`）**；暴露 `gnss-web.service` `LimitRTPRIO=0` 致 UHD RT 失效（`14-3A uf=19`, `14-3B uf=2`），已修 `deploy/systemd/gnss-web.service`（`LimitRTPRIO=99` + `AmbientCapabilities=CAP_SYS_NICE`），待 `sudo bash deploy/install.sh` 后重跑 `14-3A/3B` 收口。
 4. **`[M15 · P1 · NO_TX → 授权真发]`** **物理层仿真深化（电离层/对流层 + 城市峡谷/2-Ray 多径/定时干扰）**：Klobuchar + Saastamoinen + 方位仰角遮挡 + 可控 J/S 干扰，并做 UB482 vs Mi 10 屏蔽箱损伤对照基准。
 5. **`[M16 · P1 · NO_TX + ADB + 授权真发]`** **小米 10 (`GNSScope 1.3.0`) + UB482 `#OBSVMA` 原始观测深度适配**：App 增 `CLEAR_AIDING` 免重启清辅助 + `GnssMeasurement` 原始测量流，补齐 `phone_sidecar.py --tag` 与 `180 s` 宽带 Fix；新增 `obs_quality.py` 评 UB482 伪距/多普勒/周跳残差，完成全双机宽带同步 Fix 与安全位置牵引对照。
 6. **`[M17 · P2 · NO_TX → 授权批量真发]`** **Web 物理损伤控面 / 双机三曲线（Truth/UB482/Mi 10）叠绘与 `bench_suite.py` 自动化回归**。
@@ -276,9 +276,10 @@
 - **目标文件**：`cpp/gnss-tx/src/{sdr_sink.hpp,sdr_sink.cpp,tx_engine.cpp}`、`cpp/gnss-tx/CMakeLists.txt`、`cpp/gnss-tx/tests/test_tx_stats.cpp`、`docs/handbook/{SDR_ABSTRACTION,HARDWARE_AND_SAFETY}.md`
 - **最终闭环交付**：`tx_engine.cpp` 启用 `uhd::set_thread_priority_safe(1.0F, true)`、通过 `is_startup_timeout_window` / `record_send_timeout` 分离 `--start-delay + 2.0 s` 窗口内 `startup_timeouts` 与稳态 `send_timeouts` 并在摘要打印 `startup_timeouts=<n>`；新增 `test_tx_stats.cpp`（CTest 4/4 PASS、`-Wall -Wextra` 0 警告、`test_quick_{telemetry,gain}` 13 passed、`NO_TX`；实机 RT 首行日志待 `M14-3` 复核）。
 
-### `M14-3` · 宽带 `20.46M` 3A/3C 零欠载闭环复测 & `25 Msps` 转正（P0 · 🟡 进行中 · 用户授权屏蔽箱真发）
+### `M14-3` · 宽带 `20.46M` 3A/3C 零欠载闭环复测 & `25 Msps` 转正（P0 · 🟡 进行中 · Round 1 推进至 `LimitRTPRIO` 部署修复）
 
-- **实施与 PASS 门禁**：`M14-1/2` 部署重建后复跑 `20.46M` 遮挡爬坡（`reacq ≤ 15 s`, `uf=0`）与 `900 s` / 30 块循环（`uf=0`, `stalls=0`, `matched ≥ 700`），并发起 `25 Msps / MCR 50 MHz` 240–300 s `uf=0` 转正验收。
+- **Round 1 实测（2026-12-04 · 详数见 `EVIDENCE_LOG.md §-0.05`）**：通过 `herdr-omp-dispatch` 完成 `14-3A/B/C` 三轮实测——**`14-3C` `25 Msps / MCR 50 MHz` 跑满 `333.63 s / 13 块` `uf=0 / stalls=0 / rate=25.000 Msps / 3D 1.5 m / used=13`**（仅 `OBSVMA_max=14 < 16`）；`14-3B` 跑满 `1005.97 s / 36 块` 且真值全 PASS（`matched=785 / 20189.5 m / P95 3.23 m`），但 `tx.log` 暴露服务器 systemd `LimitRTPRIO=0` 令 `gnss-tx` RT 提权失效，导致 `14-3A` `uf=19`、`14-3B` `uf=2`。
+- **下一步闭环**：已更新 `deploy/systemd/gnss-web.service` 增加 `LimitRTPRIO=99` + `AmbientCapabilities=CAP_SYS_NICE`；管理员在服务器执行 `sudo bash deploy/install.sh` 后重跑 `14-3A/3B` 验证 `realtime priority enabled` 与全程 `uf=0`。
 
 > `Wave 15–17`（`M15-1..3`、`M16-1..3`、`M17-1..2`）详细任务卡与验收门禁见 [`WAVE14_17_ROADMAP.md`](WAVE14_17_ROADMAP.md)。
 

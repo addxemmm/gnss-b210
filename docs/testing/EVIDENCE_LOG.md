@@ -4,6 +4,26 @@
 
 ---
 
+## -0.05 2026-12-04 Wave 14 · M14-3 Round 1 屏蔽箱宽带复测与 25 Msps 持续流突破（14-3C 333.6 s `uf=0` · 14-3A/B 暴露 `LimitRTPRIO=0` 阻断）
+
+> **调度与边界**：Antigravity 通过 `herdr-omp-dispatch`（交互式 `omp` 终端，batch `20261204-120300-2ddb6a` / `m14-3-rf` / `t1g`）在用户授权屏蔽环境下执行 `14-3A/B/C`；开测前 B210 已恢复 USB 3.0 **`5000M`**（`Bus 002.Port 004`）且 `bench_preflight.py` **8/8 OK**；统一使用 `Multi Wideband (BDS+GPS+GAL)`、`freq=1568.259 MHz`、`gain=89.75 dB`、`atten_db=0`、`stream_storage=shm`、三轮均 `startup_timeouts=2`、稳态 `send_timeouts=0`、`source_stalls=0`、`async_errors=0`。收尾停发核验 `NO_TX` / `NO_SIM`、`/dev/shm` `1.2 MB`、FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`。
+
+### -0.05.1 实测总表（14-3A / 14-3B / 14-3C）
+
+| 测试 | 运行 / 会话 | 发射时长与生成速率 | 稳定性统计 (`tx.log`) | UB482 真值评分 | Mi 10 旁路 (`60 s`) | 综合判定 |
+|---|---|---|---|---|---|---|
+| **14-3A** `20.46M` 动态 + `210:230` 遮挡 + `200 m` 爬坡 | `live_20261204_040449_8e206b` (`s_040449`) | `481.24 s` (18 块)，前两块 `9.62 / 9.82 s` (**`3.1×`**) | **`uf=19`**（集中在 `t=98–119 s`，后 361 s 为 0），`stalls=0`，稳态 `send_timeouts=0`，`startup_timeouts=2` | `matched=49 (<200)`、`0.0 m (<800)`、`P95_h 2.81 m`、`3D 14.27 m`、`reacq=196.00 s (>15 s)`、`OBSVMA_max=19`；早发欠载失锁掩盖遮挡窗 | `rf_effective=true`，C/N0 `42.2/48.0`，`used=0` | ⛔ **FAIL** |
+| **14-3B** `20.46M` `900 s` / 30+ 块 `shm` 长稳 | `live_20261204_041408_8633f3` (`s_041408`) | `1005.97 s` (**36 块**)，前两块 `9.63 / 9.82 s` | **`uf=2`**（`t=296 s`、`940 s`，较 M13-3 `uf=5` 下降），`stalls=0`，`send_timeouts=0`，`async=0` | ✅ **全项 PASS**：`matched=785`、`20189.5 m`、`P50/P95_h 1.14/3.23 m`、`3D 13.89 m`、`Up 13.51 m`、`RMSE 0.102 m/s`、`OBSVMA_max=21`（无 M13-3 `118 s` 中断） | `rf_effective=true`，C/N0 `43.5/47.5`，**`used_max=5 / fix=3`** | 🟡 **精度与连续性 PASS / `uf==0` FAIL** |
+| **14-3C** `25 Msps / MCR 50 MHz` 静态持续流转正 | `live_20261204_043146_a155b4` (`s_043146`) | `333.63 s` (13 块)，前两块 `11.23 / 11.62 s` (**`2.6×`**) | ✅ **`uf=0`**、`stalls=0`、`send_timeouts=0`、`startup_timeouts=2`、`rate=25.000 Msps`、`MCR=50.000 MHz`、`shm` | ✅ `215` 历元、**`used=13` (`≥12`)**、静态 **3D `1.5 m`**、truth `P95_h 1.86 m`、`3D 12.79 m`、`RMSE 0.011 m/s`；⚠️ `OBSVMA_max=14`（任务书目标 `≥16`） | `rf_effective=true`，C/N0 `42.3/48.3`，**`used_max=6 / fix=3`** | ✅ **25 Msps 稳定性与速率转正 PASS**（`OBSVMA_max=14` 记 **PARTIAL**） |
+
+### -0.05.2 决定性根因定位与部署修复
+
+- **UHD 实时线程权限未能生效**：三轮 `tx.log` 第 47 行均输出 `thread:   realtime priority unavailable (normal priority)` 并伴随 UHD `Unable to set the thread priority ... OSError: error in pthread_setschedparam`。
+- **服务端检查证据**：`systemctl show gnss-web.service` 实测 `LimitRTPRIO=0`、`AmbientCapabilities=` 为空（`CapabilityBoundingSet` 含 `cap_sys_nice`，但 `uvicorn` 子进程无法有效提权）。
+- **验证结论**：**(a)** `M14-1` Rust 提速完全成立（20.46M `9.62–9.82 s` / 25M `11.23–11.62 s`，`2.6–3.1×` 实时；稳态 ~30 s 间隔为 `/dev/shm` 播放节奏限速）；**(b)** `M14-2` 启动窗分离完全生效（三轮均为 `startup_timeouts=2`、稳态 `send_timeouts=0`）；**(c)** `deploy/systemd/gnss-web.service` 已补充 `LimitRTPRIO=99` 与 `AmbientCapabilities=CAP_SYS_NICE`，待服务器执行 `sudo bash deploy/install.sh` 后重跑 `14-3A/3B` 完成 Wave 14 `uf==0` 收口。
+
+---
+
 ## -0.04 2026-12-04 Wave 14 · M14-1 `gnss-synth` 2.3–2.7× 提速基准与 GNSS-SDR 离线回归（NO_TX）
 
 > **调度与边界**：Antigravity 调度 `omp`（`opencode-go-plana/deepseek-v4.1-flash`）改动 `crates/gnss-synth/src/{rng.rs,synth.rs,plan.rs,lib.rs}` 并于服务器 `/tmp/m14_1_bench/` 隔离构建评测（24 核 i7-13700F，`taskset -c 4-23`，27 通道宽带，`--duration 30`）；全程 `NO_TX`、未改 `/home/emba/workspace/gnss/app`、结束清理 `/tmp/m14_1_bench`，FPGA MD5 `f8a3511c7a2a5d13ed07a494b49c874e`。
