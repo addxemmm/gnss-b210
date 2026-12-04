@@ -184,7 +184,7 @@
   <header class="hero">
     <div>
       <h1>GNSS-B210 开发 / 适配 / 验证总表</h1>
-      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 2026-12-03</p>
+      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 2026-12-04</p>
       <div class="hero-links">
         <a href="BACKLOG.md">任务卡 BACKLOG</a>
         <a href="../testing/EVIDENCE_LOG.md">实测证据 EVIDENCE_LOG</a>
@@ -197,7 +197,7 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.2.0)</span>
-      <span class="chip">16 信号 · 基线 dc98948</span>
+      <span class="chip">16 信号 · 基线 e86b855</span>
       <span class="chip">单测 Rust 278 / BE 257 / Py 120 / Web 60</span>
     </div>
   </header>
@@ -218,8 +218,28 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M13-3 · P2</span><span>Wave 14 遗留：20.46 Msps 宽带长流零欠载优化与遮挡独立复测</span></div>
-        <div class="ndet">M13-3 实测 3B uf=0 PASS，3A/3C 精度与 33 块 shm 复用 PASS 但超 300 s 现 uf=1/5（30 s 块生成占 29.25–29.83 s）；下一波次优化 gnss-sim 合成吞吐与 UHD RT 调度后复测 3A/3C 达成全程 uf=0。</div>
+        <div class="ntop"><span class="tag part">M14-1 · P0</span><span>Wave 14 · Rust gnss-synth 热循环 2–3× 提速与并行直写（NO_TX）</span></div>
+        <div class="ndet">优化 rng.rs 快正态采样 + synth.rs 1 ms f32 蓄积 / 12 倍频 LUT / 并行 pwrite，将 30 s 20.46M 合成从 29.5 s 压低至 ≤ 15 s（25M ≤ 20 s），离线 GNSS-SDR 全绿。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M14-2 · P1</span><span>Wave 14 · C++ gnss-tx UHD RT 线程优先级与启动超时分离（NO_TX）</span></div>
+        <div class="ndet">调用 uhd::set_thread_priority_safe(1.0F, true)，将 --start-delay 首包等待拆为 startup_timeouts 与稳态 send_timeouts 分离统计并补齐 CTest。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M14-3 · P0</span><span>Wave 14 · 宽带 20.46M 3A/3C 零欠载闭环复测与 25 Msps 转正（授权真发）</span></div>
+        <div class="ndet">部署 M14-1/2 后复跑 20.46M 遮挡爬坡与 900 s 30 块循环达成全程 uf=0，并实测 25 Msps / MCR 50 MHz 240–300 s 持续零欠载转正。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M15 · P1</span><span>Wave 15 · 物理层仿真深化（电离层/对流层 + 城市峡谷/多径/干扰 + 双机对抗）</span></div>
+        <div class="ndet">接入 Klobuchar/Saastamoinen、方位仰角遮挡扇区、2-Ray 多径与可控 CW/带限干扰，输出 UB482 vs Mi 10 屏蔽箱物理损伤对照基准。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M16 · P1</span><span>Wave 16 · 小米 10 (GNSScope 1.3.0) + UB482 #OBSVMA/#BESTVELA 原始观测适配</span></div>
+        <div class="ndet">升级 GNSScope 1.3.0（CLEAR_AIDING + GnssMeasurement NDJSON），补齐 phone_sidecar --tag，新增 obs_quality.py 评定伪距/多普勒残差并打通全双机宽带 3D Fix 与牵引对照。</div>
+      </div>
+      <div class="next-item">
+        <div class="ntop"><span class="tag part">M17 · P2</span><span>Wave 17 · Web 物理损伤控面、三曲线轨迹叠绘与 bench_suite.py 自动回归</span></div>
+        <div class="ndet">Web 控制台接入损伤参数与 Truth/UB482/Mi10 三曲线叠绘，新增自动化屏蔽箱批量回归测试套件。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M6 · P4</span><span>双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）</span></div>
@@ -457,7 +477,7 @@
 
   <section class="card">
     <div class="card-head">
-      <h2>分阶段里程碑 (M1–M13)</h2>
+      <h2>分阶段里程碑 (M1–M17)</h2>
       <div class="sub">详细可执行任务卡见 <code>docs/tracking/BACKLOG.md</code></div>
     </div>
     <div class="table-scroll">
@@ -555,6 +575,30 @@
             <td class="note">M13-1 宽带默认档对齐 20.46M + Storage Live TruthSpark + telemetry 补齐；M13-2 E1-C π A/B + 25 Msps/MCR 50 摸底 + GNAV 历书评估；M13-3 宽带 20.46M 遮挡爬坡与 900 s 30 块复用长稳；M13-4 全仓配置/进度一致性门禁</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
+          <tr>
+            <td class="num"><b>M14</b> · P0</td>
+            <td class="left"><b>Wave 14 · 合成引擎 2–3× 提速 / UHD RT 零欠载 / 25 Msps 突破</b><br><span class="next">2026-12-04 立项（详见 docs/tracking/WAVE14_17_ROADMAP.md §2）；已预备 M14-1 omp 简报等待确认启动</span></td>
+            <td class="note">M14-1 gnss-synth 30s 宽带 20.46M&lt;=15s 且 25M&lt;=20s；M14-2 gnss-tx RT 优先级与启动超时分离；M14-3 复测 20.46M 遮挡爬坡与 900s 30 块复用 uf=0 + 25M 240s+ uf=0 转正</td>
+            <td><span class="tag na-rx">接收端不支持</span></td>
+          </tr>
+          <tr>
+            <td class="num"><b>M15</b> · P1</td>
+            <td class="left"><b>Wave 15 · 物理层仿真深化（电离层/对流层 + 城市峡谷/2-Ray 多径/可控干扰）</b><br><span class="next">2026-12-04 立项（详见 docs/tracking/WAVE14_17_ROADMAP.md §3）</span></td>
+            <td class="note">M15-1 Klobuchar + Saastamoinen（GNSS-SDR 偏移收敛 &lt;=10m）；M15-2 方位扇区遮挡/多径/定时 CW 与带限干扰；M15-3 UB482 vs Mi 10 屏蔽箱物理损伤对照基准</td>
+            <td><span class="tag na-rx">接收端不支持</span></td>
+          </tr>
+          <tr>
+            <td class="num"><b>M16</b> · P1</td>
+            <td class="left"><b>Wave 16 · Mi 10 GNSScope 1.3.0 + UB482 #OBSVMA/#BESTVELA 原始观测深度适配</b><br><span class="next">2026-12-04 立项（详见 docs/tracking/WAVE14_17_ROADMAP.md §4）</span></td>
+            <td class="note">M16-1 GNSScope 1.3.0（CLEAR_AIDING + GnssMeasurement NDJSON）与 phone_sidecar --tag/180s 修复；M16-2 obs_quality.py 伪距&lt;1m/多普勒&lt;0.1m/s 残差评定；M16-3 全双机宽带 3D Fix 与安全位置牵引对照</td>
+            <td><span class="tag na-rx">接收端不支持</span></td>
+          </tr>
+          <tr>
+            <td class="num"><b>M17</b> · P2</td>
+            <td class="left"><b>Wave 17 · Web 物理损伤控面、双机三曲线对比面板与 bench_suite.py 自动回归</b><br><span class="next">2026-12-04 立项（详见 docs/tracking/WAVE14_17_ROADMAP.md §5）</span></td>
+            <td class="note">M17-1 Console 损伤控面 + /bench/dual-rx + Truth/UB482/Mi10 三曲线叠绘；M17-2 bench_suite.py 无人值守屏蔽箱回归报告</td>
+            <td><span class="tag na-rx">接收端不支持</span></td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -582,6 +626,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-12-04</td>
+            <td class="left"><b>发布 Wave 14–17 深化演进总计划与任务书（M14–M17 · AGY + omp + Mi 10 + UB482）</b></td>
+            <td>规划 + 文档/SSOT + 预制简报</td>
+            <td class="note">✅ 发布 WAVE14_17_ROADMAP.md（4 波次 11 张可执行卡片：M14 合成 2–3× 提速与 20.46M/25M 零欠载 → M15 大气/多径/干扰注入 → M16 Mi 10 GNSScope 1.3.0 + UB482 #OBSVMA 残差与全双机闭环 → M17 Web 损伤控面与自动回归）；✅ 同步 INDEX/BACKLOG/status.json/AGENTS 并预置 M14-1_brief.md 待确认起跑</td>
+          </tr>
           <tr>
             <td class="num">2026-12-03</td>
             <td class="left"><b>Wave 13 · M13-4 全仓配置/进度一致性门禁与 Wave 13 收口（AGY 调度 + omp 执行）</b></td>
