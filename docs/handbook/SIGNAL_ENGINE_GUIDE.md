@@ -41,6 +41,15 @@ $$\rho = r_{\text{geom}}(t_{\text{rx}}, t_{\text{tx}}) + \text{Sagnac} - c \cdot
 - **Saastamoinen 对流层（`--tropo saastamoinen`）**：采用海平面参考标准大气（$P_0=1013.25\text{ hPa}$、$T_0=288.15\text{ K}$、RH $70\%$）随高程衰减并使用 $1/\sin(\text{el})$（$\text{el}\in[1^\circ, 90^\circ]$）映射（海平面天顶约 $8.10\text{ ns} \approx 2.428\text{ m}$）。
 - **副产物**：`truth.csv` `iono_m` / `tropo_m` 记录当前历元斜路径延迟米数；`manifest.json` 新增 `atmosphere: {iono, tropo, iono_alpha, iono_beta}`。
 
+### 1.5 可选物理损伤模型（`M15-2`：仰角衰落、扇区遮蔽、2-Ray 多径与可控干扰）
+为保持基线回归零偏差，所有损伤项默认全关，开启后的实现位于 `crates/gnss-synth/src/impairments.rs`，并通过 `plan.rs`（`MsStep::amp_scale`）、`synth.rs` 与 `crates/gnss-cli/src/main.rs` 接入：
+
+- **仰角滚降（`--elev-cn0-model off|hemisphere`）**：`hemisphere` 按 $-8\cdot((90^\circ-\text{el})/85^\circ)^2\text{ dB}$ 随仰角平滑衰减（天顶 `0 dB`、`5°` 约 `−8 dB`）。
+- **城市峡谷方位遮蔽（`--mask-sector AZ1:AZ2:MIN_ELEV`，可重复）**：支持跨越正北的回绕区间（如 `330:30:40`），对落在方位扇区且低于门限仰角的卫星按 1 ms 栅格抑制，并将各星遮蔽时长 `masked_ms` / `visible_fraction` 写入 `manifest.json` `"impairments"`。
+- **2-Ray 镜面多径（`--multipath DELAY_CHIPS:ATTEN_DB:DOPP_HZ`）**：叠加延迟 `DELAY_CHIPS` 码片、衰减 $10^{-\text{ATTEN\_DB}/20}$ 及缓变附加多普勒 `DOPP_HZ` 的直/反相干分量，引起可测 DLL 相关峰畸变。
+- **可控窄带 CW / 带限干扰（`--jammer cw|band:OFFSET_HZ:JSR_DB:START_S:END_S`，可重复）**：使用独立确定性 RNG（不扰动热噪声基线）在 `[START_S, END_S)` 内按相对合成信号总功率 `JSR_DB` 注入 CW 单音或宽带高斯干扰，并预先计入 AGC RMS 预算避免 `int16` 削波（`clipped_samples = 0`）。
+- **逐位等价保证**：默认全部关闭时与既有基线输出 `rf.iq` SHA-256 **100% 逐字节一致**（`HEAD` 隔离实测已验；`--jammer band:0:18:45:65` 在 GNSS-SDR 90 s 离线 A/B 中将窗内 C/N0 由 `44.0` 压低至 `36.4 dB-Hz` 且出窗即刻恢复）。
+
 ---
 
 ## 第 2 章：扩频码、二级码与调制架构

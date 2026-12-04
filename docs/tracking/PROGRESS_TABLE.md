@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-12-04` · 基线提交：`fa47a23` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-12-04` · 基线提交：`1bcb338` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,9 +17,10 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[M15-2 · P1] Wave 15 · M15-2 城市峡谷扇区遮蔽、2-Ray 多径与可控干扰注入（NO_TX）**：实现方位/仰角遮挡扇区、--elev-cn0-model、2-Ray 镜面多径与定时 CW/带限 J/S 干扰，完成后执行 M15-3 UB482 vs Mi 10 损伤对照。
-- **[M16 · P1] Wave 16 · 小米 10 (GNSScope 1.3.0) + UB482 #OBSVMA/#BESTVELA 原始观测适配**：升级 GNSScope 1.3.0（CLEAR_AIDING + GnssMeasurement NDJSON），补齐 phone_sidecar --tag，新增 obs_quality.py 评定伪距/多普勒残差并打通全双机宽带 3D Fix 与牵引对照。
-- **[M17 · P2] Wave 17 · Web 物理损伤控面、三曲线轨迹叠绘与 bench_suite.py 自动回归**：Web 控制台接入损伤参数与 Truth/UB482/Mi10 三曲线叠绘，新增自动化屏蔽箱批量回归测试套件。
+- **[M17-1 · P2] Wave 17 · 后端/Web 物理损伤控面透传 + GET /bench/dual-rx 与三曲线叠绘（NO_TX）**：quick/jobs 透传 M15-2 物理损伤参数，Console 折叠损伤卡、TruthSpark 升级为 Truth/UB482/Mi10 三曲线叠绘。
+- **[M17-2 · P2] Wave 17 · 无人值守屏蔽箱回归总控 python/bench_suite.py（NO_TX 实现）**：支持 --dry-run / --execute --confirm-shielded-bench、2 次连败止损、try/finally NO_TX 保护及 HTML/MD/dual_rx_latest.json 报告。
+- **[M15-3 · P1] Wave 15 · 屏蔽箱双机物理损伤对抗基准（UB482 vs Mi 10，待 Wave 17 收口后授权真发）**：电离层/对流层开关对比、城市峡谷方位扇区遮蔽与 CW/带限 J/S 扫频失锁重捕基准。
+- **[M16-3 · P1] Wave 16 · Mi 10 GNSScope 1.3.0 宽带全 Fix + raw measurement/AGC 与位置牵引（待授权真发）**：补齐实机 measurement/agc_db 与 UB482 #OBSVMA/#BESTVELA 真值残差，验证宽带 180 s 全 3D Fix 与渐进位置牵引对照。
 - **[M6 · P4] 双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）**：QZSS/GAL 独立新硬件与 L1+L5/副频真双发需第二台 SDR 或新接收机；未购置前暂缓。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
@@ -64,13 +65,14 @@
 | **M13** | P1 | Wave 13 · 配置一致化与 Live 轨迹联动 / 算法 A/B 与 25 Msps 极限压测 / 宽带复合长稳 | M13-1 宽带默认档对齐 20.46M + Storage Live TruthSpark + telemetry 补齐；M13-2 E1-C π A/B + 25 Msps/MCR 50 摸底 + GNAV 历书评估；M13-3 宽带 20.46M 遮挡爬坡与 900 s 30 块复用长稳；M13-4 全仓配置/进度一致性门禁 | 🟡 |
 | **M14** | P0 | Wave 14 · 合成引擎 2–3× 提速 / UHD RT 零欠载 / 25 Msps 突破 | M14-1 gnss-synth 30s 宽带 20.46M<=15s 且 25M<=20s；M14-2 gnss-tx RT 优先级与启动超时分离；M14-3 复测 20.46M 遮挡爬坡与 900s 30 块复用 uf=0 + 25M 240s+ uf=0 转正 | 🟡 |
 | **M15** | P1 | Wave 15 · 物理层仿真深化（电离层/对流层 + 城市峡谷/2-Ray 多径/可控干扰） | M15-1 Klobuchar + Saastamoinen（GNSS-SDR 偏移收敛 <=10m）；M15-2 方位扇区遮挡/多径/定时 CW 与带限干扰；M15-3 UB482 vs Mi 10 屏蔽箱物理损伤对照基准 | 🟡 |
-| **M16** | P1 | Wave 16 · Mi 10 GNSScope 1.3.0 + UB482 #OBSVMA/#BESTVELA 原始观测深度适配 | M16-1 GNSScope 1.3.0（CLEAR_AIDING + GnssMeasurement NDJSON）与 phone_sidecar --tag/180s 修复；M16-2 obs_quality.py 伪距<1m/多普勒<0.1m/s 残差评定；M16-3 全双机宽带 3D Fix 与安全位置牵引对照 | — |
+| **M16** | P1 | Wave 16 · Mi 10 GNSScope 1.3.0 + UB482 #OBSVMA/#BESTVELA 原始观测深度适配 | M16-1 GNSScope 1.3.0（CLEAR_AIDING + GnssMeasurement NDJSON）与 phone_sidecar --tag/180s 修复；M16-2 obs_quality.py 伪距<1m/多普勒<0.1m/s 残差评定；M16-3 全双机宽带 3D Fix 与安全位置牵引对照 | 🟡 |
 | **M17** | P2 | Wave 17 · Web 物理损伤控面、双机三曲线对比面板与 bench_suite.py 自动回归 | M17-1 Console 损伤控面 + /bench/dual-rx + Truth/UB482/Mi10 三曲线叠绘；M17-2 bench_suite.py 无人值守屏蔽箱回归报告 | 🟡 |
 
 ## 5. 验证与变更日志
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-12-04 | Phase 3 · M15-2 物理损伤引擎 + M16-1 GNSScope 1.3.0/sidecar + M16-2 UB482 残差评测（herdr-omp-dispatch · t1p + t1q + t1r） | NO_TX 纯软件 + Mi 10 ADB 装机自检 + 离线 GNSS-SDR/NMEA 回放 | ✅ M15-2 Rust 312 passed / clippy 0 警告，默认全 off SHA-256 逐位等价，90 s GNSS-SDR 18 dB 干扰窗压低 C/N0 至 36.4 dB-Hz 且出窗恢复 PASS；✅/🟡 M16-1 GNSScope 1.3.0 已装机 e03e3272，CLEAR_AIDING/tag/sidecar 13 passed 通过（实机 measurement 行待 M16-3 有信号窗口补采）；✅ M16-2 obs_quality.py + receiver_probe --bestvel（21 passed，Python 150 passed）及 m14_3b/3c 回放通过 |
 | 2026-12-04 | Phase 2 · Web UI 专业仪器工作台大改版 & 后端 M15-1 透传 / /bench/skyplot（herdr-omp-dispatch · t1m + t1n） | NO_TX 纯软件（服务器隔离 pytest + Chromium + 本地 Vitest/Vite） | ✅ 后端 quick.py/jobs.py 透传 iono_model/tropo_model，bench.py 增 usb3_5000m 与 GET /bench/skyplot（Backend 279 passed, ruff OK）；前端深/浅双主题、硬件安全光带+Ctrl+Shift+X 急停、SkyplotCard+RfBandBar、RfTunePanel M15-1 控面、4 组导航+8 页 lazy&manualChunks（index.js 2.62 MB→118.26 kB，Web 67 passed，0 TS 错误） |
 | 2026-12-04 | Wave 15 · M15-1 Klobuchar 电离层 + Saastamoinen 对流层物理模型实现与 GNSS-SDR A/B 收敛验证（herdr-omp-dispatch · t1j） | NO_TX 纯软件 + 服务器隔离离线 GNSS-SDR | ✅ 新增 atmo.rs、接入 plan.rs 码延/载波超前与 LNAV SF4 Page 18、CLI --iono/--tropo（默认 off 逐位等价）；Rust 300 passed（+19）；GNSS-SDR 120 s 4/4 PASS，末 10% 中位 3D GPS 10.59→1.57 m (-85.2%) / GAL 10.66→0.63 m (-94.1%)，并查明旧脚本 E −34.2 m 源自 INFO 日志 3 位经度截断 |
 | 2026-12-04 | Wave 14 · M14-3 Round 2 RT 机制退化定位 & Phase 1 系统加固（herdr-omp-dispatch · t1g + t1k） | 授权屏蔽箱对比实测 + 纯软件 C++/Deploy/Preflight 加固 | 🟡 Round 2 验证启用 SCHED_FIFO(99) 会抢占同核 USB 线程致退化（14-3B uf 2→24 / 历元 785→38）触发 2 次止损收口；✅ 已改 gnss-tx --realtime 默认关闭、deploy/install.sh 改 restart、bench_preflight.py 增 usb3_5000m 硬阻断（CTest 4/4 / 0 警告，Python 121 passed） |

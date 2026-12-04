@@ -22,7 +22,12 @@ PACKAGE = "io.github.addxemmm.gnsscope"
 ACTIVITY = f"{PACKAGE}/.MainActivity"
 ACTION_START = "io.github.addxemmm.gnsscope.action.START"
 ACTION_STOP = "io.github.addxemmm.gnsscope.action.STOP"
+ACTION_CLEAR_AIDING = "io.github.addxemmm.gnsscope.action.CLEAR_AIDING"
 PHONE_LOGS = "/sdcard/Android/data/io.github.addxemmm.gnsscope/files/logs"
+
+ADR_STATE_VALID = 1
+ADR_STATE_RESET = 2
+ADR_STATE_CYCLE_SLIP = 4
 
 
 def run_adb(serial: str, *args: str, timeout: float = 90.0) -> subprocess.CompletedProcess:
@@ -75,17 +80,44 @@ def _session_tag(path: Path) -> str | None:
     return None
 
 
+def _session_started(path: Path) -> str:
+    """UTC string from the first session_start record, or '' when absent."""
+    try:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            for _ in range(5):
+                line = handle.readline()
+                if not line:
+                    break
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if record.get("type") == "session_start":
+                    return str(record.get("utc") or "")
+    except OSError:
+        return ""
+    return ""
+
+
 def find_session(log_dir: Path, tag: str | None = None) -> Path | None:
-    files = sorted(
-        (path for path in log_dir.rglob("*.ndjson") if path.is_file()),
-        key=lambda path: path.stat().st_mtime,
-        reverse=True,
-    )
+    files = [path for path in log_dir.rglob("*.ndjson") if path.is_file()]
+    if not files:
+        return None
+    # adb pull resets mtimes, so the session_start header decides freshness;
+    # the filename stamp (session_YYYYMMDD_HHMMSS.ndjson) breaks ties.
+    def newest(paths: list[Path]) -> Path:
+        return max(paths, key=lambda path: (_session_started(path), path.name))
+
     if tag:
-        for path in files:
-            if _session_tag(path) == tag:
-                return path
-    return files[0] if files else None
+        matches = [path for path in files if _session_tag(path) == tag]
+        return newest(matches) if matches else None
+    return newest(files)
+
+
+def _number(value: object) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return None
 
 
 def summarize_session(path: Path, min_cn0: float = 38.0) -> dict:
@@ -96,6 +128,9 @@ def summarize_session(path: Path, min_cn0: float = 38.0) -> dict:
     cn0_values: list[float] = []
     systems: dict[str, dict[str, int]] = {}
     eph_systems: set[str] = set()
+    measurement_epochs = 0
+    agc_values: list[float] = []
+    cycle_slips = 0
     first_utc = None
     last_utc = None
     with path.open(encoding="utf-8", errors="replace") as handle:
@@ -103,6 +138,26 @@ def summarize_session(path: Path, min_cn0: float = 38.0) -> dict:
             try:
                 record = json.loads(line)
             except json.JSONDecodeError:
+                continue
+            if record.get("type") == "measurement":
+                measurement_epochs += 1
+                agc = _number(record.get("agc_db"))
+                if agc is not None:
+                    agc_values.append(agc)
+                for sat in record.get("sats") or []:
+                    if not isinstance(sat, dict):
+                        continue
+                    sat_agc = _number(sat.get("agc_db"))
+                    if sat_agc is not None:
+                        agc_values.append(sat_agc)
+                    adr = sat.get("adr_state")
+                    if (
+                        isinstance(adr, int)
+                        and not isinstance(adr, bool)
+                        and adr & ADR_STATE_VALID
+                        and adr & (ADR_STATE_CYCLE_SLIP | ADR_STATE_RESET)
+                    ):
+                        cycle_slips += 1
                 continue
             if record.get("type") != "state":
                 continue
@@ -131,6 +186,7 @@ def summarize_session(path: Path, min_cn0: float = 38.0) -> dict:
                     eph_systems.add(str(sat.get("sys")))
     cn0_median = statistics.median(cn0_values) if cn0_values else None
     cn0_max = max(cn0_values) if cn0_values else None
+    agc_median = statistics.median(agc_values) if agc_values else None
     return {
         "states": states,
         "first_utc": first_utc,
@@ -143,6 +199,11 @@ def summarize_session(path: Path, min_cn0: float = 38.0) -> dict:
         "cn0_median_dbhz": round(cn0_median, 2) if cn0_median is not None else None,
         "cn0_max_dbhz": round(cn0_max, 2) if cn0_max is not None else None,
         "rf_effective": bool(cn0_max is not None and cn0_max >= min_cn0),
+        "measurement_epochs": measurement_epochs,
+        "agc_median_db": round(agc_median, 2) if agc_median is not None else None,
+        "agc_min_db": round(min(agc_values), 2) if agc_values else None,
+        "agc_max_db": round(max(agc_values), 2) if agc_values else None,
+        "cycle_slip_count": cycle_slips,
     }
 
 
@@ -153,13 +214,45 @@ def _one_line(summary: dict) -> str:
         f"{name}={vals.get('used', 0)}/{vals.get('visible', 0)}"
         for name, vals in sorted((summary.get("systems") or {}).items())
     )
-    return (
+    line = (
         f"phone sidecar: rf_effective={summary.get('rf_effective')} "
         f"C/N0 med={summary.get('cn0_median_dbhz')} max={summary.get('cn0_max_dbhz')} "
         f"used={summary.get('used_max')}/{summary.get('visible_max')} "
         f"eph={','.join(summary.get('eph_systems') or []) or '-'} "
         f"[{systems or 'no sats'}]"
     )
+    if summary.get("measurement_epochs"):
+        line += (
+            f" meas={summary['measurement_epochs']}"
+            f" agc={summary.get('agc_median_db')}dB"
+            f" slips={summary.get('cycle_slip_count')}"
+        )
+    return line
+
+
+def _device_has_fix(serial: str, min_used: int = 4) -> bool:
+    """Best-effort peek at the newest device-side session for a usable fix."""
+    listing = run_adb(serial, "shell", "ls", "-t", PHONE_LOGS, timeout=20.0)
+    if listing.returncode != 0:
+        return False
+    names = [
+        name.strip()
+        for name in (listing.stdout or "").splitlines()
+        if name.strip().endswith(".ndjson")
+    ]
+    if not names:
+        return False
+    tail = run_adb(serial, "shell", "tail", "-n", "30", f"{PHONE_LOGS}/{names[0]}", timeout=20.0)
+    if tail.returncode != 0:
+        return False
+    for line in (tail.stdout or "").splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if record.get("type") == "state" and int(record.get("used") or 0) >= min_used:
+            return True
+    return False
 
 
 def snapshot(
@@ -168,11 +261,35 @@ def snapshot(
     tag: str,
     workdir: Path,
     min_cn0: float = 38.0,
+    clear_aiding: bool = False,
+    raw_meas: bool = False,
+    full_fix_timeout: float | None = None,
 ) -> dict:
     run_adb(serial, "shell", "am", "force-stop", PACKAGE, timeout=20.0)
     run_adb(serial, "logcat", "-c", timeout=20.0)
-    started = run_adb(
-        serial,
+    if clear_aiding:
+        cleared = run_adb(
+            serial,
+            "shell",
+            "am",
+            "start",
+            "-W",
+            "-n",
+            ACTIVITY,
+            "-a",
+            ACTION_CLEAR_AIDING,
+            timeout=30.0,
+        )
+        if cleared.returncode != 0:
+            return {
+                "connected": True,
+                "status": "clear_aiding_failed",
+                "serial": serial,
+                "tag": tag,
+                "clear_aiding": True,
+                "error": (cleared.stderr or cleared.stdout).strip()[:300],
+            }
+    start_args = [
         "shell",
         "am",
         "start",
@@ -184,17 +301,36 @@ def snapshot(
         "--es",
         "tag",
         tag,
-        timeout=40.0,
-    )
+    ]
+    if raw_meas:
+        start_args += ["--ez", "raw_meas", "true"]
+    started = run_adb(serial, *start_args, timeout=40.0)
     if started.returncode != 0:
         return {
             "connected": True,
             "status": "start_failed",
             "serial": serial,
             "tag": tag,
+            "clear_aiding": clear_aiding,
+            "raw_meas": raw_meas,
             "error": (started.stderr or started.stdout).strip()[:300],
         }
-    time.sleep(max(0.0, seconds))
+    started_at = time.monotonic()
+    min_end = started_at + max(0.0, seconds)
+    end = min_end
+    fix_acquired = False
+    fix_wait_s: float | None = None
+    if full_fix_timeout is not None and full_fix_timeout > 0:
+        end = started_at + max(seconds, full_fix_timeout)
+        poll_end = started_at + full_fix_timeout
+        while time.monotonic() < poll_end:
+            if _device_has_fix(serial):
+                fix_acquired = True
+                fix_wait_s = round(time.monotonic() - started_at, 1)
+                end = max(min_end, time.monotonic() + 2.0)
+                break
+            time.sleep(min(5.0, max(0.0, poll_end - time.monotonic())))
+    time.sleep(max(0.0, end - time.monotonic()))
     run_adb(serial, "shell", "am", "start", "-W", "-n", ACTIVITY, "-a", ACTION_STOP, timeout=30.0)
     time.sleep(1.5)
     shutil.rmtree(workdir, ignore_errors=True)
@@ -207,6 +343,8 @@ def snapshot(
             "status": "no_session",
             "serial": serial,
             "tag": tag,
+            "clear_aiding": clear_aiding,
+            "raw_meas": raw_meas,
         }
     summary = summarize_session(session, min_cn0=min_cn0)
     summary.update(
@@ -217,6 +355,11 @@ def snapshot(
             "tag": tag,
             "session": session.name,
             "seconds": seconds,
+            "clear_aiding": clear_aiding,
+            "raw_meas": raw_meas,
+            "full_fix_timeout": full_fix_timeout,
+            "fix_acquired": fix_acquired,
+            "fix_wait_s": fix_wait_s,
             "collected_at": datetime.now(UTC).isoformat(),
         }
     )
@@ -233,6 +376,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--interval", type=float, default=30.0)
     parser.add_argument("--count", type=int, default=1, help="number of snapshots")
     parser.add_argument("--min-cn0", type=float, default=38.0)
+    parser.add_argument("--tag", help="session tag passed to ACTION_START")
+    parser.add_argument(
+        "--clear-aiding",
+        action="store_true",
+        help="send ACTION_CLEAR_AIDING (gps delete_aiding_data) before starting",
+    )
+    parser.add_argument(
+        "--raw-meas",
+        action="store_true",
+        help="pass --ez raw_meas true so GnssMeasurement NDJSON is recorded",
+    )
+    parser.add_argument(
+        "--full-fix-timeout",
+        type=float,
+        default=None,
+        help="keep capturing until a 3D fix appears, at most this many seconds",
+    )
     parser.add_argument("--json-out", type=Path)
     parser.add_argument("--out-dir", type=Path, help="keep pulled NDJSON here")
     parser.add_argument("--log", type=Path, help="summarize an existing pulled log dir")
@@ -279,13 +439,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         while count < 0 or index < count:
             stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-            tag = f"sidecar_{stamp}_{index:02d}"
+            if args.tag:
+                tag = args.tag if count == 1 else f"{args.tag}_{index}"
+            else:
+                tag = f"sidecar_{stamp}_{index:02d}"
             payload = snapshot(
                 serial,
                 args.seconds,
                 tag,
                 root / tag,
                 min_cn0=args.min_cn0,
+                clear_aiding=args.clear_aiding,
+                raw_meas=args.raw_meas,
+                full_fix_timeout=args.full_fix_timeout,
             )
             last_payload = payload
             print(_one_line(payload))

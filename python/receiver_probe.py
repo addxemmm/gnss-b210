@@ -421,9 +421,10 @@ def check_antenna(host: str, port: int) -> bool | None:
 
 
 def parse_unicore_diagnostics(text: str) -> dict:
-    """Extract #ANTENNAA, #BESTPOSA, #OBSVMA, and #*EPHEMA summaries."""
+    """Extract #ANTENNAA, #BESTPOSA, #BESTVELA, #OBSVMA, and #*EPHEMA summaries."""
     antenna: list[str] | None = None
     bestpos: dict | None = None
+    bestvel: dict | None = None
     obsvma_max = 0
     ephem_prns: dict[str, set[str]] = {
         "GPS": set(),
@@ -463,6 +464,26 @@ def parse_unicore_diagnostics(text: str) -> dict:
                 "svs": int(svs) if svs is not None else None,
                 "soln_svs": int(soln_svs) if soln_svs is not None else None,
             }
+        elif tag == "#BESTVELA" and len(fields) >= 7:
+            hor_spd = _float(fields[4])
+            trk_gnd = _float(fields[5])
+            v_e: float | None = None
+            v_n: float | None = None
+            if hor_spd is not None and trk_gnd is not None:
+                track_rad = math.radians(trk_gnd)
+                v_e = hor_spd * math.sin(track_rad)
+                v_n = hor_spd * math.cos(track_rad)
+            bestvel = {
+                "sol_stat": fields[0],
+                "vel_type": fields[1],
+                "latency_s": _float(fields[2]),
+                "age_s": _float(fields[3]),
+                "hor_spd_mps": hor_spd,
+                "trk_gnd_deg": trk_gnd,
+                "vert_spd_mps": _float(fields[6]),
+                "v_e_mps": v_e,
+                "v_n_mps": v_n,
+            }
         elif tag == "#OBSVMA" and fields and fields[0]:
             cnt = _float(fields[0])
             if cnt is not None:
@@ -478,6 +499,7 @@ def parse_unicore_diagnostics(text: str) -> dict:
     return {
         "antenna": antenna,
         "bestpos": bestpos,
+        "bestvel": bestvel,
         "obsvma_max": obsvma_max,
         "ephem_counts": {k: len(v) for k, v in ephem_prns.items()},
     }
@@ -489,6 +511,7 @@ def read_ub482_serial(
     seconds: float,
     cold_reset: bool = False,
     query_ephem: bool = True,
+    query_bestvel: bool = False,
 ) -> tuple[str, float]:
     """Read UB482 NMEA + Unicore ASCII logs from a local serial port."""
     try:
@@ -511,6 +534,8 @@ def read_ub482_serial(
             time.sleep(5.0)
             ser.reset_input_buffer()
             ser.write(b"OBSVMA COM1 1\r\n")
+            if query_bestvel:
+                ser.write(b"BESTVELA COM1 1\r\n")
             ser.flush()
 
         started = time.monotonic()
@@ -531,6 +556,8 @@ def read_ub482_serial(
                 "GLOEPHEMA",
                 "QZSEPHEMA",
             ]
+            if query_bestvel:
+                cmds.insert(2, "BESTVELA")
             for cmd in cmds:
                 ser.write((cmd + "\r\n").encode("ascii"))
                 ser.flush()
@@ -552,6 +579,7 @@ def read_ub482_serial_chunked(
     chunk_s: float = 0.0,
     cold_reset: bool = False,
     query_ephem: bool = True,
+    query_bestvel: bool = False,
 ) -> tuple[str, float]:
     """Read long serial captures in blocks, reopening the port each block.
 
@@ -559,8 +587,9 @@ def read_ub482_serial_chunked(
     keeps each read bounded while preserving a single concatenated log.
     """
     if chunk_s <= 0 or seconds <= chunk_s:
+        extra = {"query_bestvel": True} if query_bestvel else {}
         return read_ub482_serial(
-            port, baud, seconds, cold_reset=cold_reset, query_ephem=query_ephem
+            port, baud, seconds, cold_reset=cold_reset, query_ephem=query_ephem, **extra
         )
     parts: list[str] = []
     total = 0.0
@@ -569,12 +598,14 @@ def read_ub482_serial_chunked(
     while remaining > 0:
         block = min(chunk_s, remaining)
         last = remaining - block <= 1e-6
+        extra = {"query_bestvel": True} if query_bestvel else {}
         text, elapsed = read_ub482_serial(
             port,
             baud,
             block,
             cold_reset=cold_reset and first,
             query_ephem=query_ephem and last,
+            **extra,
         )
         parts.append(text)
         total += elapsed
@@ -667,6 +698,7 @@ def cmd_ub482(args: argparse.Namespace) -> int:
             chunk_s=getattr(args, "serial_chunk_s", 0.0),
             cold_reset=args.cold_reset,
             query_ephem=True,
+            query_bestvel=getattr(args, "bestvel", False),
         )
         summary = summarize_nmea(text, elapsed, date_anchor=date_anchor)
     else:
@@ -699,7 +731,12 @@ def cmd_ub482(args: argparse.Namespace) -> int:
         f"visible={summary.visible}  HDOP={summary.hdop if summary.hdop is not None else '-'}  "
         f"RMC={summary.rmc_status or '-'}"
     )
-    if diag["bestpos"] or diag["obsvma_max"] or any(diag["ephem_counts"].values()):
+    if (
+        diag["bestpos"]
+        or diag.get("bestvel")
+        or diag["obsvma_max"]
+        or any(diag["ephem_counts"].values())
+    ):
         bp = diag["bestpos"]
         bp_str = (
             f"{bp['sol_stat']}/{bp['pos_type']} (svs={bp['svs']}, soln={bp['soln_svs']})"
@@ -708,6 +745,13 @@ def cmd_ub482(args: argparse.Namespace) -> int:
         )
         ep_str = ", ".join(f"{k}={v}" for k, v in diag["ephem_counts"].items())
         print(f"Unicore: BESTPOSA={bp_str}  OBSVMA_max={diag['obsvma_max']}  ephem=[{ep_str}]")
+        bv = diag.get("bestvel")
+        if bv:
+            print(
+                f"BESTVELA: {bv['sol_stat']}/{bv['vel_type']} "
+                f"v_h={_fmt_m(bv['hor_spd_mps'])} m/s trk={_fmt_m(bv['trk_gnd_deg'])} deg "
+                f"v_u={_fmt_m(bv['vert_spd_mps'])} m/s"
+            )
 
     if summary.lat is not None and summary.lon is not None:
         print(
@@ -1704,6 +1748,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="send non-destructive 'reset' over serial before sampling",
     )
     ub.add_argument("--no-antenna", action="store_true", help="skip the ANTENNAA check")
+    ub.add_argument(
+        "--bestvel",
+        action="store_true",
+        help="also request BESTVELA COM1 1 (ENU velocity) during serial captures",
+    )
     ub.add_argument(
         "--require-antenna",
         action="store_true",

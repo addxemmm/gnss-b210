@@ -1,6 +1,7 @@
 //! Signal synthesis: per-millisecond interpolation, NCO, noise, AGC and
 //! quantization, plus the truth/SigMF/manifest side products.
 
+pub mod impairments;
 pub mod output;
 pub mod plan;
 pub mod rng;
@@ -16,6 +17,9 @@ use gnss_core::rinex::RinexNav;
 use gnss_core::time::GpsTime;
 use serde_json::json;
 
+pub use crate::impairments::{
+    ElevCn0Model, Impairments, JammerKind, JammerSpec, MaskSector, MultipathConfig, SvImpairment,
+};
 use crate::plan::{
     build_beidou_b1c_channels, build_beidou_b2a_channels, build_beidou_b2b_channels,
     build_beidou_b2i_channels, build_beidou_channels, build_channels, build_galileo_channels,
@@ -109,6 +113,8 @@ pub struct SimConfig {
     pub tropo_model: TropoModel,
     /// Optional closed-open `[start_s, end_s)` RF outage windows.
     pub outage_windows: Vec<OutageWindow>,
+    /// Optional physical-channel and RF impairments (all off by default).
+    pub impairments: Impairments,
 }
 
 /// Summary of a completed run.
@@ -310,6 +316,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             );
         }
     }
+    cfg.impairments.validate(cfg.sample_rate)?;
     let active_signals: Vec<&str> = [
         (cfg.galileo, "--galileo"),
         (cfg.galileo_e5a, "--galileo-e5a"),
@@ -745,6 +752,15 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         }
     }
 
+    // Optional elevation-dependent C/N0 and azimuth sector masking.  This is a
+    // no-op (and costs nothing) when both are off.
+    let sv_impairments = impairments::apply_channel_impairments(
+        &mut channels,
+        &cfg.impairments,
+        cfg.start.absolute(),
+        &cfg.rx,
+    );
+
     let samples_per_ms = spm_f.round() as u64;
     let total_samples = (cfg.duration * cfg.sample_rate).round() as u64;
     let n_ms = total_samples.div_ceil(samples_per_ms);
@@ -763,7 +779,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
 
     progress("synthesizing IQ", 0.12);
     let iq_path = cfg.out_dir.join("rf.iq");
-    let stats = synth::generate_iq_with_outages_reusing(
+    let stats = synth::generate_iq_with_impairments(
         &iq_path,
         &channels,
         total_samples,
@@ -772,6 +788,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         cfg.agc_target_rms * 10f64.powf(-cfg.digital_atten_db / 20.0),
         &cfg.outage_windows,
         cfg.reuse_out,
+        &cfg.impairments,
         |f| {
             progress("synthesizing IQ", 0.12 + 0.80 * f.clamp(0.0, 1.0));
         },
@@ -821,6 +838,41 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         .unwrap_or(0);
     let (lat, lon, alt) = cfg.rx.start_lla();
     let manifest_iono = params_for_manifest(cfg);
+    let impairment_json = json!({
+        "elev_cn0_model": cfg.impairments.elev_cn0_model.as_str(),
+        "mask_sectors": cfg.impairments.mask_sectors.iter().map(|s| json!({
+            "az1_deg": s.az1_deg,
+            "az2_deg": s.az2_deg,
+            "min_elev_deg": s.min_elev_deg,
+            "wrap_around": s.az1_deg > s.az2_deg
+        })).collect::<Vec<_>>(),
+        "multipath": cfg.impairments.multipath.map(|m| json!({
+            "delay_chips": m.delay_chips,
+            "atten_db": m.atten_db,
+            "dopp_hz": m.dopp_hz,
+            "echo_gain_linear": m.gain_linear()
+        })),
+        "jammers": cfg.impairments.jammers.iter().map(|j| json!({
+            "kind": j.kind.as_str(),
+            "offset_hz": j.offset_hz,
+            "jsr_db": j.jsr_db,
+            "start_s": j.start_s,
+            "end_s": j.end_s
+        })).collect::<Vec<_>>(),
+        "satellites": sv_impairments.iter().map(|s| json!({
+            "system": s.system,
+            "signal": s.signal,
+            "prn": s.prn,
+            "total_ms": s.total_ms,
+            "masked_ms": s.masked_ms,
+            "visible_fraction": if s.total_ms > 0 {
+                (s.total_ms - s.masked_ms) as f64 / s.total_ms as f64
+            } else { 0.0 },
+            "min_elev_deg": s.min_elev_deg,
+            "max_elev_deg": s.max_elev_deg,
+            "mean_gain_db": s.mean_gain_db
+        })).collect::<Vec<_>>()
+    });
     let manifest = json!({
         "schema": "gnss-sim/manifest/v1",
         "generator": {
@@ -929,6 +981,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
                 stats.clipped_samples as f64 / stats.samples as f64
             } else { 0.0 }
         },
+        "impairments": impairment_json,
         "models": {
             "ephemeris": "broadcast (IS-GPS-200 Table 20-IV; GLONASS PZ-90 state vector with RK4)",
             "satellite_clock": "af0/af1/af2 + relativistic + TGD (GPS); -tau_n + gamma*dt (GLONASS)",
@@ -941,7 +994,13 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
                 TropoModel::Off => "none (0 m)",
                 TropoModel::Saastamoinen => "Saastamoinen (standard atmosphere, 70% RH)",
             },
-            "multipath": "none",
+            "multipath": match cfg.impairments.multipath {
+                Some(mp) => format!(
+                    "two-ray specular (delay {:.3} chips, {:.1} dB attenuation, {:.2} Hz echo Doppler)",
+                    mp.delay_chips, mp.atten_db, mp.dopp_hz
+                ),
+                None => "none".to_string(),
+            },
             "data_message": "GPS LNAV subframes 1-3; GPS CNAV MT10/11/30/33 (L5, L2C); GPS CNAV-2 subframes 2-3 (L1C); Galileo I/NAV words 1-6 (E1/E5b); Galileo F/NAV pages 1-6 (E5a); BeiDou D1 subframes 1-3 (B1I/B2I/B3I); BeiDou B-CNAV1 subframes 2-3 with BCH/LDPC/CRC (B1C); BeiDou B-CNAV2 MT10/11/30-34/40 (B2a); BeiDou B-CNAV3 MT10/30/40 (B2b); GLONASS GNAV strings 1-5 (G1/G2, almanac 6-15 zero-filled)"
         }
     });
@@ -1383,6 +1442,7 @@ IGS BROADCAST EPHEMERIS FILE                                COMMENT
             iono_model: gnss_core::atmo::IonoModel::Off,
             tropo_model: gnss_core::atmo::TropoModel::Off,
             outage_windows: Vec::new(),
+            impairments: Impairments::default(),
         };
         let err = run(&cfg, |_, _| {}).unwrap_err();
         assert!(err.to_string().contains("multiple of 1000"));
@@ -2237,6 +2297,7 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
             iono_model: gnss_core::atmo::IonoModel::Off,
             tropo_model: gnss_core::atmo::TropoModel::Off,
             outage_windows: Vec::new(),
+            impairments: Impairments::default(),
         }
     }
 
@@ -2583,5 +2644,525 @@ R01 2024 01 10 23 45 00  .742636620998E-04  .909494701773E-12  .344160000000E+06
 
         let _ = std::fs::remove_dir_all(&out_ref);
         let _ = std::fs::remove_dir_all(&out_cut);
+    }
+
+    // ---------------------------------------------------------------- M15-2
+    fn iq_pairs(path: &Path) -> Vec<(f64, f64)> {
+        let bytes = std::fs::read(path).unwrap();
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| {
+                (
+                    i16::from_le_bytes([c[0], c[1]]) as f64,
+                    i16::from_le_bytes([c[2], c[3]]) as f64,
+                )
+            })
+            .collect()
+    }
+
+    /// Coherent correlation of one millisecond against a delayed replica.
+    #[allow(clippy::needless_range_loop)]
+    fn correlate_shift(
+        samples: &[(f64, f64)],
+        ch: &Channel,
+        step: &crate::plan::MsStep,
+        code_shift_chips: f64,
+        extra_phase: f64,
+        spm: usize,
+    ) -> f64 {
+        let mut re = 0.0f64;
+        let mut im = 0.0f64;
+        for s in 0..spm {
+            let frac = s as f64 / spm as f64;
+            let idx = ((step.code0 - code_shift_chips + step.code_span * frac).floor() as i64)
+                .rem_euclid(ch.code_len as i64) as usize;
+            let ph = step.phase0 + extra_phase + s as f64 * (step.dphase / spm as f64);
+            let (sp, cp) = ph.sin_cos();
+            let (i, q) = samples[s];
+            let derot_re = i * cp + q * sp;
+            let derot_im = q * cp - i * sp;
+            let replica = ch.code[idx] as f64 * step.bit_sign;
+            re += derot_re * replica;
+            im += derot_im * replica;
+        }
+        (re * re + im * im).sqrt()
+    }
+
+    /// Coherent amplitude of a complex tone at `offset_hz` over `n` samples.
+    fn tone_amplitude(
+        samples: &[(f64, f64)],
+        offset_hz: f64,
+        start_sample: usize,
+        n: usize,
+        fs: f64,
+    ) -> f64 {
+        let mut re = 0.0f64;
+        let mut im = 0.0f64;
+        for s in 0..n {
+            let t = (start_sample + s) as f64 / fs;
+            let ph = std::f64::consts::TAU * offset_hz * t;
+            let (sp, cp) = ph.sin_cos();
+            let (i, q) = samples[start_sample + s];
+            re += i * cp + q * sp;
+            im += q * cp - i * sp;
+        }
+        (re * re + im * im).sqrt() / n as f64
+    }
+
+    #[test]
+    fn impairments_off_are_bit_identical_and_keep_manifest_keys() {
+        let (nav, setup) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 2_046_000.0;
+        let duration = 0.004;
+        let channels = build_channels(
+            vec![setup],
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
+        assert!(channels[0].steps.iter().all(|s| s.amp_scale == 1.0));
+
+        let total = (duration * fs).round() as u64;
+        let file_old = std::env::temp_dir().join("gnss_synth_m15_baseline_old.bin");
+        let file_new = std::env::temp_dir().join("gnss_synth_m15_baseline_new.bin");
+        let stats_old =
+            crate::synth::generate_iq(&file_old, &channels, total, fs, 7, 3000.0, |_| {}).unwrap();
+        let stats_new = crate::synth::generate_iq_with_impairments(
+            &file_new,
+            &channels,
+            total,
+            fs,
+            7,
+            3000.0,
+            &[],
+            false,
+            &Impairments::default(),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(&file_old).unwrap(),
+            std::fs::read(&file_new).unwrap()
+        );
+        assert_eq!(stats_old.scale.to_bits(), stats_new.scale.to_bits());
+        assert_eq!(stats_old.max_abs, stats_new.max_abs);
+
+        // A default run still writes every pre-existing manifest key.
+        let out_dir = std::env::temp_dir().join("gnss_synth_m15_manifest_keys");
+        let _ = std::fs::remove_dir_all(&out_dir);
+        let mut cfg = base_cfg(nav, start, "2022-01-01T00:00:00Z", out_dir.clone());
+        cfg.sample_rate = fs;
+        let summary = run(&cfg, |_, _| {}).unwrap();
+        let manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&summary.manifest_path).unwrap())
+                .unwrap();
+        for key in [
+            "schema",
+            "generator",
+            "inputs",
+            "timing",
+            "atmosphere",
+            "satellites",
+            "outputs",
+            "agc",
+            "models",
+            "impairments",
+        ] {
+            assert!(manifest.get(key).is_some(), "missing manifest key {key}");
+        }
+        assert_eq!(manifest["impairments"]["elev_cn0_model"], "off");
+        assert_eq!(
+            manifest["impairments"]["multipath"],
+            serde_json::Value::Null
+        );
+        assert_eq!(
+            manifest["impairments"]["jammers"].as_array().unwrap().len(),
+            0
+        );
+        let _ = std::fs::remove_dir_all(&out_dir);
+        let _ = std::fs::remove_file(&file_old);
+        let _ = std::fs::remove_file(&file_new);
+    }
+
+    #[test]
+    fn hemisphere_gain_is_applied_per_millisecond() {
+        let (nav, setup) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let mut channels = build_channels(
+            vec![setup],
+            &nav,
+            start,
+            &path,
+            0.002,
+            2_046_000.0,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
+        let el = channels[0].setup.el;
+        let imp = Impairments {
+            elev_cn0_model: ElevCn0Model::Hemisphere,
+            ..Impairments::default()
+        };
+        let report = crate::impairments::apply_channel_impairments(
+            &mut channels,
+            &imp,
+            start.absolute(),
+            &path,
+        );
+        let expected = ElevCn0Model::Hemisphere.gain_linear(el);
+        assert!(expected < 1.0);
+        assert!(channels[0]
+            .steps
+            .iter()
+            .all(|s| (s.amp_scale - expected as f32).abs() < 1e-7));
+        assert_eq!(report.len(), 1);
+        assert_eq!(report[0].masked_ms, 0);
+        let mean_db = report[0].mean_gain_db.unwrap();
+        assert!((mean_db - 20.0 * expected.log10()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn mask_sector_zeroes_iq_and_is_recorded_in_manifest() {
+        let (nav, _) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let out_dir = std::env::temp_dir().join("gnss_synth_m15_mask");
+        let _ = std::fs::remove_dir_all(&out_dir);
+        let mut cfg = base_cfg(nav, start, "2022-01-01T00:00:00Z", out_dir.clone());
+        cfg.impairments.mask_sectors = vec![
+            MaskSector::parse("330:30:90").unwrap(),
+            MaskSector::parse("30:330:90").unwrap(),
+        ];
+        let summary = run(&cfg, |_, _| {}).unwrap();
+        let manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&summary.manifest_path).unwrap())
+                .unwrap();
+        let imp = &manifest["impairments"];
+        assert_eq!(imp["mask_sectors"].as_array().unwrap().len(), 2);
+        assert_eq!(imp["mask_sectors"][0]["wrap_around"], true);
+        assert_eq!(imp["mask_sectors"][1]["wrap_around"], false);
+        let svs = imp["satellites"].as_array().unwrap();
+        assert_eq!(svs.len(), 1);
+        assert_eq!(svs[0]["total_ms"], 10);
+        assert_eq!(svs[0]["masked_ms"], 10);
+        assert_eq!(svs[0]["visible_fraction"], 0.0);
+        assert_eq!(svs[0]["mean_gain_db"], serde_json::Value::Null);
+
+        // Signal components are fully masked; only thermal noise remains.
+        let pairs = iq_pairs(&summary.iq_path);
+        let rms =
+            (pairs.iter().map(|(i, q)| i * i + q * q).sum::<f64>() / pairs.len() as f64).sqrt();
+        assert!(rms < 6000.0, "masked IQ must be noise only, rms {rms}");
+        let _ = std::fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn two_ray_multipath_adds_a_delayed_correlation_peak() {
+        let (nav, setup) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 2_046_000.0;
+        let duration = 0.002;
+        let channels = build_channels(
+            vec![setup],
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
+        let spm = 2046usize;
+        let total = (duration * fs).round() as u64;
+        let file_base = std::env::temp_dir().join("gnss_synth_m15_mp_base.bin");
+        let file_iso = std::env::temp_dir().join("gnss_synth_m15_mp_iso.bin");
+        let file_short = std::env::temp_dir().join("gnss_synth_m15_mp_short.bin");
+        let base_stats =
+            crate::synth::generate_iq(&file_base, &channels, total, fs, 7, 3000.0, |_| {}).unwrap();
+        let base = iq_pairs(&file_base);
+        let st = &channels[0].steps[0];
+
+        // A 1.5-chip echo is outside the C/A autocorrelation main lobe, so the
+        // delayed replica can be correlated in isolation.
+        let mp_iso = MultipathConfig::parse("1.5:0:0").unwrap();
+        let iso_stats = crate::synth::generate_iq_with_impairments(
+            &file_iso,
+            &channels,
+            total,
+            fs,
+            7,
+            3000.0,
+            &[],
+            false,
+            &Impairments {
+                multipath: Some(mp_iso),
+                ..Impairments::default()
+            },
+            |_| {},
+        )
+        .unwrap();
+        let echoed = iq_pairs(&file_iso);
+        let echo_hyp_base = correlate_shift(
+            &base,
+            &channels[0],
+            st,
+            1.5,
+            std::f64::consts::FRAC_PI_2,
+            spm,
+        );
+        let echo_hyp_mp = correlate_shift(
+            &echoed,
+            &channels[0],
+            st,
+            1.5,
+            std::f64::consts::FRAC_PI_2,
+            spm,
+        );
+        assert!(
+            echo_hyp_mp > 4.0 * echo_hyp_base,
+            "delayed replica missing: echo {echo_hyp_mp} vs baseline {echo_hyp_base}"
+        );
+        // The echo is a full-amplitude delayed copy (0 dB attenuation).
+        let expected_echo = channels[0].amplitude * spm as f64 * iso_stats.scale;
+        assert!(
+            echo_hyp_mp > 0.4 * expected_echo,
+            "echo peak {echo_hyp_mp} vs expected {expected_echo}"
+        );
+        assert_ne!(base, echoed);
+
+        // A 0.5-chip echo overlaps the direct correlation triangle and
+        // measurably distorts the direct peak.
+        let mp_short = MultipathConfig::parse("0.5:0:0").unwrap();
+        let short_stats = crate::synth::generate_iq_with_impairments(
+            &file_short,
+            &channels,
+            total,
+            fs,
+            7,
+            3000.0,
+            &[],
+            false,
+            &Impairments {
+                multipath: Some(mp_short),
+                ..Impairments::default()
+            },
+            |_| {},
+        )
+        .unwrap();
+        let short = iq_pairs(&file_short);
+        let direct_base = correlate_shift(&base, &channels[0], st, 0.0, 0.0, spm);
+        let direct_mp = correlate_shift(&short, &channels[0], st, 0.0, 0.0, spm);
+        assert!(
+            (direct_mp - direct_base).abs() > 0.03 * direct_base,
+            "direct peak not distorted: {direct_mp} vs {direct_base}"
+        );
+        let echo_hyp_short = correlate_shift(
+            &short,
+            &channels[0],
+            st,
+            0.5,
+            std::f64::consts::FRAC_PI_2,
+            spm,
+        );
+        let echo_hyp_short_base = correlate_shift(
+            &base,
+            &channels[0],
+            st,
+            0.5,
+            std::f64::consts::FRAC_PI_2,
+            spm,
+        );
+        assert!(echo_hyp_short > 1.5 * echo_hyp_short_base);
+
+        // Early/late discriminator: the baseline triangle is symmetric while
+        // the in-phase echo pulls the late correlator up, i.e. a measurable
+        // code-phase (pseudorange) bias.
+        let corr = |samples: &[(f64, f64)], shift: f64| {
+            correlate_shift(samples, &channels[0], st, shift, 0.0, spm)
+        };
+        let base_asym = ((corr(&base, -0.5) - corr(&base, 0.5)) / direct_base).abs();
+        let mp_asym = ((corr(&short, -0.5) - corr(&short, 0.5)) / direct_mp).abs();
+        assert!(
+            mp_asym > 3.0 * base_asym + 0.05,
+            "no DLL bias: baseline asymmetry {base_asym:.3}, multipath {mp_asym:.3}"
+        );
+
+        let _ = std::fs::remove_file(&file_base);
+        let _ = std::fs::remove_file(&file_iso);
+        let _ = std::fs::remove_file(&file_short);
+        let _ = (base_stats, short_stats);
+    }
+
+    #[test]
+    fn cw_jammer_peak_jsr_window_and_agc() {
+        let (nav, setup) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 1_023_000.0;
+        let duration = 0.004;
+        let channels = build_channels(
+            vec![setup],
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
+        let total = (duration * fs).round() as u64;
+        let spm = 1023usize;
+        let offset_hz = 100_000.0;
+        let jsr_db = 10.0;
+        let imp = Impairments {
+            jammers: vec![
+                JammerSpec::parse(&format!("cw:{offset_hz}:{jsr_db}:0.001:0.003")).unwrap(),
+            ],
+            ..Impairments::default()
+        };
+        let file = std::env::temp_dir().join("gnss_synth_m15_cw.bin");
+        let stats = crate::synth::generate_iq_with_impairments(
+            &file,
+            &channels,
+            total,
+            fs,
+            7,
+            3000.0,
+            &[],
+            false,
+            &imp,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(stats.clipped_samples, 0, "jammer must not clip int16");
+        let samples = iq_pairs(&file);
+
+        let amp_ms = |ms: usize| tone_amplitude(&samples, offset_hz, ms * spm, spm, fs);
+        let outside = amp_ms(0).max(amp_ms(3));
+        let inside = amp_ms(1).min(amp_ms(2));
+        assert!(
+            inside > 4.0 * outside,
+            "window scoping failed: inside {inside} outside {outside}"
+        );
+
+        // Measured J/S in the float domain: the composite signal power times
+        // the AGC scale^2 is the signal power in LSB.
+        let signal_power: f64 = channels.iter().map(|c| c.amplitude * c.amplitude).sum();
+        let measured_jsr = inside * inside / (signal_power * stats.scale * stats.scale);
+        assert!(
+            (measured_jsr / 10f64.powf(jsr_db / 10.0) - 1.0).abs() < 0.15,
+            "measured J/S {measured_jsr:.3} vs expected {}",
+            10f64.powf(jsr_db / 10.0)
+        );
+        let _ = std::fs::remove_file(&file);
+
+        // A strong CW jammer still fits the AGC budget.
+        let strong = Impairments {
+            jammers: vec![JammerSpec::parse("cw:-200000:20:0:0.004").unwrap()],
+            ..Impairments::default()
+        };
+        let file_strong = std::env::temp_dir().join("gnss_synth_m15_cw_strong.bin");
+        let strong_stats = crate::synth::generate_iq_with_impairments(
+            &file_strong,
+            &channels,
+            total,
+            fs,
+            7,
+            3000.0,
+            &[],
+            false,
+            &strong,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(strong_stats.clipped_samples, 0);
+        let _ = std::fs::remove_file(&file_strong);
+    }
+
+    #[test]
+    fn band_jammer_is_deterministic_and_windowed() {
+        let (nav, setup) = sample_setup();
+        let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let fs = 1_023_000.0;
+        let duration = 0.004;
+        let channels = build_channels(
+            vec![setup],
+            &nav,
+            start,
+            &path,
+            duration,
+            fs,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
+        let total = (duration * fs).round() as u64;
+        let imp = Impairments {
+            jammers: vec![JammerSpec::parse("band:50000:30:0.001:0.003").unwrap()],
+            ..Impairments::default()
+        };
+        let file_a = std::env::temp_dir().join("gnss_synth_m15_band_a.bin");
+        let file_b = std::env::temp_dir().join("gnss_synth_m15_band_b.bin");
+        crate::synth::generate_iq_with_impairments(
+            &file_a,
+            &channels,
+            total,
+            fs,
+            7,
+            3000.0,
+            &[],
+            false,
+            &imp,
+            |_| {},
+        )
+        .unwrap();
+        crate::synth::generate_iq_with_impairments(
+            &file_b,
+            &channels,
+            total,
+            fs,
+            7,
+            3000.0,
+            &[],
+            false,
+            &imp,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(&file_a).unwrap(),
+            std::fs::read(&file_b).unwrap()
+        );
+        let samples = iq_pairs(&file_a);
+        let spm = 1023usize;
+        let power = |ms: usize| {
+            samples[ms * spm..(ms + 1) * spm]
+                .iter()
+                .map(|(i, q)| i * i + q * q)
+                .sum::<f64>()
+                / spm as f64
+        };
+        let outside = power(0).max(power(3));
+        let inside = power(1).min(power(2));
+        assert!(
+            inside > 10.0 * outside,
+            "band jammer window not honoured: inside {inside} outside {outside}"
+        );
+        let _ = std::fs::remove_file(&file_a);
+        let _ = std::fs::remove_file(&file_b);
     }
 }

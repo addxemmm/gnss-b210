@@ -151,6 +151,10 @@ pub struct MsStep {
     pub dphase: f64,
     /// Data/secondary-code polarity: +1 for logical 0, -1 for logical 1.
     pub bit_sign: f64,
+    /// Per-millisecond amplitude scale from the optional elevation/mask
+    /// impairments.  Exactly `1.0` when no impairment is configured, so the
+    /// baseline samples are unaffected.
+    pub amp_scale: f32,
 }
 
 /// A fully planned satellite component.
@@ -2202,10 +2206,30 @@ fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath, n_ms: usiz
                 phase0,
                 dphase,
                 bit_sign,
+                amp_scale: 1.0,
             });
         }
         prev = Some((code_delay, carrier_delay, t_tx));
     }
+}
+
+/// Satellite azimuth/elevation of `channel` at `elapsed_s`, using the same
+/// light-time solution as the per-millisecond planner.
+pub fn satellite_az_el(
+    channel: &Channel,
+    start_abs: f64,
+    path: &RxPath,
+    elapsed_s: f64,
+) -> (f64, f64) {
+    let (lat, lon, alt) = path.lla_at(elapsed_s);
+    let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+    let t_rx = start_abs + elapsed_s;
+    let g = if let Some(geph) = &channel.glonass_eph {
+        solve_glonass_geometry(geph, rx, t_rx, (lat, lon))
+    } else {
+        solve_geometry(&channel.setup.eph, rx, t_rx, (lat, lon))
+    };
+    (g.az, g.el)
 }
 
 /// Pseudorange delay and transmit time for every millisecond boundary.

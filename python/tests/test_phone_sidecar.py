@@ -56,6 +56,189 @@ def test_find_session_prefers_tag(tmp_path: Path) -> None:
     assert phone_sidecar.find_session(tmp_path) in (old, new)
 
 
+def _measurement(agc: float, adr_states: list[int]) -> dict:
+    sats = [
+        {
+            "sys": "GPS",
+            "svid": 10 + index,
+            "freq_hz": 1575420030.0,
+            "cn0": 40.0,
+            "pr_rate": -300.0,
+            "adr_state": adr_state,
+            "agc_db": agc,
+        }
+        for index, adr_state in enumerate(adr_states)
+    ]
+    return {
+        "type": "measurement",
+        "utc": "2026-11-30 05:00:01 UTC",
+        "clock_ns": 123456789,
+        "agc_db": agc,
+        "sats": sats,
+    }
+
+
+def test_summarize_session_parses_measurements(tmp_path: Path) -> None:
+    log = tmp_path / "meas.ndjson"
+    _write_session(
+        log,
+        "meas",
+        [
+            _state(40.0),
+            _measurement(40.0, [1, 8, 5, 3]),
+            _measurement(42.0, [1, 1]),
+            _measurement(44.0, [5]),
+        ],
+    )
+    summary = phone_sidecar.summarize_session(log)
+    assert summary["states"] == 1
+    assert summary["measurement_epochs"] == 3
+    # Five 40 dB values (epoch + 4 sats), three 42 dB, two 44 dB -> median 41.
+    assert summary["agc_median_db"] == pytest.approx(41.0)
+    assert summary["agc_min_db"] == pytest.approx(40.0)
+    assert summary["agc_max_db"] == pytest.approx(44.0)
+    # adr_state 5 (valid+cycle slip) x2 and 3 (valid+reset); 8 is valid-less, 1 is clean.
+    assert summary["cycle_slip_count"] == 3
+
+
+def test_summarize_session_without_measurements_keeps_keys(tmp_path: Path) -> None:
+    log = tmp_path / "state_only.ndjson"
+    _write_session(log, "state", [_state(45.0)])
+    summary = phone_sidecar.summarize_session(log)
+    assert summary["measurement_epochs"] == 0
+    assert summary["agc_median_db"] is None
+    assert summary["agc_min_db"] is None
+    assert summary["agc_max_db"] is None
+    assert summary["cycle_slip_count"] == 0
+
+
+def test_parser_accepts_m16_flags() -> None:
+    args = phone_sidecar.build_parser().parse_args(
+        [
+            "--serial",
+            "e03e3272",
+            "--tag",
+            "m16_1_selftest",
+            "--clear-aiding",
+            "--raw-meas",
+            "--full-fix-timeout",
+            "180",
+            "--seconds",
+            "10",
+        ]
+    )
+    assert args.tag == "m16_1_selftest"
+    assert args.clear_aiding is True
+    assert args.raw_meas is True
+    assert args.full_fix_timeout == 180.0
+    assert args.seconds == 10.0
+
+
+def test_parser_defaults_keep_backward_compatibility() -> None:
+    args = phone_sidecar.build_parser().parse_args([])
+    assert args.tag is None
+    assert args.clear_aiding is False
+    assert args.raw_meas is False
+    assert args.full_fix_timeout is None
+    assert args.seconds == 15.0
+
+
+def test_snapshot_sends_clear_aiding_before_start(tmp_path: Path, monkeypatch) -> None:
+    class Ok:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(serial: str, *args: str, **kwargs):
+        calls.append(args)
+        return Ok()
+
+    monkeypatch.setattr(phone_sidecar, "run_adb", fake_run)
+    monkeypatch.setattr(phone_sidecar.time, "sleep", lambda _seconds: None)
+    payload = phone_sidecar.snapshot(
+        "e03e3272",
+        0.0,
+        "m16_1_selftest",
+        tmp_path / "pull",
+        clear_aiding=True,
+        raw_meas=True,
+    )
+    actions = [args[args.index("-a") + 1] for args in calls if "-a" in args]
+    assert actions.index(phone_sidecar.ACTION_CLEAR_AIDING) < actions.index(
+        phone_sidecar.ACTION_START
+    )
+    start_args = next(args for args in calls if phone_sidecar.ACTION_START in args)
+    assert list(start_args[start_args.index("--ez") : start_args.index("--ez") + 3]) == [
+        "--ez",
+        "raw_meas",
+        "true",
+    ]
+    assert payload["clear_aiding"] is True
+    assert payload["raw_meas"] is True
+    assert payload["status"] == "no_session"
+
+
+def test_main_uses_exact_tag_for_single_snapshot(tmp_path: Path, monkeypatch) -> None:
+    tags: list[str] = []
+
+    def fake_snapshot(serial, seconds, tag, workdir, **kwargs):
+        tags.append(tag)
+        return {"connected": True, "status": "ok", "tag": tag}
+
+    monkeypatch.setattr(phone_sidecar, "detect_serial", lambda explicit=None: "e03e3272")
+    monkeypatch.setattr(phone_sidecar, "snapshot", fake_snapshot)
+    rc = phone_sidecar.main(["--tag", "solo", "--out-dir", str(tmp_path)])
+    assert rc == 0
+    assert tags == ["solo"]
+
+
+def test_main_indexes_explicit_tag_for_multiple_snapshots(tmp_path: Path, monkeypatch) -> None:
+    tags: list[str] = []
+
+    def fake_snapshot(serial, seconds, tag, workdir, **kwargs):
+        tags.append(tag)
+        return {"connected": True, "status": "ok", "tag": tag}
+
+    monkeypatch.setattr(phone_sidecar, "detect_serial", lambda explicit=None: "e03e3272")
+    monkeypatch.setattr(phone_sidecar, "snapshot", fake_snapshot)
+    monkeypatch.setattr(phone_sidecar.time, "sleep", lambda _seconds: None)
+    rc = phone_sidecar.main(["--tag", "multi", "--count", "2", "--out-dir", str(tmp_path)])
+    assert rc == 0
+    assert tags == ["multi_0", "multi_1"]
+
+
+def test_find_session_prefers_newest_tagged_session(tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+
+    older = tmp_path / "session_20261204_155218.ndjson"
+    newer = tmp_path / "session_20261204_155333.ndjson"
+    older.write_text(
+        json.dumps(
+            {"type": "session_start", "tag": "m16_1_selftest", "utc": "2026-12-04 07:52:18 UTC"}
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    newer.write_text(
+        json.dumps(
+            {"type": "session_start", "tag": "m16_1_selftest", "utc": "2026-12-04 07:53:33 UTC"}
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    # Simulate adb pull giving both files the same transfer mtime.
+    stamp = datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc).timestamp()
+    import os
+
+    os.utime(older, (stamp, stamp))
+    os.utime(newer, (stamp, stamp))
+    assert phone_sidecar.find_session(tmp_path, "m16_1_selftest") == newer
+    assert phone_sidecar.find_session(tmp_path) == newer
+    assert phone_sidecar.find_session(tmp_path, "missing") is None
+
+
 def test_no_device_is_not_an_error(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(phone_sidecar, "detect_serial", lambda explicit=None: None)
     report = tmp_path / "sidecar.json"

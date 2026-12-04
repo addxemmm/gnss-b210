@@ -153,16 +153,17 @@ python python\receiver_probe.py ub482 --replay out\ub482_dyn\tunnel.nmea `
 - 动态验收统一 `loop=true` 并确认 `/quick/status` 的 `stream_storage == "shm"`、结束后 `tx.log underflows == 0`。
 - 长时串口采集用 `--serial-chunk-s 240`（自动分段重开 Prolific 端口），避免 ~300 s 级阻塞。
 
-### 3.6 Mi 10 轻量旁路（`python/phone_sidecar.py`）
+### 3.6 Mi 10 轻量旁路与 `GNSScope 1.3.0`（`python/phone_sidecar.py`）
 
 ```powershell
 # 不 reboot、不需要 truth.csv；手机离线时返回 connected=false 且退出 0
 python python\phone_sidecar.py --seconds 15 --json-out out\sidecar.json
+python python\phone_sidecar.py --tag m16_3_wb --clear-aiding --raw-meas --seconds 180 --full-fix-timeout 180
 python python\phone_sidecar.py --watch --interval 30
 python python\phone_sidecar.py --log out\phone_wave6\b1i_tunnel   # 离线汇总已拉取日志
 ```
 
-输出 `rf_effective`、各星座 used/visible、C/N0 中位/最大、已解星历星座。发射轮次中建议在 TX 开始 60 s 后启动 15 s 快照，给手机留出捕获时间。
+- `GNSScope 1.3.0` 新增 `ACTION_CLEAR_AIDING`（调用 `delete_aiding_data` 实现免 `adb reboot` 清辅助）及受 `raw_meas` 开关门控的 `GnssMeasurementsEvent` + AGC NDJSON 采集；`summarize_session()` 自动输出 `rf_effective`、各星座 used/visible、C/N0 中位/最大、已解星历星座以及 `measurement_epochs` / `agc_median_db` / `agc_min_db` / `agc_max_db` / `cycle_slip_count`。发射轮次中建议在 TX 开始 60 s 后启动 15 s 快照（或长时全程开启 `--full-fix-timeout 180`），给手机留出捕获与星历解码时间。
 
 ### 3.7 三维爬坡与宽带合播（Wave 6）
 
@@ -181,6 +182,17 @@ target/release/gnss-sim --rinex nav.rnx --start 2026-11-30T09:00:00Z --duration 
 - **`Multi L1 (GPS+GAL+QZSS)` 地域与判读门禁**：验证 QZSS 合播必须使用亚太场景 **Tokyo (`35.6762, 139.6503, 40`)**（已在 `M9-2a` 静+动双 PASS）；UB482 上 QZSS 仅出现在 `#OBSVMA` / `#GPSEPHEMA` PRN 34–36，不出现在 `$GPGSV`。
 - **三维高程基准与台架恢复（`M9-2` / Wave 9）**：`receiver_probe.py ub482` 已自动用 GGA `geoid_sep` 将正高转为 WGS84 椭球高（`h = H + N`，如东京 `36.83 m`）再对表 `truth.csv`。若 `COM5` 全面静默且 `reset` 无效，须**物理断电重插 UB482**（并检查是否被残留 `ub482_cli_win.py` 占用 TCP 5001），重插后先用 `uhd_find_devices` 确认 B210 `2548123` 在线再起播。
 - 爬坡轮评分额外看 `truth.p95_up_m`；速度 RMSE 采用接收机 1 Hz 区间的 truth 均值，`truth.speed_lag_median_s` 用于诊断走停切换的 RMC 滞后。
+
+### 3.8 UB482 原始观测与速度残差评定（`python/obs_quality.py` & `receiver_probe.py --bestvel`）
+
+```powershell
+# 离线回放已采 .nmea 日志（支持可选 --truth 与 --rinex 计算消钟差伪距/多普勒残差与 ENU 速度残差）
+python python\obs_quality.py --replay out\omp\m14_3b_ub482.nmea --json-out out\obs_quality.json
+python python\obs_quality.py --replay out\ub482.nmea --truth out\truth.csv --rinex nav.rnx --json-out out\obs_quality.json
+```
+
+- `obs_quality.py` 解析 Unicore `#OBSVMA`（按 ASCII 32-bit CRC 校验、`FINE` 周秒对齐合并、解调信号位/周跳与码-载波一致性 RMS）与 `#BESTVELA`（ENU 三维速度并与 `truth.csv` 中心差分对比 `v_h_rms_mps`/`v_3d_rms_mps`），配合 `--truth` + `--rinex` 扣除接收机每历元钟差/钟漂与每星常数偏置后评定伪距残差 RMS（目标 `< 1.0 m`）与多普勒/伪距率残差 RMS（目标 `< 0.1 m/s`）。
+- `receiver_probe.py ub482` 新增 opt-in `--bestvel` 参数下发 `BESTVELA COM1 1` 并写入 `parse_unicore_diagnostics()` 的 `bestvel` 摘要字段（不传该参数时行为与历史版本完全兼容）。
 
 ---
 

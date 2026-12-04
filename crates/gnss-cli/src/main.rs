@@ -11,7 +11,7 @@ use gnss_core::atmo::{IonoModel, TropoModel};
 use gnss_core::rinex::RinexNav;
 use gnss_core::time::{format_utc, utc_str_to_gps};
 use gnss_synth::trajectory::RxPath;
-use gnss_synth::SimConfig;
+use gnss_synth::{ElevCn0Model, Impairments, JammerSpec, MaskSector, MultipathConfig, SimConfig};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 enum IonoChoice {
@@ -41,6 +41,22 @@ impl From<TropoChoice> for TropoModel {
         match value {
             TropoChoice::Off => TropoModel::Off,
             TropoChoice::Saastamoinen => TropoModel::Saastamoinen,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum ElevCn0Choice {
+    #[default]
+    Off,
+    Hemisphere,
+}
+
+impl From<ElevCn0Choice> for ElevCn0Model {
+    fn from(value: ElevCn0Choice) -> Self {
+        match value {
+            ElevCn0Choice::Off => ElevCn0Model::Off,
+            ElevCn0Choice::Hemisphere => ElevCn0Model::Hemisphere,
         }
     }
 }
@@ -237,6 +253,22 @@ struct Args {
     /// Repeatable closed-open RF outage window `START_S:END_S` (noise continues)
     #[arg(long = "outage", value_name = "START_S:END_S")]
     outage: Vec<String>,
+
+    /// Elevation-dependent C/N0 model (default off keeps the baseline signal)
+    #[arg(long = "elev-cn0-model", value_enum, default_value = "off")]
+    elev_cn0_model: ElevCn0Choice,
+
+    /// Repeatable azimuth sector mask `AZ1:AZ2:MIN_ELEV_DEG` (supports wrap)
+    #[arg(long = "mask-sector", value_name = "AZ1:AZ2:MIN_ELEV_DEG")]
+    mask_sector: Vec<String>,
+
+    /// Two-ray specular multipath `DELAY_CHIPS:ATTEN_DB:DOPP_HZ`
+    #[arg(long, value_name = "DELAY_CHIPS:ATTEN_DB:DOPP_HZ")]
+    multipath: Option<String>,
+
+    /// Repeatable jammer `cw|band:OFFSET_HZ:JSR_DB:START_S:END_S`
+    #[arg(long = "jammer", value_name = "cw|band:OFFSET_HZ:JSR_DB:START_S:END_S")]
+    jammer: Vec<String>,
 }
 
 fn parse_outage_window(spec: &str) -> Result<gnss_synth::OutageWindow> {
@@ -255,6 +287,31 @@ fn parse_outage_window(spec: &str) -> Result<gnss_synth::OutageWindow> {
         bail!("invalid --outage '{spec}': require 0 <= start < end");
     }
     Ok(gnss_synth::OutageWindow { start_s, end_s })
+}
+
+/// Parse every impairment option into the synthesizer configuration.
+fn parse_impairments(args: &Args) -> Result<Impairments> {
+    let mask_sectors = args
+        .mask_sector
+        .iter()
+        .map(|spec| MaskSector::parse(spec))
+        .collect::<Result<Vec<_>>>()?;
+    let multipath = args
+        .multipath
+        .as_deref()
+        .map(MultipathConfig::parse)
+        .transpose()?;
+    let jammers = args
+        .jammer
+        .iter()
+        .map(|spec| JammerSpec::parse(spec))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Impairments {
+        elev_cn0_model: args.elev_cn0_model.into(),
+        mask_sectors,
+        multipath,
+        jammers,
+    })
 }
 
 /// Reject unsupported multi-system combinations before any generation starts.
@@ -302,6 +359,8 @@ fn validate_selection(args: &Args) -> Result<()> {
     for spec in &args.outage {
         parse_outage_window(spec)?;
     }
+    let impairments = parse_impairments(args)?;
+    impairments.validate(args.fs)?;
     Ok(())
 }
 
@@ -555,6 +614,7 @@ fn main() -> Result<()> {
         iono_model: args.iono.into(),
         tropo_model: args.tropo.into(),
         outage_windows,
+        impairments: parse_impairments(&args)?,
     };
 
     let mut last_bucket = -1i32;
@@ -672,6 +732,7 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gnss_synth::JammerKind;
 
     fn args(extra: &[&str]) -> Args {
         let mut argv = vec![
@@ -1051,5 +1112,70 @@ mod tests {
         assert!(validate_selection(&args(&["--outage", "90:90"])).is_err());
         assert!(parse_outage_window("-1:5").is_err());
         assert!(validate_selection(&args(&["--outage", "bad"])).is_err());
+    }
+
+    #[test]
+    fn impairment_options_parse_and_validate() {
+        // Defaults keep the baseline path.
+        let default_imp = parse_impairments(&args(&[])).unwrap();
+        assert!(default_imp.is_off());
+        assert_eq!(default_imp.elev_cn0_model, ElevCn0Model::Off);
+
+        let a = args(&["--elev-cn0-model", "hemisphere"]);
+        assert_eq!(a.elev_cn0_model, ElevCn0Choice::Hemisphere);
+        assert!(validate_selection(&a).is_ok());
+        assert_eq!(
+            parse_impairments(&a).unwrap().elev_cn0_model,
+            ElevCn0Model::Hemisphere
+        );
+
+        let a = args(&["--mask-sector", "330:30:40", "--mask-sector", "0:90:10"]);
+        assert!(validate_selection(&a).is_ok());
+        let imp = parse_impairments(&a).unwrap();
+        assert_eq!(imp.mask_sectors.len(), 2);
+        assert!(imp.mask_sectors[0].contains_az(350.0));
+        assert!(imp.mask_sectors[0].contains_az(10.0));
+
+        let a = args(&["--multipath", "1.5:6:0.5"]);
+        assert!(validate_selection(&a).is_ok());
+        let mp = parse_impairments(&a).unwrap().multipath.unwrap();
+        assert_eq!(mp.delay_chips, 1.5);
+        assert_eq!(mp.atten_db, 6.0);
+        assert_eq!(mp.dopp_hz, 0.5);
+
+        let a = args(&[
+            "--jammer",
+            "cw:100000:20:2:6",
+            "--jammer",
+            "band:-50000:10:0:1",
+        ]);
+        assert!(validate_selection(&a).is_ok());
+        let imp = parse_impairments(&a).unwrap();
+        assert_eq!(imp.jammers.len(), 2);
+        assert_eq!(imp.jammers[0].kind, JammerKind::Cw);
+        assert_eq!(imp.jammers[1].kind, JammerKind::Band);
+        assert!(imp.jammers[0].active_at(3.0));
+        assert!(!imp.jammers[0].active_at(6.0));
+
+        // Invalid values are rejected before generation starts.
+        assert!(validate_selection(&args(&["--mask-sector", "0:10"])).is_err());
+        assert!(validate_selection(&args(&["--mask-sector", "0:361:5"])).is_err());
+        assert!(validate_selection(&args(&["--mask-sector", "0:10:91"])).is_err());
+        assert!(validate_selection(&args(&["--multipath", "0:6:0"])).is_err());
+        assert!(validate_selection(&args(&["--multipath", "1:-6:0"])).is_err());
+        assert!(validate_selection(&args(&["--jammer", "cw:0:10:5:5"])).is_err());
+        assert!(validate_selection(&args(&["--jammer", "bogus:0:10:0:5"])).is_err());
+        // 3 MHz is outside the default 5 Msps Nyquist band.
+        assert!(validate_selection(&args(&["--jammer", "cw:3000000:10:0:5"])).is_err());
+        assert!(Args::try_parse_from([
+            "gnss-sim",
+            "--rinex",
+            "nav.rnx",
+            "--start",
+            "2026-11-25T20:05:00Z",
+            "--elev-cn0-model",
+            "bogus"
+        ])
+        .is_err());
     }
 }

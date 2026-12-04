@@ -21,6 +21,7 @@ use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
 use anyhow::{anyhow, Context, Result};
 use gnss_core::galileo::{E1_ALPHA, E1_BETA};
 
+use crate::impairments::{Impairments, JammerKind, JammerSpec};
 use crate::plan::{Channel, MsStep, Subcarrier};
 use crate::rng::Rng;
 
@@ -206,16 +207,166 @@ fn accumulate_channel<F>(
     }
 }
 
+/// Accumulate one millisecond of `ch` using its configured modulation.
+///
+/// Dispatching by subcarrier/gating outside [`accumulate_channel`] lets the
+/// compiler monomorphize each modulation into the tight incremental loop.
+#[inline(always)]
+fn accumulate_modulated(
+    ib: &mut [f32],
+    qb: &mut [f32],
+    ch: &Channel,
+    step: &MsStep,
+    amplitude: f32,
+    inv_spm: f64,
+) {
+    let code = &ch.code[..ch.code_len];
+    match (ch.subcarrier, ch.data_chip_parity) {
+        // Some signals (L2C) carry data on one chip parity only; the
+        // other slots stay data-free.
+        (Subcarrier::None, Some(parity)) => {
+            let sign = step.bit_sign as f32;
+            accumulate_channel(ib, qb, code, step, amplitude, inv_spm, |idx, _, base| {
+                let v = if (idx as u8 & 1) == parity {
+                    base
+                } else {
+                    base * sign
+                };
+                (v, 0.0)
+            });
+        }
+        (Subcarrier::None, None) => {
+            accumulate_channel(ib, qb, code, step, amplitude, inv_spm, |_, _, base| {
+                (base, 0.0)
+            });
+        }
+        // Sub-carriers stay locked to the continuous code chip grid
+        // rather than resetting at millisecond boundaries.
+        (Subcarrier::Boc11, _) => {
+            accumulate_channel(ib, qb, code, step, amplitude, inv_spm, |_, sub, base| {
+                (base * SUB_BOC11[sub], 0.0)
+            });
+        }
+        (Subcarrier::CbocB, _) => {
+            accumulate_channel(ib, qb, code, step, amplitude, inv_spm, |_, sub, base| {
+                (base * SUB_CBOC_B[sub], 0.0)
+            });
+        }
+        (Subcarrier::CbocC, _) => {
+            accumulate_channel(ib, qb, code, step, amplitude, inv_spm, |_, sub, base| {
+                (base * SUB_CBOC_C[sub], 0.0)
+            });
+        }
+        (Subcarrier::Tmboc, _) => {
+            // TMBOC(6,1,4/33): BOC(6,1) on chips 0, 4, 6 and 29 of
+            // every 33-chip block, BOC(1,1) elsewhere.
+            accumulate_channel(ib, qb, code, step, amplitude, inv_spm, |idx, sub, base| {
+                let table = if matches!(idx % 33, 0 | 4 | 6 | 29) {
+                    &SUB_BOC61
+                } else {
+                    &SUB_BOC11
+                };
+                (base * table[sub], 0.0)
+            });
+        }
+        (Subcarrier::Qmboc, _) => {
+            // QMBOC is complex: BOC(6,1) sits in quadrature with
+            // BOC(1,1), matching ICD eq. (4-11).
+            accumulate_channel(ib, qb, code, step, amplitude, inv_spm, |_, sub, base| {
+                (base * SUB_QMBOC_I[sub], base * SUB_QMBOC_Q[sub])
+            });
+        }
+    }
+}
+
+/// Inject all jammers active in this millisecond into `(ib, qb)`.
+///
+/// CW tones and band noise derive their phase from the absolute sample time, so
+/// the result is independent of block and millisecond partitioning.  The noise
+/// stream has its own seed, leaving the thermal-noise stream bit-identical.
+fn inject_jammers(
+    ib: &mut [f32],
+    qb: &mut [f32],
+    jammers: &[JammerSpec],
+    signal_power: f64,
+    global_start_sample: u64,
+    sample_rate: f64,
+    seed: u64,
+) {
+    let n = ib.len();
+    if jammers.is_empty() || n == 0 {
+        return;
+    }
+    let t0 = global_start_sample as f64 / sample_rate;
+    let t_end = (global_start_sample + n as u64) as f64 / sample_rate;
+    let mut rng = Rng::new(
+        seed ^ 0x4A41_4D4D_4552_0001 ^ global_start_sample.wrapping_mul(0x9E37_79B9_7F4A_7C15),
+    );
+    for spec in jammers {
+        if spec.start_s >= t_end || spec.end_s <= t0 {
+            continue;
+        }
+        let power = spec.complex_power(signal_power);
+        if !power.is_finite() || power <= 0.0 {
+            continue;
+        }
+        let dphi = std::f64::consts::TAU * spec.offset_hz / sample_rate;
+        let (sd, cd) = dphi.sin_cos();
+        // (sin, cos) at the start of the millisecond.  The absolute start time
+        // keeps the phase continuous across milliseconds and blocks.
+        let (mut sr, mut cr) = (std::f64::consts::TAU * spec.offset_hz * t0).sin_cos();
+        let whole_ms = spec.start_s <= t0 && spec.end_s >= t_end;
+        match spec.kind {
+            JammerKind::Cw => {
+                let amp = power.sqrt() as f32;
+                for s in 0..n {
+                    let active = whole_ms
+                        || spec.active_at((global_start_sample + s as u64) as f64 / sample_rate);
+                    if active {
+                        ib[s] += amp * cr as f32;
+                        qb[s] += amp * sr as f32;
+                    }
+                    let next_cos = cr * cd - sr * sd;
+                    sr = sr * cd + cr * sd;
+                    cr = next_cos;
+                }
+            }
+            JammerKind::Band => {
+                // Complex AWGN with per-component sigma^2 = P/2, so the total
+                // complex power is P.  A complex rotation by offset_hz shifts
+                // the (wideband) noise around that frequency.
+                let sigma = (power / 2.0).sqrt() as f32;
+                for s in 0..n {
+                    let (ni, nq) = rng.gaussian_pair();
+                    let active = whole_ms
+                        || spec.active_at((global_start_sample + s as u64) as f64 / sample_rate);
+                    if active {
+                        let (fr, fi) = (ni as f32, nq as f32);
+                        ib[s] += sigma * (fr * cr as f32 - fi * sr as f32);
+                        qb[s] += sigma * (fr * sr as f32 + fi * cr as f32);
+                    }
+                    let next_cos = cr * cd - sr * sd;
+                    sr = sr * cd + cr * sd;
+                    cr = next_cos;
+                }
+            }
+        }
+    }
+}
+
 /// Render one block of milliseconds into `scratch`, returning its statistics.
 #[allow(clippy::too_many_arguments)]
 fn render_block(
     channels: &[Channel],
     block_index: usize,
     samples_per_ms: usize,
+    sample_rate: f64,
     total_samples: u64,
     seed: u64,
     scale: f32,
     outage_windows: &[OutageWindow],
+    impairments: &Impairments,
+    signal_power: f64,
     scratch: &mut Scratch,
 ) -> Result<()> {
     let block_samples_total = (BLOCK_MS * samples_per_ms) as u64;
@@ -255,74 +406,50 @@ fn render_block(
                     let Some(step) = ch.steps.get(k) else {
                         continue;
                     };
-                    let code = &ch.code[..ch.code_len];
-                    let amp = ch.amplitude as f32;
-                    match (ch.subcarrier, ch.data_chip_parity) {
-                        // Some signals (L2C) carry data on one chip parity only; the
-                        // other slots stay data-free.
-                        (Subcarrier::None, Some(parity)) => {
-                            let sign = step.bit_sign as f32;
-                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |idx, _, base| {
-                                let v = if (idx as u8 & 1) == parity {
-                                    base
-                                } else {
-                                    base * sign
-                                };
-                                (v, 0.0)
-                            });
-                        }
-                        (Subcarrier::None, None) => {
-                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, _, base| {
-                                (base, 0.0)
-                            });
-                        }
-                        // Sub-carriers stay locked to the continuous code chip grid
-                        // rather than resetting at millisecond boundaries.
-                        (Subcarrier::Boc11, _) => {
-                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, sub, base| {
-                                (base * SUB_BOC11[sub], 0.0)
-                            });
-                        }
-                        (Subcarrier::CbocB, _) => {
-                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, sub, base| {
-                                (base * SUB_CBOC_B[sub], 0.0)
-                            });
-                        }
-                        (Subcarrier::CbocC, _) => {
-                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, sub, base| {
-                                (base * SUB_CBOC_C[sub], 0.0)
-                            });
-                        }
-                        (Subcarrier::Tmboc, _) => {
-                            // TMBOC(6,1,4/33): BOC(6,1) on chips 0, 4, 6 and 29 of
-                            // every 33-chip block, BOC(1,1) elsewhere.
-                            accumulate_channel(
-                                ib,
-                                qb,
-                                code,
-                                step,
-                                amp,
-                                inv_spm,
-                                |idx, sub, base| {
-                                    let table = if matches!(idx % 33, 0 | 4 | 6 | 29) {
-                                        &SUB_BOC61
-                                    } else {
-                                        &SUB_BOC11
-                                    };
-                                    (base * table[sub], 0.0)
-                                },
-                            );
-                        }
-                        (Subcarrier::Qmboc, _) => {
-                            // QMBOC is complex: BOC(6,1) sits in quadrature with
-                            // BOC(1,1), matching ICD eq. (4-11).
-                            accumulate_channel(ib, qb, code, step, amp, inv_spm, |_, sub, base| {
-                                (base * SUB_QMBOC_I[sub], base * SUB_QMBOC_Q[sub])
-                            });
+                    // `amp_scale` is exactly 1.0 unless an elevation/mask
+                    // impairment was applied, so the baseline float path is
+                    // unchanged (multiplying by 1.0 is exact).
+                    let amp = if step.amp_scale == 1.0 {
+                        ch.amplitude as f32
+                    } else {
+                        (ch.amplitude * step.amp_scale as f64) as f32
+                    };
+                    if amp == 0.0 {
+                        continue;
+                    }
+                    accumulate_modulated(ib, qb, ch, step, amp, inv_spm);
+
+                    if let Some(mp) = impairments.multipath {
+                        let echo_amp =
+                            (ch.amplitude * mp.gain_linear() * step.amp_scale as f64) as f32;
+                        if echo_amp > 0.0 {
+                            // Delayed, attenuated and slowly drifting replica.
+                            // The code phase is shifted back by the echo delay
+                            // (the echo arrives later) while the chip advance is
+                            // unchanged; the extra Doppler rides on `dphase`.
+                            let mut echo = *step;
+                            echo.code0 =
+                                (step.code0 - mp.delay_chips).rem_euclid(ch.code_len as f64);
+                            echo.dphase = step.dphase + std::f64::consts::TAU * mp.dopp_hz * 1e-3;
+                            echo.phase0 = (step.phase0 + std::f64::consts::FRAC_PI_2)
+                                .rem_euclid(std::f64::consts::TAU);
+                            accumulate_modulated(ib, qb, ch, &echo, echo_amp, inv_spm);
                         }
                     }
                 }
             }
+
+            // Jammers are independent of the outage windows and of the signal
+            // accumulation order: they use their own deterministic streams.
+            inject_jammers(
+                ib,
+                qb,
+                &impairments.jammers,
+                signal_power,
+                first_sample + produced as u64,
+                sample_rate,
+                seed,
+            );
         }
 
         // Independent noise stream per millisecond keeps blocks reproducible.
@@ -391,10 +518,13 @@ fn worker_loop(
     results: Sender<WorkerMsg>,
     channels: &[Channel],
     samples_per_ms: usize,
+    sample_rate: f64,
     total_samples: u64,
     seed: u64,
     scale: f32,
     outage_windows: &[OutageWindow],
+    impairments: &Impairments,
+    signal_power: f64,
     file: &File,
 ) {
     let mut scratch = Scratch::new(samples_per_ms);
@@ -407,10 +537,13 @@ fn worker_loop(
                 channels,
                 block,
                 samples_per_ms,
+                sample_rate,
                 total_samples,
                 seed,
                 scale,
                 outage_windows,
+                impairments,
+                signal_power,
                 &mut scratch,
             )
         }));
@@ -526,6 +659,36 @@ pub fn generate_iq_with_outages_reusing(
     agc_target_rms: f64,
     outage_windows: &[OutageWindow],
     reuse_out: bool,
+    progress: impl FnMut(f64),
+) -> Result<SynthStats> {
+    generate_iq_with_impairments(
+        path,
+        channels,
+        total_samples,
+        sample_rate,
+        seed,
+        agc_target_rms,
+        outage_windows,
+        reuse_out,
+        &Impairments::default(),
+        progress,
+    )
+}
+
+/// Same as [`generate_iq_with_outages_reusing`] plus optional physical-channel
+/// (elevation/mask gains already baked into [`MsStep::amp_scale`]), two-ray
+/// multipath and RF jammer impairments.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_iq_with_impairments(
+    path: &Path,
+    channels: &[Channel],
+    total_samples: u64,
+    sample_rate: f64,
+    seed: u64,
+    agc_target_rms: f64,
+    outage_windows: &[OutageWindow],
+    reuse_out: bool,
+    impairments: &Impairments,
     mut progress: impl FnMut(f64),
 ) -> Result<SynthStats> {
     let samples_per_ms = (sample_rate / 1000.0).round() as usize;
@@ -535,9 +698,20 @@ pub fn generate_iq_with_outages_reusing(
     let n_ms = total_samples.div_ceil(samples_per_ms as u64) as usize;
 
     // Simple AGC: choose one fixed gain so the composite in-phase RMS hits the
-    // target.  Clipping is counted and reported in the manifest.
-    let signal_power: f64 = channels.iter().map(|c| c.amplitude * c.amplitude).sum();
-    let in_phase_var = 1.0 + 0.5 * signal_power;
+    // target.  Clipping is counted and reported in the manifest.  The echo of
+    // the two-ray model and any jammer (worst case: every window open) add to
+    // the power budget so int16 quantization does not saturate.
+    let mut signal_power: f64 = channels.iter().map(|c| c.amplitude * c.amplitude).sum();
+    if let Some(mp) = impairments.multipath {
+        let echo = mp.gain_linear();
+        signal_power *= 1.0 + echo * echo;
+    }
+    let jammer_power = impairments.worst_case_jammer_power(signal_power);
+    let in_phase_var = if jammer_power > 0.0 {
+        1.0 + 0.5 * signal_power + 0.5 * jammer_power
+    } else {
+        1.0 + 0.5 * signal_power
+    };
     let scale = agc_target_rms / in_phase_var.sqrt();
     let noise_rms_lsb = scale;
     let signal_rms_lsb = scale * (0.5 * signal_power).sqrt();
@@ -601,10 +775,13 @@ pub fn generate_iq_with_outages_reusing(
                     results,
                     channels,
                     samples_per_ms,
+                    sample_rate,
                     total_samples,
                     seed,
                     scale as f32,
                     outage_windows,
+                    impairments,
+                    signal_power,
                     file,
                 )
             });

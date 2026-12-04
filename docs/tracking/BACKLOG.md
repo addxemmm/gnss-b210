@@ -48,10 +48,11 @@
 3. **`[M14-3 · P0 · 🟡 PARTIAL 收口 2026-12-04 · 授权屏蔽箱真发 + Phase 1 加固]`** **`25 Msps` 转正突破 + Round 2 RT 退化定位与防呆加固**：`14-3C` 达成 **`25 Msps / MCR 50 MHz` `333.63 s uf=0 / 3D 1.5 m / used=13`**（仅 `OBSVMA_max=14 < 16`）；`14-3B` Round 1 跑满 `1005.97 s / 36 块`（`matched=785 / P95 3.23 m`, `uf=2`）；Round 2 实测揭示仅主发送线程开 `RTPRIO=99` 抢占 USB 线程导致退化（`3B uf 2→24`）。已落地 `gnss-tx --realtime` 默认关闭、`install.sh` 自动 `restart`、`bench_preflight` `usb3_5000m` 硬阻断，待后续有条件开启内核 `isolcpus` 后再追 20.46M `uf==0`。
 4. **`[M15-1 · P1 · ✅ 已完成 2026-12-04 · NO_TX 纯软件 + GNSS-SDR 4/4 PASS]`** **可选 Klobuchar 电离层 + Saastamoinen 对流层物理模型**：新增 `atmo.rs`，`code_delay` 加电离层/对流层、`carrier_delay` 减电离层（默认全 `off` 逐位不变），写入 LNAV SF4 Page 18 与 `manifest.json`；Rust **`300 passed`**，GNSS-SDR 4/4 PASS 且 6 位小数末 10% 3D 收敛至 **`1.57 m` (GPS)** / **`0.63 m` (GAL)**。
 5. **`[Phase 2 / M17-UI · P1 · ✅ 已完成 2026-12-04 · NO_TX]`** **Web UI 专业仪器控制台大改版 & 后端 `M15-1` 透传 / `/bench/skyplot`**：深/浅双主题与等宽遥测字体、顶部硬件安全光带（FPGA/USB3 5000M/shm/Ctrl+Shift+X 急停）、`SkyplotCard` + `RfBandBar`、4 工作区导航 + 8 页 `React.lazy` & `manualChunks` 拆包（`index.js` `2.62 MB → 118.26 kB`）、`RfTunePanel` `M15-1` 控面、`/quick/start` 与 `jobs.py` 透传 `iono_model`/`tropo_model`，以及 `GET /bench/skyplot`；Backend **279 passed** / Web **67 passed**。
-6. **`[M15-2 · P1 · 🟡 Phase 3 · NO_TX → 授权真发]`** **城市峡谷遮蔽、2-Ray 多径与可控 CW/带限干扰注入**（接 `M15-3` UB482 vs Mi 10 损伤对照基准）。
-7. **`[M16 · P1 · 🟡 Phase 3 · NO_TX + ADB + 授权真发]`** **小米 10 (`GNSScope 1.3.0`) + UB482 `#OBSVMA` 原始观测深度适配**（免重启 `CLEAR_AIDING` + `GnssMeasurement`/AGC + `obs_quality.py` + 全双机同步 Fix 与位置牵引）。
-8. **`[M17-2 · P2 · 授权批量真发]`** **`bench_suite.py` 无人值守屏蔽箱回归报告套件**。
-9. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + UM980 / 10 MHz GPSDO / 程控衰减器。
+6. **`[M15-2 · P1 · ✅ 已完成 2026-12-04 · NO_TX]`** **城市峡谷遮蔽、2-Ray 多径与可控干扰注入**：新增 `crates/gnss-synth/src/impairments.rs` 与 `--elev-cn0-model` / `--mask-sector` / `--multipath` / `--jammer`，默认 `off` SHA-256 逐位一致；Rust **`312 passed`**（0 警告），GNSS-SDR 90 s 18 dB 带限干扰窗 A/B 压低 C/N0 至 `36.4 dB-Hz` 且出窗恢复 PASS，`clipped=0`（下一步接 **`M15-3`** 屏蔽箱双机实测）。
+7. **`[M16-1 / M16-2 · P1 · ✅/🟡 收口 2026-12-04 · NO_TX + ADB]`** **小米 10 `GNSScope 1.3.0` + UB482 `#OBSVMA`/`#BESTVELA` 残差工具链**：`GNSScope 1.3.0`（`CLEAR_AIDING` + gated `GnssMeasurementsEvent`/AGC）已签名编译并装入 `e03e3272` 且通过无重启清辅助/tag/`MEASURE status=1` 自检（实机 `measurement`/`agc_db` 待 **`M16-3`** 有信号窗口补采）；`phone_sidecar.py`（13 passed）与 `obs_quality.py` + `receiver_probe --bestvel`（21 passed，Python 合计 **150 passed**）已完成，实测回放 `m14_3b/3c_ub482.nmea` 通过。
+8. **`[M17-1 / M17-2 · P2 · 🟡 Wave 17 下一步 · NO_TX]`** **Web 物理损伤控面、Dual-RX 三曲线叠绘与 `bench_suite.py` 自动回归**：由 3 个并行 `omp` Worker 立即执行。
+9. **`[M15-3 / M16-3 · P1 · ⏳ 待 Wave 17 收口后授权真发]`** **屏蔽箱双机物理损伤对抗基准 + Mi 10 `GNSScope 1.3.0` 宽带全 Fix / 位置牵引实测**。
+10. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + UM980 / 10 MHz GPSDO / 程控衰减器。
 
 #### Wave 13 收口摘要（`M13-1 ✅` · `M13-2 ✅` · `M13-3 🟡 PARTIAL` · `M13-4 ✅` · 基线 `e86b855`）
 
