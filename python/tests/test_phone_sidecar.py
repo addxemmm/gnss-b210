@@ -262,6 +262,139 @@ def test_snapshot_reports_start_failure(tmp_path: Path, monkeypatch) -> None:
     assert "no activity" in payload["error"]
 
 
+class _AdbResult:
+    def __init__(self, returncode: int = 0, stdout: str = "", stderr: str = "") -> None:
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def test_snapshot_pulls_only_the_matching_remote_session(
+    tmp_path: Path, monkeypatch
+) -> None:
+    old_remote = f"{phone_sidecar.PHONE_LOGS}/session_20261218_110000.ndjson"
+    new_remote = f"{phone_sidecar.PHONE_LOGS}/session_20261218_120000.ndjson"
+    list_calls = 0
+    pull_calls: list[tuple[str, ...]] = []
+
+    def fake_run(serial: str, *args: str, **kwargs):
+        nonlocal list_calls
+        if args[:3] == ("shell", "ls", "-t"):
+            list_calls += 1
+            if list_calls == 1:
+                return _AdbResult(stdout=f"{old_remote}\n")
+            return _AdbResult(stdout=f"{new_remote}\n{old_remote}\n")
+        if args[0] == "pull":
+            pull_calls.append(args)
+            target = Path(args[2])
+            _write_session(target, "target_tag", [_state(42.0)])
+            return _AdbResult()
+        return _AdbResult()
+
+    monkeypatch.setattr(phone_sidecar, "run_adb", fake_run)
+    monkeypatch.setattr(phone_sidecar.time, "sleep", lambda _seconds: None)
+    workdir = tmp_path / "pull"
+    payload = phone_sidecar.snapshot("e03e3272", 0.0, "target_tag", workdir)
+    assert payload["status"] == "ok"
+    assert payload["session"] == "session_20261218_120000.ndjson"
+    assert payload["rf_effective"] is True
+    assert len(pull_calls) == 1
+    assert pull_calls[0] == (
+        "pull",
+        new_remote,
+        str(workdir / "session_20261218_120000.ndjson"),
+    )
+
+
+def test_snapshot_checks_session_tags_newest_first(
+    tmp_path: Path, monkeypatch
+) -> None:
+    newest = f"{phone_sidecar.PHONE_LOGS}/session_20261218_120000.ndjson"
+    older = f"{phone_sidecar.PHONE_LOGS}/session_20261218_110000.ndjson"
+    tags_by_name = {
+        "session_20261218_120000.ndjson": "other_tag",
+        "session_20261218_110000.ndjson": "wanted",
+    }
+    pull_calls: list[tuple[str, ...]] = []
+
+    def fake_run(serial: str, *args: str, **kwargs):
+        if args[:3] == ("shell", "ls", "-t"):
+            return _AdbResult(stdout=f"{newest}\n{older}\n")
+        if args[0] == "pull":
+            pull_calls.append(args)
+            remote_name = Path(args[1]).name
+            _write_session(Path(args[2]), tags_by_name[remote_name], [_state(40.0)])
+            return _AdbResult()
+        return _AdbResult()
+
+    monkeypatch.setattr(phone_sidecar, "run_adb", fake_run)
+    monkeypatch.setattr(phone_sidecar.time, "sleep", lambda _seconds: None)
+    payload = phone_sidecar.snapshot("e03e3272", 0.0, "wanted", tmp_path / "pull")
+    assert payload["status"] == "ok"
+    assert payload["session"] == "session_20261218_110000.ndjson"
+    assert [call[1] for call in pull_calls] == [newest, older]
+
+
+def test_snapshot_falls_back_to_full_pull_when_ls_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    pull_calls: list[tuple[str, ...]] = []
+
+    def fake_run(serial: str, *args: str, **kwargs):
+        if args[:3] == ("shell", "ls", "-t"):
+            return _AdbResult(returncode=2, stderr="No such file or directory")
+        if args[0] == "pull":
+            pull_calls.append(args)
+            target_dir = Path(args[2])
+            _write_session(
+                target_dir / "session_20261218_120000.ndjson",
+                "fallback_tag",
+                [_state(44.0)],
+            )
+            return _AdbResult()
+        return _AdbResult()
+
+    monkeypatch.setattr(phone_sidecar, "run_adb", fake_run)
+    monkeypatch.setattr(phone_sidecar.time, "sleep", lambda _seconds: None)
+    workdir = tmp_path / "pull"
+    payload = phone_sidecar.snapshot("e03e3272", 0.0, "fallback_tag", workdir)
+    assert payload["status"] == "ok"
+    assert payload["session"] == "session_20261218_120000.ndjson"
+    assert pull_calls == [("pull", phone_sidecar.PHONE_LOGS, str(workdir))]
+
+
+def test_snapshot_falls_back_to_full_pull_when_target_pull_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    remote = f"{phone_sidecar.PHONE_LOGS}/session_20261218_120000.ndjson"
+    pull_calls: list[tuple[str, ...]] = []
+
+    def fake_run(serial: str, *args: str, **kwargs):
+        if args[:3] == ("shell", "ls", "-t"):
+            return _AdbResult(stdout=f"{remote}\n")
+        if args[0] == "pull":
+            pull_calls.append(args)
+            if args[1] == phone_sidecar.PHONE_LOGS:
+                _write_session(
+                    Path(args[2]) / "session_20261218_120000.ndjson",
+                    "retry_tag",
+                    [_state(41.0)],
+                )
+                return _AdbResult()
+            return _AdbResult(returncode=1, stderr="remote object vanished")
+        return _AdbResult()
+
+    monkeypatch.setattr(phone_sidecar, "run_adb", fake_run)
+    monkeypatch.setattr(phone_sidecar.time, "sleep", lambda _seconds: None)
+    payload = phone_sidecar.snapshot("e03e3272", 0.0, "retry_tag", tmp_path / "pull")
+    assert payload["status"] == "ok"
+    assert pull_calls[-1] == (
+        "pull",
+        phone_sidecar.PHONE_LOGS,
+        str(tmp_path / "pull"),
+    )
+
+
 def test_offline_log_summary_writes_json(tmp_path: Path) -> None:
     _write_session(tmp_path / "offline.ndjson", "offline", [_state(42.0)])
     report = tmp_path / "summary.json"

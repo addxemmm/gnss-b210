@@ -30,7 +30,6 @@ export default defineConfig({
           if (path.includes('/antd/') || path.includes('/@ant-design/') || path.includes('/rc-')) {
             return 'vendor-antd'
           }
-          if (path.includes('/echarts/') || path.includes('/zrender/')) return 'vendor-echarts'
           if (
             path.includes('/leaflet/') ||
             path.includes('/react-leaflet/') ||

@@ -4,6 +4,33 @@
 
 ---
 
+## -0.07 2026-12-18 Wave 16 `M16-3A/3B` 屏蔽箱双机实测与 Wave 18 残差修复/架构瘦身
+
+### -0.07.1 `M16-3A`：宽带 `20.46 Msps`（`B1I+L1+E1`）双机同步全 Fix + 原始测量/AGC + 消钟差伪距残差
+
+> **采集与复算边界**：2026-12-04 于北京静态场景 `(39.9042, 116.4074, 50)`、`gain=89.75 dB`、`loop=true` 由 `p5-rf-m15-3-m16-3` 采集 200 s 双机数据（`NO_TX` 收尾、`uf=0 / stalls=0`、`rate=20.274 Msps`）；2026-12-18 由 `w18-obs-dualrx`（`t30`）修复 `obs_quality.py` RINEX 3.05 定列解析、星钟（`af0/af1/af2/rel/TGD`）+ 分星座 ISB 联合最小二乘扣除与配对衍生 `L2P` 抑制后零射频重算。
+
+| 接收端 | 关键实测指标 | 结果 |
+|---|---|---|
+| **Xiaomi Mi 10 (`GNSScope 1.3.0`)** | `clear_aiding=true` / `raw_meas=true`，冷启动 **`fix_wait_s = 36.3 s`** 即获 **3D Fix (`fix_max=3`)**；`used=19/27`（首试 `26/28`）、全解三大星历（`BDS 6/9 · GPS 9/11 · GAL 8/8`）；`C/N0` 中位 `43.9` / 最大 `47.9 dB-Hz`；`measurement_epochs=131`、**`agc_median_db = −15.77 dB`**（`−21.04 ~ −12.57 dB`）、`cycle_slip=0` | ✅ **历史性突破（宽带全 3D Fix + 原始观测/AGC）** |
+| **Unicore UB482 (`COM5`)** | `used=20/22`、`OBSVMA_max=22`、`3D 误差 2.59 m`（`E +1.67 / N −0.19 / U −1.97 m`）、`#BESTVELA` **`v_h_rms = 0.018 m/s` / `v_3d_rms = 0.032 m/s`** | ✅ **PASS** |
+| **UB482 `#OBSVMA` 残差（修复复算 `m16_3a`）** | 3,862 条观测（`BDS B1I 1634` / `GAL E1C 57` / `GPS L1 C/A 1983`，**零 `GPS L2P` 误判**）；`satellite_clock_removed=true`；消钟差与 ISB 后 **`psr_rms_m = 0.310 m`**（BDS `0.310 m` / GAL `0.300 m` / GPS `0.311 m`，BDS–GPS ISB ≈ `299,797 m`）；多普勒残差 **`doppler_rms_mps = 0.0290 m/s`** | ✅ **远超 `< 1.0 m` / `< 0.1 m/s` 门禁** |
+
+### -0.07.2 `M16-3B`：屏蔽箱动态牵引双机实测与 `/bench/dual-rx` 真实上线
+
+- **场景**：`Multi L1 (GPS+GAL)`、`5.0 Msps`、`gain=85 dB`、静置 `90 s` + `10 m/s` 东北向平滑牵引（位移 `1308.45 m`、`m16_3b_live_20261204_093122_b2a84a`、`uf=0 / stalls=0`）：
+  - **UB482**：实测 `#BESTVELA` 地速 **`10.025 m/s`**、`used=10/10`、`P50 = 3.108 m` / **`P95 = 3.393 m`** / 消钟差伪距 **`0.284 m`** / 多普勒 **`0.0280 m/s`**；
+  - **Mi 10**：`fix_max=3`、`used=15/17`、`fix_wait=36.3 s`、`measurement_epochs=130`、`agc_median_db=−15.99 dB`、动态 **`P95 = 8.469 m`**；
+  - **在线联调**：已将 `dual_rx_latest.json` 上传至服务器 `/home/emba/workspace/gnss/runs/dual_rx_latest.json`，`GET /api/v1/bench/dual-rx` 返回 `available=true`（Truth `200` 点 / UB482 `196` 点 / Mi 10 `170` 点）。
+
+### -0.07.3 Wave 18 工程瘦身、模块化重构与硬件探针加固证据（4 路并行 `t30–t33`）
+
+- **Web 瘦身（`w18-web-slim`）**：移除 `echarts` 改为原生 SVG 交互 `SpeedChart`，`dist/assets` 总产物体积 **`2.71 MB → 1.68 MB`（`−38.0% / −1,029,814 B`）**；拆分 `api.ts`（983 → 1 行 + 8 子模块）与 `Jobs.tsx`（876 → 322 行 + 5 子组件）；Vitest **98 passed**、0 TS 错误。
+- **Rust 模块化（`w18-rust-modular`）**：拆解 `plan.rs`（3,480 行 → `plan/` 8 文件）与 `lib.rs`（3,168 → 688 行 + `config/manifest/tests`），新增 `bench_wideband_throughput`（`293.40 Msps / 14.34×` 实时）；`cargo test` **312 passed**、0 警告，Multi Wideband 163.68 MB `rf.iq` 与 `HEAD` SHA-256 `cb935166d1e83216866e738c544339578ca9600e8a2b53754d8b54c991414cee` **100% 逐位一致**。
+- **后端 & 旁路（`w18-backend-sidecar`）**：拆分 `quick.py`（1,650 → 509 行 + 5 模块，68/68 旧符号兼容）、Backend **321 passed** 且 `ruff` 0 警告；`health.py` 加固为 sysfs 优先识别未初始化 B210 `5000M`；`phone_sidecar.py` 改为单会话按需 `adb pull`（`~20 s → <1 s`，17 passed）。
+
+---
+
 ## -0.06 2026-12-04 Wave 14 `M14-3` Round 2（RT 退化定位与 Phase 1 加固）& Wave 15 `M15-1` 离线 GNSS-SDR 收敛验证（`NO_TX`）
 
 ### -0.06.1 `M14-3` Round 2：`gnss-web` 真正开启 `RTPRIO=99` 后的对照结论

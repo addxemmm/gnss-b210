@@ -55,7 +55,7 @@ def test_segments_apply_speed_and_stop() -> None:
     assert points
 
     # Timestamps must be strictly increasing for gnss-sim / trajectory CSV.
-    assert all(b.t > a.t for a, b in zip(points, points[1:]))
+    assert all(b.t > a.t for a, b in zip(points, points[1:], strict=False))
 
     on_first = [p for p in points if p.lon < JUNCTION_LON - 1e-6]
     assert on_first

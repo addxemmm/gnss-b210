@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app.api import bench
-from app.services import quick
+from app.services import health, quick
 
 HEADER = (
     "utc,gps_week,gps_tow,elapsed_s,lat_deg,lon_deg,alt_m,ecef_x_m,ecef_y_m,"
@@ -220,7 +220,167 @@ def test_usb3_check_blocks_on_480m() -> None:
 def test_usb3_check_falls_back_to_raw_usb_string() -> None:
     # A partial health payload without checks must still use the raw link speed.
     assert bench._usb3_check({"usb": "5000M"})["ok"] is True
+    assert bench._usb3_check({"usb": " 5000 "})["ok"] is True
     assert bench._usb3_check({"usb": "unknown"})["ok"] is False
+
+
+def _write_sysfs_device(
+    root: Path,
+    name: str,
+    *,
+    vendor: str,
+    product: str = "0000",
+    speed: str,
+    version: str | None = None,
+    bcd_usb: str | None = None,
+    device_class: str | None = None,
+) -> Path:
+    dev = root / name
+    dev.mkdir(parents=True, exist_ok=True)
+    (dev / "idVendor").write_text(f"{vendor}\n", encoding="utf-8")
+    (dev / "idProduct").write_text(f"{product}\n", encoding="utf-8")
+    (dev / "speed").write_text(f"{speed}\n", encoding="utf-8")
+    if version is not None:
+        (dev / "version").write_text(f"{version}\n", encoding="utf-8")
+    if bcd_usb is not None:
+        (dev / "bcdUSB").write_text(f"{bcd_usb}\n", encoding="utf-8")
+    if device_class is not None:
+        (dev / "bDeviceClass").write_text(f"{device_class}\n", encoding="utf-8")
+    return dev
+
+
+def test_sysfs_usb_speed_reads_b210_without_kernel_driver(tmp_path: Path) -> None:
+    root = tmp_path / "usb"
+    dev = _write_sysfs_device(
+        root,
+        "2-2",
+        vendor="2500",
+        product="0020",
+        speed="5000",
+        version=" 3.00",
+        device_class="00",
+    )
+    # Driver-less interfaces show up as child directories with no driver link.
+    (root / "2-2:1.0").mkdir()
+    (root / "2-2:1.1").mkdir()
+    _write_sysfs_device(
+        root,
+        "usb2",
+        vendor="1d6b",
+        product="0003",
+        speed="20000",
+        version=" 3.20",
+        device_class="09",
+    )
+
+    assert health.sysfs_usb_speed(root) == "5000M"
+    assert health.sysfs_usb_speed(root, require_b210=False) == "5000M"
+
+    # The same sysfs layout dropping to USB 2.0 must report 480M.
+    (dev / "speed").write_text("480\n", encoding="utf-8")
+    assert health.sysfs_usb_speed(root) == "480M"
+
+
+def test_sysfs_usb_speed_generic_bcdusb_fallback(tmp_path: Path) -> None:
+    root = tmp_path / "usb"
+    _write_sysfs_device(
+        root,
+        "1-2",
+        vendor="1234",
+        product="5678",
+        speed="5000",
+        bcd_usb=" 3.20",
+        device_class="00",
+    )
+    _write_sysfs_device(
+        root,
+        "usb2",
+        vendor="1d6b",
+        product="0003",
+        speed="20000",
+        version=" 3.20",
+        device_class="09",
+    )
+    assert health.sysfs_usb_speed(root) is None
+    assert health.sysfs_usb_speed(root, require_b210=False) == "5000M"
+
+
+def test_lsusb_tree_parses_driverless_and_bound_b210(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(health, "USB_SYSFS", tmp_path / "missing-sysfs")
+    lsusb_bus = "Bus 002 Device 002: ID 2500:0020 Ettus Research LLC USRP B210\n"
+    tree_driverless = (
+        "/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=xhci_hcd/10p, 20000M/x2\n"
+        "    |__ Port 002: Dev 002, If 0, Class=Vendor Specific Class, "
+        "Driver=[none], 5000M\n"
+        "    |__ Port 002: Dev 002, If 1, Class=Vendor Specific Class, "
+        "Driver=[none], 5000M\n"
+    )
+    tree_bound = tree_driverless.replace("Driver=[none]", "Driver=usbfs")
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], timeout: int = 20) -> tuple[int, str, str]:
+        calls.append(cmd)
+        if cmd == ["lsusb"]:
+            return 0, lsusb_bus, ""
+        if cmd == ["lsusb", "-t"]:
+            return 0, tree_bound, ""
+        return 1, "", "unexpected"
+
+    monkeypatch.setattr(health, "_run", fake_run)
+    assert health.usb_speed() == "5000M"
+
+    monkeypatch.setattr(health, "_run", lambda cmd, timeout=20: (0, tree_driverless, ""))
+    assert health.usb_speed() == "5000M"
+    assert calls[0] == ["lsusb"]
+
+
+def test_lsusb_tree_uses_b210_address_over_other_usb3_devices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(health, "USB_SYSFS", tmp_path / "missing-sysfs")
+    lsusb_bus = (
+        "Bus 001 Device 002: ID 0bda:887b Realtek Semiconductor Corp. Bluetooth Radio\n"
+        "Bus 002 Device 002: ID 2500:0020 Ettus Research LLC USRP B210\n"
+    )
+    tree = (
+        "/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=xhci_hcd/16p, 480M\n"
+        "    |__ Port 002: Dev 002, If 0, Class=Vendor Specific Class, "
+        "Driver=[none], 5000M\n"
+        "/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=xhci_hcd/10p, 20000M/x2\n"
+        "    |__ Port 002: Dev 002, If 0, Class=Vendor Specific Class, "
+        "Driver=[none], 480M\n"
+    )
+
+    def fake_run(cmd: list[str], timeout: int = 20) -> tuple[int, str, str]:
+        if cmd == ["lsusb"]:
+            return 0, lsusb_bus, ""
+        return 0, tree, ""
+
+    monkeypatch.setattr(health, "_run", fake_run)
+    assert health.usb_speed() == "480M"
+
+
+def test_usb_speed_uses_sysfs_before_lsusb(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "usb"
+    _write_sysfs_device(
+        root,
+        "2-2",
+        vendor="2500",
+        product="0020",
+        speed="5000",
+        version=" 3.00",
+    )
+    monkeypatch.setattr(health, "USB_SYSFS", root)
+
+    def boom(cmd: list[str], timeout: int = 20) -> tuple[int, str, str]:
+        raise AssertionError(f"lsusb should not run: {cmd}")
+
+    monkeypatch.setattr(health, "_run", boom)
+    assert health.usb_speed() == "5000M"
 
 
 def test_skyplot_idle_returns_empty_document(

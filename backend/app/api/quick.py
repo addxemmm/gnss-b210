@@ -122,7 +122,8 @@ def start(req: QuickStart) -> dict:
             status_code=409,
             detail={
                 "reason": "session_active",
-                "message": "another session owns the transmitter; retry with force=true to take over",
+                "message": "another session owns the transmitter; "
+                "retry with force=true to take over",
                 "active_session": exc.session,
             },
         ) from exc

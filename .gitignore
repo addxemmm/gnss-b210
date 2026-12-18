@@ -46,7 +46,7 @@ cmake-build-*/
 /tmp/
 /archive/
 data/
-jobs/
+/jobs/
 logs/
 out/
 *.iq

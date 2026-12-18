@@ -926,4 +926,130 @@ mod tests {
             assert_eq!(SUB_QMBOC_Q[j], -(QMBOC_BOC61 as f32) * want61);
         }
     }
+
+    const BENCH_RINEX_GPS: &str = "\
+     2              NAVIGATION DATA                         RINEX VERSION / TYPE
+CCRINEXN V1.6.0 UX  CDDIS               02-JAN-22 18:31     PGM / RUN BY / DATE
+IGS BROADCAST EPHEMERIS FILE                                COMMENT
+    0.1211D-07 -0.7451D-08 -0.5960D-07  0.1192D-06          ION ALPHA
+    0.1167D+06 -0.2458D+06 -0.6554D+05  0.1114D+07          ION BETA
+    0.279396772385D-08 0.799360577730D-14   147456     2191 DELTA-UTC: A0,A1,T,W
+    18                                                      LEAP SECONDS
+                                                            END OF HEADER
+ 1 22  1  1  0  0  0.0 0.469126738608D-03-0.100044417195D-10 0.000000000000D+00
+    0.390000000000D+02-0.141125000000D+03 0.398838041777D-08-0.624294238235D+00
+   -0.736303627491D-05 0.112181392033D-01 0.469572842121D-05 0.515367499542D+04
+    0.518400000000D+06-0.316649675369D-07-0.103661124009D+01 0.195577740669D-06
+    0.986418769490D+00 0.299750000000D+03 0.884087601569D+00-0.813355308085D-08
+   -0.377872882780D-09 0.100000000000D+01 0.219000000000D+04 0.000000000000D+00
+    0.200000000000D+01 0.000000000000D+00 0.512227416039D-08 0.390000000000D+02
+    0.511218000000D+06 0.400000000000D+01 0.000000000000D+00 0.000000000000D+00
+";
+
+    const BENCH_RINEX_BDS: &str = "\
+     3.04           NAVIGATION DATA     M                   RINEX VERSION / TYPE
+BCEmerge            test                20250606 005005 GMT PGM / RUN BY / DATE
+BDSA   2.4214e-08  1.2666e-07 -1.1325e-06  1.7881e-06       IONOSPHERIC CORR
+BDSB   1.1674e+05 -1.6384e+05  2.0316e+06 -1.7695e+06       IONOSPHERIC CORR
+                                                            END OF HEADER
+C19 2025 06 05 00 00 00-9.510626550764e-04 2.678746113816e-12 0.000000000000e+00
+     1.000000000000e+00-5.000000000000e-01 3.671224349802e-09-1.654736970140e+00
+    -1.448206603527e-07 9.597035823390e-04 6.367918103933e-06 5.282626733780e+03
+     3.456000000000e+05 1.443549990654e-08-3.039956879389e+00-4.004687070847e-08
+     9.839670621548e-01 2.451562500000e+02-5.793013325115e-01-6.745280968027e-09
+     3.267993267894e-10 0.000000000000e+00 1.013000000000e+03 0.000000000000e+00
+     2.000000000000e+00 0.000000000000e+00 1.030000000000e-08 1.030000000000e-08
+     3.456000000000e+05 1.000000000000e+00
+";
+
+    /// Release-mode throughput gate for a wideband B1I + GPS L1 plan.
+    ///
+    /// Run with `cargo test -p gnss-synth --release -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn bench_wideband_throughput() {
+        use crate::plan::{
+            build_beidou_channels, build_channels, replan_with_baseband_offset, select_channels,
+        };
+        use crate::trajectory::RxPath;
+        use gnss_core::atmo::AtmoConfig;
+        use gnss_core::rinex::RinexNav;
+        use gnss_core::time::from_gps_civil;
+
+        const DURATION_S: f64 = 1.0;
+        const FS: f64 = 20_460_000.0;
+        const OFFSET_HZ: f64 = 7_161_000.0;
+
+        let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+        let bds = RinexNav::parse_str(BENCH_RINEX_BDS).unwrap();
+        let bds_start = from_gps_civil(2025, 6, 5, 0, 0, 14.0);
+        let mut b1i = build_beidou_channels(
+            &bds,
+            bds_start,
+            &path,
+            DURATION_S,
+            FS,
+            -90.0,
+            1,
+            45.0,
+            false,
+            AtmoConfig::default(),
+        );
+        assert!(!b1i.is_empty(), "no BeiDou B1I satellite selected");
+
+        let gps = RinexNav::parse_str(BENCH_RINEX_GPS).unwrap();
+        let gps_start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+        let setups = select_channels(&gps, gps_start, &path, -90.0, 1, 45.0).unwrap();
+        let mut gps_l1 = build_channels(
+            setups,
+            &gps,
+            gps_start,
+            &path,
+            DURATION_S,
+            FS,
+            18,
+            AtmoConfig::default(),
+        )
+        .unwrap();
+        assert!(!gps_l1.is_empty(), "no GPS L1 C/A satellite selected");
+
+        let n_ms_bds = b1i[0].steps.len();
+        replan_with_baseband_offset(&mut b1i[0], -OFFSET_HZ, bds_start, &path, n_ms_bds);
+        let n_ms_gps = gps_l1[0].steps.len();
+        replan_with_baseband_offset(&mut gps_l1[0], OFFSET_HZ, gps_start, &path, n_ms_gps);
+
+        let mut channels = b1i;
+        channels.extend(gps_l1);
+        let total_samples = (DURATION_S * FS).round() as u64;
+        let file = std::env::temp_dir().join("gnss_synth_bench_wideband.iq");
+
+        let start = std::time::Instant::now();
+        let stats = generate_iq_with_impairments(
+            &file,
+            &channels,
+            total_samples,
+            FS,
+            7,
+            3000.0,
+            &[],
+            false,
+            &crate::impairments::Impairments::default(),
+            |_| {},
+        )
+        .unwrap();
+        let elapsed_s = start.elapsed().as_secs_f64();
+        let elapsed_s = elapsed_s.max(f64::EPSILON);
+        let msps = stats.samples as f64 / elapsed_s / 1e6;
+        let realtime_ratio = (stats.samples as f64 / FS) / elapsed_s;
+        println!(
+            "bench_wideband_throughput: {} channels, {} samples @ {:.2} Msps -> {:.3} s elapsed, {:.2} Msps, {:.2}x realtime",
+            channels.len(),
+            stats.samples,
+            FS / 1e6,
+            elapsed_s,
+            msps,
+            realtime_ratio
+        );
+        let _ = std::fs::remove_file(&file);
+    }
 }

@@ -51,8 +51,11 @@
 6. **`[M15-2 · P1 · ✅ 已完成 2026-12-04 · NO_TX]`** **城市峡谷遮蔽、2-Ray 多径与可控干扰注入**：新增 `crates/gnss-synth/src/impairments.rs` 与 `--elev-cn0-model` / `--mask-sector` / `--multipath` / `--jammer`，默认 `off` SHA-256 逐位一致；Rust **`312 passed`**（0 警告），GNSS-SDR 90 s 18 dB 带限干扰窗 A/B 压低 C/N0 至 `36.4 dB-Hz` 且出窗恢复 PASS，`clipped=0`（下一步接 **`M15-3`** 屏蔽箱双机实测）。
 7. **`[M16-1 / M16-2 · P1 · ✅/🟡 收口 2026-12-04 · NO_TX + ADB]`** **小米 10 `GNSScope 1.3.0` + UB482 `#OBSVMA`/`#BESTVELA` 残差工具链**：`GNSScope 1.3.0`（`CLEAR_AIDING` + gated `GnssMeasurementsEvent`/AGC）已签名编译并装入 `e03e3272` 且通过无重启清辅助/tag/`MEASURE status=1` 自检（实机 `measurement`/`agc_db` 待 **`M16-3`** 有信号窗口补采）；`phone_sidecar.py`（13 passed）与 `obs_quality.py` + `receiver_probe --bestvel`（21 passed，Python 合计 **150 passed**）已完成，实测回放 `m14_3b/3c_ub482.nmea` 通过。
 8. **`[M17-1 / M17-2 · P2 · ✅ 已完成 2026-12-04 · NO_TX]`** **Web 物理损伤控面、Dual-RX 三曲线叠绘与 `bench_suite.py` 自动回归**：后端 `quick.py`/`jobs.py` 透传 `M15-2` 损伤与 422 校验 + `GET /api/v1/bench/dual-rx`（Backend **`316 passed`**）；前端折叠损伤卡、3 曲线 `TruthSpark` 与 Storage Dual-RX 卡（Web **`87 passed`**，0 TS 错误，`index.js` `125.64 kB`）；`python/bench_suite.py` 默认 `--dry-run`、强制 `--confirm-shielded-bench`、2 次连败止损与 HTML/MD/`dual_rx_latest.json` 报告（Python **`167 passed`**）。
-9. **`[M15-3 / M16-3 · P1 · 🟡 当前执行中 · 用户授权屏蔽箱双机真发]`** **屏蔽箱双机物理损伤对抗基准 + Mi 10 `GNSScope 1.3.0` 宽带全 Fix / 位置牵引实测**。
-10. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + UM980 / 10 MHz GPSDO / 程控衰减器。
+9. **`[M16-3 · P1 · ✅ 已完成 2026-12-18 · 授权屏蔽箱双机实测 + Wave 18 复算]`** **小米 10 `GNSScope 1.3.0` 宽带全 3D Fix + 原始观测/AGC + UB482 `#OBSVMA`/`#BESTVELA` 残差与 `/bench/dual-rx` 上线**：`M16-3A`（20.46M 宽带）Mi 10 冷启动 `36.3 s` 3D Fix、`used=19/27`（首试 `26/28`）、三大星历全解、`131` 测量历元、`agc=-15.77 dB`，UB482 `3D 2.59 m`、`v_h_rms=0.018 m/s`、修复星钟/ISB 后伪距 **`0.310 m`** / 多普勒 **`0.0290 m/s`**；`M16-3B`（10 m/s 动态牵引）UB482 `P95=3.393 m / psr=0.284 m`、Mi 10 `P95=8.469 m` 并上传真实 `dual_rx_latest.json` 点亮 `/bench/dual-rx`。
+10. **`[Wave 18 · P0 · ✅ 已完成 2026-12-18 · NO_TX]`** **代码质量与架构瘦身 4 路收口**：移除 `echarts` 缩减 Web 体积 `38%`（`2.71 → 1.68 MB`、Vitest **98**）、拆解 `plan.rs`/`lib.rs`（`rf.iq` SHA-256 逐位一致，Rust **312** / `bench_wideband_throughput` `14.34×`）、拆分 `quick.py` 并清零 `ruff`（Backend **321**）+ 加固 `usb3_5000m`、升级 `phone_sidecar.py` 单会话按需 `adb pull`（`<1 s`，Python **176**）。
+11. **`[Wave 19 · P1 · 🟡 当前并行开发中 · NO_TX]`** **功能丰富度跃迁 4 路并行**：逐星多径 / 360° 地平线 / 渐进牵引（`gnss-synth`）+ GPX/KML/NMEA 导入导出 & Scenario Timeline DSL + Web 导入/一键预设/Dual-RX KML 导出 + `GNSScope 1.3.1` Java 模块化。
+12. **`[M15-3 · P1 · ⏳ 待 Wave 19 收口后授权真发]`** **Wave 20 · 屏蔽箱双机物理损伤对抗基准（大气/城市峡谷/两级干扰 + 新版逐星多径/牵引实测）**。
+13. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + UM980 / 10 MHz GPSDO / 程控衰减器。
 
 #### Wave 13 收口摘要（`M13-1 ✅` · `M13-2 ✅` · `M13-3 🟡 PARTIAL` · `M13-4 ✅` · 基线 `e86b855`）
 

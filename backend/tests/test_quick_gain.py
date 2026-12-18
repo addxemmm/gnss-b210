@@ -86,10 +86,12 @@ def test_stop_removes_control_file(live_session: dict) -> None:
 
 def test_telemetry_parses_stalls_and_online_gain() -> None:
     lines = [
-        "progress: 10.0 s / 1800.0 s | 50,000,000 / 9,000,000,000 samples (0.6%) | 5.000 Msps | underflows=0",
+        "progress: 10.0 s / 1800.0 s | 50,000,000 / 9,000,000,000 samples "
+        "(0.6%) | 5.000 Msps | underflows=0",
         "[control] set_tx_gain=65.50 dB",
         "report: 12,000,000 samples, source_stalls=3",
-        "progress: 11.0 s / 1800.0 s | 55,000,000 / 9,000,000,000 samples (0.6%) | 5.000 Msps | underflows=2",
+        "progress: 11.0 s / 1800.0 s | 55,000,000 / 9,000,000,000 samples "
+        "(0.6%) | 5.000 Msps | underflows=2",
     ]
     telemetry = quick._parse_tx_telemetry(lines)
     assert telemetry["underflows"] == 2

@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import time
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 PACKAGE = "io.github.addxemmm.gnsscope"
 ACTIVITY = f"{PACKAGE}/.MainActivity"
@@ -28,6 +28,7 @@ PHONE_LOGS = "/sdcard/Android/data/io.github.addxemmm.gnsscope/files/logs"
 ADR_STATE_VALID = 1
 ADR_STATE_RESET = 2
 ADR_STATE_CYCLE_SLIP = 4
+MAX_TARGET_CANDIDATES = 5
 
 
 def run_adb(serial: str, *args: str, timeout: float = 90.0) -> subprocess.CompletedProcess:
@@ -230,6 +231,87 @@ def _one_line(summary: dict) -> str:
     return line
 
 
+def _remote_sessions(serial: str, timeout: float = 20.0) -> list[str] | None:
+    """List device-side session NDJSON paths, newest first (None when ls fails)."""
+    listing = run_adb(
+        serial, "shell", "ls", "-t", f"{PHONE_LOGS}/*.ndjson", timeout=timeout
+    )
+    if listing.returncode != 0:
+        return None
+    names: list[str] = []
+    seen: set[str] = set()
+    lines = [line.strip() for line in (listing.stdout or "").splitlines() if line.strip()]
+    for line in lines:
+        name = PurePosixPath(line).name
+        if not name.endswith(".ndjson") or name in seen:
+            continue
+        seen.add(name)
+        names.append(f"{PHONE_LOGS}/{name}")
+    if lines and not names:
+        # Some Android ls builds print an error on stdout with rc=0.
+        return None
+    return names
+
+
+def _pull_remote_session(
+    serial: str, remote_path: str, workdir: Path
+) -> Path | None:
+    name = PurePosixPath(remote_path).name
+    if not name.endswith(".ndjson"):
+        return None
+    local = workdir / name
+    local.unlink(missing_ok=True)
+    pulled = run_adb(serial, "pull", remote_path, str(local), timeout=90.0)
+    if pulled.returncode != 0 or not local.is_file():
+        local.unlink(missing_ok=True)
+        return None
+    return local
+
+
+def _pull_all_sessions(serial: str, tag: str, workdir: Path) -> Path | None:
+    """Fallback used only when targeted listing or targeted pulls fail."""
+    pulled = run_adb(serial, "pull", PHONE_LOGS, str(workdir), timeout=180.0)
+    if pulled.returncode != 0:
+        return None
+    return find_session(workdir, tag)
+
+
+def _pull_session(
+    serial: str,
+    tag: str,
+    workdir: Path,
+    before: list[str] | None = None,
+) -> Path | None:
+    """Pull only the new session NDJSON matching *tag* (full pull on failure)."""
+    after = _remote_sessions(serial)
+    if after is None:
+        return _pull_all_sessions(serial, tag, workdir)
+    candidates: list[str] = []
+    if before is not None:
+        candidates.extend(path for path in after if path not in before)
+        candidates.extend(path for path in after if path in before)
+    else:
+        candidates.extend(after)
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for path in candidates:
+        if path not in seen:
+            seen.add(path)
+            ordered.append(path)
+    pulled_any = False
+    for remote_path in ordered[:MAX_TARGET_CANDIDATES]:
+        local = _pull_remote_session(serial, remote_path, workdir)
+        if local is None:
+            continue
+        pulled_any = True
+        if _session_tag(local) == tag:
+            return local
+        local.unlink(missing_ok=True)
+    if ordered and not pulled_any:
+        return _pull_all_sessions(serial, tag, workdir)
+    return None
+
+
 def _device_has_fix(serial: str, min_used: int = 4) -> bool:
     """Best-effort peek at the newest device-side session for a usable fix."""
     listing = run_adb(serial, "shell", "ls", "-t", PHONE_LOGS, timeout=20.0)
@@ -316,6 +398,7 @@ def snapshot(
             "error": (started.stderr or started.stdout).strip()[:300],
         }
     started_at = time.monotonic()
+    before = _remote_sessions(serial)
     min_end = started_at + max(0.0, seconds)
     end = min_end
     fix_acquired = False
@@ -335,8 +418,7 @@ def snapshot(
     time.sleep(1.5)
     shutil.rmtree(workdir, ignore_errors=True)
     workdir.mkdir(parents=True, exist_ok=True)
-    run_adb(serial, "pull", PHONE_LOGS, str(workdir), timeout=180.0)
-    session = find_session(workdir, tag)
+    session = _pull_session(serial, tag, workdir, before)
     if session is None:
         return {
             "connected": True,

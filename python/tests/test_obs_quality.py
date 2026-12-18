@@ -642,3 +642,241 @@ def test_receiver_probe_parser_accepts_bestvel_flag():
     assert args.bestvel is True
     default = receiver_probe.build_parser().parse_args(["ub482", "--serial", "COM5"])
     assert default.bestvel is False
+
+
+# ---------------------------------------------------------------------------
+# Channel-tracking status decoding and L1-derived L2P artefacts
+# ---------------------------------------------------------------------------
+
+# Verbatim secondary GPS record from out/omp/m16_3a_ub482.nmea (epoch 7).
+REAL_DERIVED_L2P_RECORD = (
+    "0,2,21380026.935,-87547636.000000,2044,1499,-48.874,2830,0,0.000,0130104b"
+)
+
+
+def test_ch_tr_status_decodes_signal_id_l2c_flag_and_channel():
+    gal = oq._decode_observation(REAL_GAL_RECORD.split(","), "0")
+    assert gal is not None
+    assert (gal.system, gal.signal) == ("GAL", "E1C")
+    assert gal.channel == 4
+
+    # Table 7-56: signal type = bits 21-25, L2C flag = bit 26, channel = bits 4-9.
+    status = 0x08000000 | (1 << 26) | (9 << 21) | (42 << 4) | 0x1000
+    record = f"0,5,21000000.0,-100000.0,10,100,0.0,4000,0,1.0,{status:08x}"
+    l2c = oq._decode_observation(record.split(","), "0")
+    assert l2c is not None
+    assert l2c.system == "GPS"
+    assert l2c.signal == "L2C"
+    assert l2c.channel == 42
+    assert l2c.wavelength == pytest.approx(oq.C_MPS / 1227.60e6)
+
+
+def test_derived_l2p_duplicate_is_dropped_by_default():
+    derived = oq._decode_observation(REAL_DERIVED_L2P_RECORD.split(","), "0")
+    assert derived is not None
+    assert (derived.system, derived.signal) == ("GPS", "L2P")
+    assert derived.psr_valid is True
+    assert derived.phase_valid is False
+    assert derived.channel == 4
+    assert derived.wavelength == pytest.approx(oq.C_MPS / 1227.60e6)
+
+    l1 = _record(0, 0, 2, 21_380_000.0, -112_000_000.0, -60.0, 42.0, 1.0)
+    line = _line(2447, 120.0, [l1, REAL_DERIVED_L2P_RECORD])
+    kept = oq.parse_obsvma(line)
+    assert [o.signal for o in kept.epochs[0].observations] == ["L1 C/A"]
+
+    raw = oq.parse_obsvma(line, drop_derived_l2p=False)
+    assert {o.signal for o in raw.epochs[0].observations} == {"L1 C/A", "L2P"}
+
+    # A solitary L2P record (no same-epoch L1 C/A duplicate) is not suppressed.
+    only = oq.parse_obsvma(_line(2447, 121.0, [REAL_DERIVED_L2P_RECORD]))
+    assert [o.signal for o in only.epochs[0].observations] == ["L2P"]
+
+
+# ---------------------------------------------------------------------------
+# Satellite clock + per-constellation ISB removal and RINEX 3 parsing
+# ---------------------------------------------------------------------------
+
+
+def test_satellite_clock_includes_relativistic_and_tgd():
+    mu = oq.RINEX_MU["GPS"]
+    radius = 26_560_000.0
+    eph = oq.Ephemeris(
+        system="GPS",
+        prn=5,
+        week=2447,
+        toe_sow=100_000.0,
+        af0=1.0e-4,
+        af1=2.0e-11,
+        af2=1.0e-19,
+        crs=0.0,
+        delta_n=4.0e-9,
+        m0=0.7,
+        cuc=0.0,
+        eccentricity=0.01,
+        cus=0.0,
+        sqrt_a=math.sqrt(radius),
+        cic=0.0,
+        omega0=0.0,
+        cis=0.0,
+        i0=0.9,
+        crc=0.0,
+        omega=0.3,
+        omega_dot=0.0,
+        idot=0.0,
+        tgd=3.0e-8,
+    )
+    tk = 3.0
+    n = math.sqrt(mu / radius**3) + eph.delta_n
+    mean = eph.m0 + n * tk
+    eccentric = mean
+    for _ in range(8):
+        eccentric = mean + eph.eccentricity * math.sin(eccentric)
+    relativistic = (
+        -2.0 * math.sqrt(mu) / (oq.C_MPS**2)
+        * eph.eccentricity * eph.sqrt_a * math.sin(eccentric)
+    )
+    expected = (
+        eph.af0 + eph.af1 * tk + eph.af2 * tk * tk + relativistic - eph.tgd
+    )
+    actual = oq._satellite_clock(eph, 2447, 100_000.0 + tk)
+    assert actual == pytest.approx(expected, abs=1e-14)
+
+
+def test_satellite_clock_and_per_constellation_isb_removal(tmp_path: Path):
+    week = 2447
+    toe = 100_000.0
+    radius = 26_560_000.0
+    receiver = (6_378_137.0, 0.0, 0.0)
+    isb_bds_m = 340_000.0
+    rx_clock_s = 1.0e-3
+    ephemerides: dict[tuple[str, int], list[oq.Ephemeris]] = {}
+    for system, prn, af0 in (
+        ("GPS", 1, 1.0e-4),
+        ("GPS", 2, -2.0e-4),
+        ("BDS", 7, 3.0e-4),
+        ("BDS", 8, -1.0e-4),
+    ):
+        mu = oq.RINEX_MU[system]
+        ephemerides[(system, prn)] = [
+            oq.Ephemeris(
+                system=system,
+                prn=prn,
+                week=week,
+                toe_sow=toe,
+                af0=af0,
+                af1=2.0e-11,
+                af2=0.0,
+                crs=0.0,
+                delta_n=0.0,
+                m0=0.4 * prn,
+                cuc=0.0,
+                eccentricity=0.0,
+                cus=0.0,
+                sqrt_a=math.sqrt(radius + 10_000.0 * prn),
+                cic=0.0,
+                omega0=0.1 * prn,
+                cis=0.0,
+                i0=0.9,
+                crc=0.0,
+                omega=0.2,
+                omega_dot=0.0,
+                idot=0.0,
+                tgd=1.0e-8,
+            )
+        ]
+        assert math.sqrt(mu / radius**3) > 0.0
+
+    rows = [
+        _truth_row(week, toe + index, ecef=receiver) for index in range(3)
+    ]
+    truth = oq.load_truth(_write_truth(tmp_path / "truth.csv", rows))
+
+    lines: list[str] = []
+    for index in range(3):
+        tow = toe + index
+        records: list[str] = []
+        for (system, prn), candidates in ephemerides.items():
+            eph = candidates[0]
+            rng, rate = oq._geometry_from_rinex(
+                eph, receiver, (0.0, 0.0, 0.0), week, tow
+            )
+            tk = tow - toe - (14.0 if system == "BDS" else 0.0)
+            clock = eph.af0 + eph.af1 * tk + eph.af2 * tk * tk - eph.tgd
+            isb = isb_bds_m if system == "BDS" else 0.0
+            psr = rng + oq.C_MPS * (rx_clock_s + 5.0e-7 * index - clock) + isb
+            wavelength = LAMBDA_L1 if system == "GPS" else LAMBDA_B1I
+            system_code, signal_id = (0, 0) if system == "GPS" else (4, 0)
+            records.append(
+                _record(
+                    system_code,
+                    signal_id,
+                    prn,
+                    psr,
+                    -psr / wavelength,
+                    -rate / wavelength,
+                    42.0,
+                    float(index + 1),
+                )
+            )
+        lines.append(_line(week, tow, records))
+
+    log = oq.parse_obsvma("\n".join(lines))
+    residuals = oq.compute_residuals(
+        log.epochs,
+        truth=truth,
+        ephemerides=ephemerides,
+        sat_states={},
+        geometry_source="rinex",
+    )
+    assert residuals["satellite_clock_removed"] is True
+    assert residuals["psr_samples"] == 12
+    assert residuals["doppler_samples"] == 12
+    assert residuals["psr_rms_m"] == pytest.approx(0.0, abs=1e-4)
+    assert residuals["doppler_rms_mps"] == pytest.approx(0.0, abs=1e-4)
+    assert residuals["psr_pass"] is True
+    assert residuals["doppler_pass"] is True
+    gps_clock = residuals["systems"]["GPS"]["clock_bias_mean_m"]
+    bds_clock = residuals["systems"]["BDS"]["clock_bias_mean_m"]
+    assert bds_clock - gps_clock == pytest.approx(isb_bds_m, abs=1e-2)
+
+
+def _rinex3_slot_line(values: list[float]) -> str:
+    return "    " + "".join(f"{value:19.12E}" for value in values)
+
+
+def test_rinex3_fixed_slot_parser_preserves_tgd_and_bds_week(tmp_path: Path):
+    header = (
+        "     3.05           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE\n"
+        "                                                            END OF HEADER\n"
+    )
+
+    def record(system_letter: str, prn: int, week_field: float, toe: float, tgd: float) -> str:
+        orbit = [0.0] * 28
+        orbit[0] = 1.0
+        orbit[7] = 5153.8
+        orbit[8] = toe
+        orbit[16] = 1.0e-10
+        orbit[18] = week_field
+        orbit[22] = tgd
+        epoch = (
+            f"{system_letter}{prn:02d} 2026 11 24 08 00 00"
+            f"{1.0e-4:15.12E}{2.0e-12:15.12E}{0.0:15.12E}\n"
+        )
+        body = "".join(_rinex3_slot_line(orbit[index : index + 4]) + "\n" for index in range(0, 28, 4))
+        return epoch + body
+
+    nav = header + record("G", 1, 2446.0, 201_600.0, 1.25e-9) + record("C", 7, 1090.0, 172_800.0, -4.3e-9)
+    nav_path = tmp_path / "mix.rnx"
+    nav_path.write_text(nav, encoding="utf-8")
+    ephemerides, stats = oq.load_rinex_nav(nav_path)
+    assert stats["supported"] == 2
+    assert stats["malformed"] == 0
+    gps = ephemerides[("GPS", 1)][0]
+    assert gps.week == 2446 and gps.toe_sow == pytest.approx(201_600.0)
+    assert gps.tgd == pytest.approx(1.25e-9)
+    assert gps.idot == pytest.approx(1.0e-10)
+    bds = ephemerides[("BDS", 7)][0]
+    assert bds.week == 2446  # BDT week 1090 + 1356 = GPS week
+    assert bds.toe_sow == pytest.approx(172_800.0)
+    assert bds.tgd == pytest.approx(-4.3e-9)

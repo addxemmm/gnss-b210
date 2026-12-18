@@ -163,7 +163,7 @@ python python\phone_sidecar.py --watch --interval 30
 python python\phone_sidecar.py --log out\phone_wave6\b1i_tunnel   # 离线汇总已拉取日志
 ```
 
-- `GNSScope 1.3.0` 新增 `ACTION_CLEAR_AIDING`（调用 `delete_aiding_data` 实现免 `adb reboot` 清辅助）及受 `raw_meas` 开关门控的 `GnssMeasurementsEvent` + AGC NDJSON 采集；`summarize_session()` 自动输出 `rf_effective`、各星座 used/visible、C/N0 中位/最大、已解星历星座以及 `measurement_epochs` / `agc_median_db` / `agc_min_db` / `agc_max_db` / `cycle_slip_count`。发射轮次中建议在 TX 开始 60 s 后启动 15 s 快照（或长时全程开启 `--full-fix-timeout 180`），给手机留出捕获与星历解码时间。
+- `GNSScope 1.3.0` 新增 `ACTION_CLEAR_AIDING`（调用 `delete_aiding_data` 实现免 `adb reboot` 清辅助）及受 `raw_meas` 开关门控的 `GnssMeasurementsEvent` + AGC NDJSON 采集；`phone_sidecar.py` 默认先枚举并仅按 `tag` 拉取目标单个 `.ndjson`（`<1 s`，失败时回落整目录 `adb pull`），`summarize_session()` 自动输出 `rf_effective`、各星座 used/visible、C/N0 中位/最大、已解星历星座以及 `measurement_epochs` / `agc_median_db` / `agc_min_db` / `agc_max_db` / `cycle_slip_count`。发射轮次中建议在 TX 开始 60 s 后启动 15 s 快照（或长时全程开启 `--full-fix-timeout 180`），给手机留出捕获与星历解码时间。
 
 ### 3.7 三维爬坡与宽带合播（Wave 6）
 
@@ -191,7 +191,7 @@ python python\obs_quality.py --replay out\omp\m14_3b_ub482.nmea --json-out out\o
 python python\obs_quality.py --replay out\ub482.nmea --truth out\truth.csv --rinex nav.rnx --json-out out\obs_quality.json
 ```
 
-- `obs_quality.py` 解析 Unicore `#OBSVMA`（按 ASCII 32-bit CRC 校验、`FINE` 周秒对齐合并、解调信号位/周跳与码-载波一致性 RMS）与 `#BESTVELA`（ENU 三维速度并与 `truth.csv` 中心差分对比 `v_h_rms_mps`/`v_3d_rms_mps`），配合 `--truth` + `--rinex` 扣除接收机每历元钟差/钟漂与每星常数偏置后评定伪距残差 RMS（目标 `< 1.0 m`）与多普勒/伪距率残差 RMS（目标 `< 0.1 m/s`）。
+- `obs_quality.py` 解析 Unicore `#OBSVMA`（按 ASCII 32-bit CRC 校验、`FINE` 周秒对齐合并、解调信号位/L2C 位/周跳、默认抑制配对衍生 `GPS L2P` 并输出码-载波一致性 RMS）与 `#BESTVELA`（ENU 三维速度并与 `truth.csv` 中心差分对比 `v_h_rms_mps`/`v_3d_rms_mps`），配合 `--truth` + `--rinex`（支持 RINEX 3.05 定列及 BDS BDT+1356 周转换）扣除星钟（含相对论与 TGD）、分星座接收机钟差/ISB 及 per-SV 常偏后评定伪距残差 RMS（目标 `< 1.0 m`）与多普勒/伪距率残差 RMS（目标 `< 0.1 m/s`）。
 - `receiver_probe.py ub482` 新增 opt-in `--bestvel` 参数下发 `BESTVELA COM1 1` 并写入 `parse_unicore_diagnostics()` 的 `bestvel` 摘要字段（不传该参数时行为与历史版本完全兼容）。
 
 ---

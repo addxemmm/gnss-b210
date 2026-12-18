@@ -184,7 +184,7 @@
   <header class="hero">
     <div>
       <h1>GNSS-B210 开发 / 适配 / 验证总表</h1>
-      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 2026-12-04</p>
+      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 2026-12-18</p>
       <div class="hero-links">
         <a href="BACKLOG.md">任务卡 BACKLOG</a>
         <a href="../testing/EVIDENCE_LOG.md">实测证据 EVIDENCE_LOG</a>
@@ -197,8 +197,8 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.3.0)</span>
-      <span class="chip">16 信号 · 基线 d05353c</span>
-      <span class="chip">单测 Rust 312 / BE 316 / Py 167 / Web 87</span>
+      <span class="chip">16 信号 · 基线 d9231e6</span>
+      <span class="chip">单测 Rust 312 / BE 321 / Py 176 / Web 98</span>
     </div>
   </header>
 
@@ -218,12 +218,12 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M15-3 · P1</span><span>Wave 15 · 屏蔽箱双机物理损伤对抗基准（UB482 vs Mi 10，授权真发中）</span></div>
-        <div class="ndet">电离层/对流层开关对比、城市峡谷方位扇区遮蔽与带限 J/S 扫频失锁重捕基准。</div>
+        <div class="ntop"><span class="tag part">Wave 19 · P1</span><span>Wave 19 · 功能丰富度跃迁（逐星多径/360°地平线/渐进牵引 + GPX/KML/DSL + Web 工作台 + GNSScope 1.3.1，NO_TX 并行中）</span></div>
+        <div class="ndet">4 路并行扩展 --multipath-sv / --horizon-profile / --spoof-ramp、GPX/KML/NMEA 导入与 KML 导出 + Scenario Timeline DSL、Web 路线导入与预设及 GNSScope Java 模块化。</div>
       </div>
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M16-3 · P1</span><span>Wave 16 · Mi 10 GNSScope 1.3.0 宽带全 Fix + raw measurement/AGC 与位置牵引（授权真发中）</span></div>
-        <div class="ndet">补齐实机 measurement/agc_db 与 UB482 #OBSVMA/#BESTVELA 真值残差，验证宽带 180 s 全 3D Fix 与渐进位置牵引对照。</div>
+        <div class="ntop"><span class="tag part">M15-3 · P1</span><span>Wave 20 · 屏蔽箱双机物理损伤对抗基准（UB482 vs Mi 10，Wave 19 收口后执行）</span></div>
+        <div class="ndet">电离层/对流层开关、城市峡谷与两级干扰 + 新版逐星多径/渐进牵引双机实测对比。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M6 · P4</span><span>双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）</span></div>
@@ -573,9 +573,9 @@
           </tr>
           <tr>
             <td class="num"><b>M16</b> · P1</td>
-            <td class="left"><b>Wave 16 · Mi 10 GNSScope 1.3.0 + UB482 #OBSVMA/#BESTVELA 原始观测深度适配</b><br><span class="next">2026-12-04 Phase 3 收口：M16-1 代码/APK 1.3.0 装机 e03e3272/CLEAR_AIDING/sidecar 13 passed 均通过（NO_TX 屏蔽箱 visible=0 致实机 measurement 行待 M16-3 发射窗补采）；M16-2 ✅ obs_quality.py + receiver_probe --bestvel（21 passed，真包 m14_3b/3c 回放通过）；M16-3 待屏蔽箱双机实测。</span></td>
+            <td class="left"><b>Wave 16 · Mi 10 GNSScope 1.3.0 + UB482 #OBSVMA/#BESTVELA 原始观测深度适配</b><br><span class="next">2026-12-18 ✅ 全部收口：M16-3A 宽带 20.46M Mi 10 36.3 s 首定 3D Fix（used=19/27、131 测量历元、AGC −15.77 dB），UB482 3D 2.59 m / #BESTVELA v_h_rms 0.018 m/s，w18 修复 RINEX 3.05 星钟+TGD/分星座 ISB 后实测伪距残差 0.310 m / 多普勒 0.0290 m/s；M16-3B 动态牵引 UB482 P95 3.393 m（psr 0.284 m）/ Mi 10 P95 8.469 m 并发布 dual_rx_latest.json 点亮 /bench/dual-rx（available=true）。</span></td>
             <td class="note">M16-1 GNSScope 1.3.0（CLEAR_AIDING + GnssMeasurement NDJSON）与 phone_sidecar --tag/180s 修复；M16-2 obs_quality.py 伪距&lt;1m/多普勒&lt;0.1m/s 残差评定；M16-3 全双机宽带 3D Fix 与安全位置牵引对照</td>
-            <td><span class="tag part">🟡</span></td>
+            <td><span class="tag ok">✅</span></td>
           </tr>
           <tr>
             <td class="num"><b>M17</b> · P2</td>
@@ -610,6 +610,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-12-18</td>
+            <td class="left"><b>Wave 18 · 四路并行重构瘦身 + M16-3A/3B 实测全复算与 /bench/dual-rx 上线（herdr-omp-dispatch · t30–t33）</b></td>
+            <td>NO_TX 离线复算与全栈重构（基于 M16-3A/3B 实测采集包）</td>
+            <td class="note">✅ obs_quality.py 修复 RINEX 3.05 定列/星钟+ISB 与衍生 L2P 抑制，M16-3A 伪距残差降至 0.310 m / 多普勒 0.029 m/s（M16-3B 0.284 m），上传 dual_rx_latest.json 点亮 /bench/dual-rx（Python 176 passed）；✅ 移除 echarts 使 Web 产物体积降 38%（2.71→1.68 MB、api.ts/Jobs.tsx 拆分、Web 98 passed）；✅ plan.rs/lib.rs 拆分 SHA-256 逐位一致（Rust 312 passed、293.4 Msps 基准）；✅ quick.py 拆 5 模块 + ruff 0 警告（Backend 321 passed）+ sysfs usb3_5000m + phone_sidecar 单文件按需 adb pull (&lt;1 s)</td>
+          </tr>
           <tr>
             <td class="num">2026-12-04</td>
             <td class="left"><b>Wave 17 · M17-1 损伤 UI/API + /bench/dual-rx 三曲线叠绘 &amp; M17-2 bench_suite.py（herdr-omp-dispatch · t1t + t1v + t1w）</b></td>

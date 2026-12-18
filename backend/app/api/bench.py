@@ -78,11 +78,12 @@ def _usb3_check(health_doc: dict[str, Any]) -> dict[str, Any]:
     flag = checks.get("usb3")
     if flag is None:
         flag = health_doc.get("usb3")
+    raw_link = health_doc.get("usb")
+    link = raw_link.strip() if isinstance(raw_link, str) else raw_link
     if isinstance(flag, bool):
         ok = flag
     else:
-        ok = health_doc.get("usb") == "5000M"
-    link = health_doc.get("usb")
+        ok = isinstance(link, str) and link.upper() in {"5000M", "5000"}
     return {
         "id": "usb3_5000m",
         "ok": ok,

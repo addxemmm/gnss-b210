@@ -379,9 +379,16 @@ def _decode_observation(record: list[str], sys_freq: str) -> Observation | None:
     except ValueError:
         return None
     system_index = (status >> 16) & 0x7
+    # Table 7-56 (N4) / Table 7-26 (UM168): system = bits 16-18, signal type =
+    # bits 21-25.  Bit 26 is the L2C flag: when set, code 9 is L2C, not L2P.
     signal_index = (status >> 21) & 0x1F
+    l2c_flag = bool(status & 0x04000000)
     system = SYSTEM_NAMES.get(system_index, "UNKNOWN")
-    signal = SIGNAL_NAMES.get(system, {}).get(signal_index, f"SIG{signal_index}")
+    signal_map = SIGNAL_NAMES.get(system, {})
+    if l2c_flag and signal_index == 9:
+        signal = signal_map.get(17, "L2C")
+    else:
+        signal = signal_map.get(signal_index, f"SIG{signal_index}")
     try:
         prn = int(float(record[1]))
     except ValueError:
@@ -415,12 +422,45 @@ def _decode_observation(record: list[str], sys_freq: str) -> Observation | None:
         status=status,
         phase_valid=bool(status & 0x0400),
         psr_valid=bool(status & 0x1000),
-        channel=(status >> 4) & 0xF,
+        # SV channel number is the 6-bit field in bits 4-9 (Table 7-56).
+        channel=(status >> 4) & 0x3F,
         wavelength=wavelength,
     )
 
 
-def parse_obsvma(text: str, verify_crc: bool = True) -> ObsvmaLog:
+def _suppress_derived_l2p(observations: list[Observation]) -> list[Observation]:
+    """Drop UB482 receiver-synthesised L2P duplicates from an L1-only capture.
+
+    M16-3A/3B (and the earlier wideband captures) transmit only L1 C/A + B1I +
+    E1.  The UB482 nevertheless emits secondary GPS records whose
+    ``ch_tr_status`` upper word is ``0x0130`` (signal type 9 = L2P) only when
+    the same PRN has an L1 C/A observation in the same epoch.  Their carrier
+    phase / Doppler are exactly scaled by ``f_L2 / f_L1 = 60/77`` and their
+    pseudorange tracks the L1 C/A track, so they are receiver-internal
+    cross-frequency artefacts, not a second RF signal.  Keep the primary L1
+    C/A record and drop the paired L2P record.
+    """
+    l1_prns = {
+        observation.prn
+        for observation in observations
+        if observation.system == "GPS" and observation.signal == "L1 C/A"
+    }
+    if not l1_prns:
+        return observations
+    return [
+        observation
+        for observation in observations
+        if not (
+            observation.system == "GPS"
+            and observation.signal == "L2P"
+            and observation.prn in l1_prns
+        )
+    ]
+
+
+def parse_obsvma(
+    text: str, verify_crc: bool = True, drop_derived_l2p: bool = True
+) -> ObsvmaLog:
     """Parse ``#OBSVMA`` ASCII messages, merging messages of the same epoch."""
     log = ObsvmaLog(epochs=[])
     by_key: dict[float, ObsEpoch] = {}
@@ -481,15 +521,19 @@ def parse_obsvma(text: str, verify_crc: bool = True) -> ObsvmaLog:
                 )
             )
     for epoch in log.epochs:
-        if len(epoch.observations) > 1:
+        observations = epoch.observations
+        if drop_derived_l2p:
+            observations = _suppress_derived_l2p(observations)
+        if len(observations) > 1:
             seen: set[tuple[str, str, int]] = set()
             unique: list[Observation] = []
-            for observation in epoch.observations:
+            for observation in observations:
                 if observation.key in seen:
                     continue
                 seen.add(observation.key)
                 unique.append(observation)
-            epoch.observations = unique
+            observations = unique
+        epoch.observations = observations
     return log
 
 
@@ -793,6 +837,7 @@ class Ephemeris:
     omega: float
     omega_dot: float
     idot: float
+    tgd: float = 0.0
 
 
 RINEX_SYSTEM_LETTERS = {"G": "GPS", "C": "BDS", "E": "GAL", "J": "QZS"}
@@ -825,10 +870,44 @@ def _rinex_floats(line: str) -> list[float]:
     return [float(token.replace("D", "E").replace("d", "e")) for token in _RINEX_FLOAT_RE.findall(line)]
 
 
+def _rinex_version(lines: list[str]) -> float:
+    """Read the RINEX version from the first header line (defaults to 2)."""
+    if not lines:
+        return 2.0
+    match = re.match(r"^\s*(\d+(?:\.\d+)?)", lines[0])
+    return float(match.group(1)) if match else 2.0
+
+
+def _rinex_slots(line: str, rinex3: bool) -> list[float]:
+    """Return the four fixed-column navigation fields of one body line.
+
+    RINEX 3 writes 19-character fields ending at columns 23/42/61/80 while
+    blank trailing fields are emitted as spaces (BNC omits them when parsed by
+    floats alone).  RINEX 2/test records use four concatenated 19-character
+    fields starting at column 0.
+    """
+    if rinex3:
+        values: list[float] = []
+        for slot in range(4):
+            chunk = line[4 + 19 * slot : 23 + 19 * slot]
+            parsed = _rinex_floats(chunk)
+            values.append(parsed[0] if parsed else 0.0)
+        return values
+    parsed = _rinex_floats(line)
+    return (parsed + [0.0, 0.0, 0.0, 0.0])[:4]
+
+
 def load_rinex_nav(path: Path) -> tuple[dict[tuple[str, int], list[Ephemeris]], dict[str, int]]:
     """Parse a RINEX 2/3 navigation file (GPS/BDS/GAL/QZSS broadcast orbits)."""
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    statistics = {"records": 0, "supported": 0, "glonass_skipped": 0, "malformed": 0}
+    rinex3 = _rinex_version(lines) >= 3.0
+    statistics = {
+        "records": 0,
+        "supported": 0,
+        "glonass_skipped": 0,
+        "unsupported_skipped": 0,
+        "malformed": 0,
+    }
     ephemerides: dict[tuple[str, int], list[Ephemeris]] = {}
     index = 0
     while index < len(lines):
@@ -836,6 +915,14 @@ def load_rinex_nav(path: Path) -> tuple[dict[tuple[str, int], list[Ephemeris]], 
             index += 1
             break
         index += 1
+
+    def skip_record(start: int) -> int:
+        """Advance to the next epoch line (RINEX 2/3 records have 4-8 lines)."""
+        cursor = start + 1
+        while cursor < len(lines) and _RINEX_EPOCH_RE.match(lines[cursor]) is None:
+            cursor += 1
+        return cursor
+
     while index < len(lines):
         line = lines[index]
         if not line.strip():
@@ -854,19 +941,23 @@ def load_rinex_nav(path: Path) -> tuple[dict[tuple[str, int], list[Ephemeris]], 
             system = "GPS"
             prn = int(first)
         statistics["records"] += 1
-        if system == "GLO" or first.upper().startswith("R"):
+        if first.upper().startswith("R"):
             statistics["glonass_skipped"] += 1
-            index += 4
+            index = skip_record(index)
             continue
         if system is None:
-            statistics["malformed"] += 1
-            index += 1
+            statistics["unsupported_skipped"] += 1
+            index = skip_record(index)
             continue
         year = int(match.group(2))
         month, day, hour, minute = (int(match.group(i)) for i in range(3, 7))
         second = float(match.group(7))
         af = _rinex_floats(line[match.end() :])
-        if len(af) < 3:
+        if len(af) < 3 or index + 7 >= len(lines):
+            statistics["malformed"] += 1
+            index += 1
+            continue
+        if any(_RINEX_EPOCH_RE.match(lines[index + offset]) for offset in range(1, 8)):
             statistics["malformed"] += 1
             index += 1
             continue
@@ -876,17 +967,19 @@ def load_rinex_nav(path: Path) -> tuple[dict[tuple[str, int], list[Ephemeris]], 
         base = _gps_seconds_from_calendar(year, month, day, hour, minute, second)
         orbit: list[float] = []
         for offset in range(1, 8):
-            if index + offset >= len(lines):
-                break
-            orbit.extend(_rinex_floats(lines[index + offset])[:4])
+            orbit.extend(_rinex_slots(lines[index + offset], rinex3))
         index += 8
         if len(orbit) < 28:
             statistics["malformed"] += 1
             continue
-        # BDS ephemerides use BDT = GPST - 14 s.
+        # BDS ephemerides use BDT = GPST - 14 s and a separate BDT week number
+        # (GPS week = BDT week + 1356).
         offset_s = -14.0 if system == "BDS" else 0.0
         toe_sow = orbit[8]
-        week_guess = int(orbit[18]) if orbit[18] > 0 else int((base + offset_s) // GPS_WEEK_S)
+        if orbit[18] > 0:
+            week_guess = int(round(orbit[18])) + (1356 if system == "BDS" else 0)
+        else:
+            week_guess = int((base + offset_s) // GPS_WEEK_S)
         ephemerides.setdefault((system, prn), []).append(
             Ephemeris(
                 system=system,
@@ -911,6 +1004,7 @@ def load_rinex_nav(path: Path) -> tuple[dict[tuple[str, int], list[Ephemeris]], 
                 omega=orbit[14],
                 omega_dot=orbit[15],
                 idot=orbit[16],
+                tgd=orbit[22],
             )
         )
         statistics["supported"] += 1
@@ -949,10 +1043,9 @@ def _select_ephemeris(
 ) -> Ephemeris | None:
     if not candidates:
         return None
-    best = min(candidates, key=lambda eph: abs(_ephemeris_tk(eph, week, sow)))
-    if abs(_ephemeris_tk(best, week, sow)) > 2.0 * 3600.0:
-        return None
-    return best
+    # The bench ephemeris library keeps only one day of records; the simulator
+    # evaluates the closest week-wrapped record, so select by minimum |tk|.
+    return min(candidates, key=lambda eph: abs(_ephemeris_tk(eph, week, sow)))
 
 
 def _satellite_position(eph: Ephemeris, week: int, sow: float) -> tuple[float, float, float]:
@@ -992,8 +1085,22 @@ def _satellite_position(eph: Ephemeris, week: int, sow: float) -> tuple[float, f
 
 
 def _satellite_clock(eph: Ephemeris, week: int, sow: float) -> float:
+    """Broadcast satellite clock offset (s): af0+af1*tk+af2*tk^2+rel-TGD."""
     tk = _ephemeris_tk(eph, week, sow)
-    return eph.af0 + eph.af1 * tk + eph.af2 * tk * tk
+    mu = RINEX_MU[eph.system]
+    a = eph.sqrt_a * eph.sqrt_a
+    n = math.sqrt(mu / (a * a * a)) + eph.delta_n
+    mean = eph.m0 + n * tk
+    eccentric_anomaly = mean
+    for _ in range(8):
+        eccentric_anomaly = mean + eph.eccentricity * math.sin(eccentric_anomaly)
+    relativistic = (
+        (-2.0 * math.sqrt(mu) / (C_MPS * C_MPS))
+        * eph.eccentricity
+        * eph.sqrt_a
+        * math.sin(eccentric_anomaly)
+    )
+    return eph.af0 + eph.af1 * tk + eph.af2 * tk * tk + relativistic - eph.tgd
 
 
 def _satellite_velocity(eph: Ephemeris, week: int, sow: float) -> tuple[float, float, float]:
@@ -1377,8 +1484,8 @@ def compute_residuals(
     sat_states: dict[tuple[float, str, int], tuple[float, float]],
     geometry_source: str,
 ) -> dict[str, Any]:
-    pseudo_by_epoch: dict[float, list[tuple[Observation, float]]] = {}
-    doppler_by_epoch: dict[float, list[tuple[Observation, float]]] = {}
+    pseudo_by_epoch: dict[tuple[float, str], list[tuple[Observation, float]]] = {}
+    doppler_by_epoch: dict[tuple[float, str], list[tuple[Observation, float]]] = {}
     satellite_clock_removed = bool(ephemerides) and not sat_states
     skipped_epochs = 0
     matched = 0
@@ -1403,7 +1510,9 @@ def compute_residuals(
             used = False
             if observation.psr is not None and observation.psr_valid:
                 pair = observation.psr - range_m + C_MPS * clock_bias
-                pseudo_by_epoch.setdefault(absolute, []).append((observation, pair))
+                pseudo_by_epoch.setdefault((absolute, observation.system), []).append(
+                    (observation, pair)
+                )
                 used = True
             if (
                 observation.dopp is not None
@@ -1412,7 +1521,9 @@ def compute_residuals(
             ):
                 pseudo_rate = -observation.dopp * observation.wavelength
                 pair = pseudo_rate - range_rate
-                doppler_by_epoch.setdefault(absolute, []).append((observation, pair))
+                doppler_by_epoch.setdefault((absolute, observation.system), []).append(
+                    (observation, pair)
+                )
                 used = True
             if used:
                 matched += 1
@@ -1420,52 +1531,107 @@ def compute_residuals(
         if absolute not in used_epochs:
             skipped_epochs += 1
 
-    # Step 1: remove the receiver clock (median over satellites of the epoch).
-    pseudo_clock: list[tuple[Observation, float]] = []
-    clock_bias_m: list[float] = []
-    for samples in pseudo_by_epoch.values():
-        bias = _median(pair for _obs, pair in samples)
+    # Step 1: receiver clock + inter-system bias (ISB), one clock per
+    # (epoch, constellation).  Removing it per constellation absorbs the
+    # BDS-GPST / GAL-GPST receiver inter-system offset instead of smearing it
+    # into per-satellite biases.
+    initial_clocks: dict[tuple[float, str], float] = {}
+    clock_only_residuals: list[float] = []
+    for key, samples in pseudo_by_epoch.items():
+        bias = _mean(pair for _obs, pair in samples)
         if bias is None:
-            continue
-        clock_bias_m.append(bias)
+            bias = 0.0
+        initial_clocks[key] = bias
+        clock_only_residuals.extend(pair - bias for _obs, pair in samples)
+
+    # Step 2: jointly separate the per-epoch/per-constellation clock from the
+    # slowly varying per-satellite hardware + orbit/clock residual bias with
+    # alternating least-squares means (a median rank switch would inject
+    # tens of kilometres whenever the tracked satellite set changes).
+    clocks = dict(initial_clocks)
+    sv_bias: dict[tuple[str, int], float] = {}
+    for _ in range(32):
+        by_sv: dict[tuple[str, int], list[float]] = {}
+        for (absolute, system), samples in pseudo_by_epoch.items():
+            clock = clocks[(absolute, system)]
+            for observation, pair in samples:
+                by_sv.setdefault((observation.system, observation.prn), []).append(
+                    pair - clock
+                )
+        updated_bias = {
+            key: (_mean(values) or 0.0) for key, values in by_sv.items()
+        }
+        center = _mean(updated_bias.values()) or 0.0
+        updated_bias = {key: value - center for key, value in updated_bias.items()}
+        updated_clocks: dict[tuple[float, str], float] = {}
+        for key, samples in pseudo_by_epoch.items():
+            values = [
+                pair - updated_bias.get((observation.system, observation.prn), 0.0)
+                for observation, pair in samples
+            ]
+            updated_clocks[key] = _mean(values) or 0.0
+        delta = max(
+            (
+                abs(updated_bias.get(key, 0.0) - sv_bias.get(key, 0.0))
+                for key in set(updated_bias) | set(sv_bias)
+            ),
+            default=0.0,
+        )
+        sv_bias = updated_bias
+        clocks = updated_clocks
+        if delta < 1e-5:
+            break
+
+    pseudo_final: list[float] = []
+    pseudo_by_system: dict[str, list[float]] = {}
+    clocks_by_system: dict[str, list[float]] = {}
+    for (absolute, system), samples in pseudo_by_epoch.items():
+        clock = clocks[(absolute, system)]
+        clocks_by_system.setdefault(system, []).append(clock)
         for observation, pair in samples:
-            pseudo_clock.append((observation, pair - bias))
-    # Step 2: absorb each satellite's slowly varying clock + hardware bias.
-    per_sv: dict[tuple[str, int], list[float]] = {}
-    for observation, residual in pseudo_clock:
-        per_sv.setdefault((observation.system, observation.prn), []).append(residual)
-    sv_bias = {
-        key: value
-        for key, values in per_sv.items()
-        if (value := _median(values)) is not None
-    }
-    pseudo_final = [
-        residual - sv_bias.get((observation.system, observation.prn), 0.0)
-        for observation, residual in pseudo_clock
-    ]
+            residual = pair - clock - sv_bias.get((observation.system, observation.prn), 0.0)
+            pseudo_final.append(residual)
+            pseudo_by_system.setdefault(observation.system, []).append(residual)
 
     doppler_residuals: list[float] = []
+    doppler_by_system: dict[str, list[float]] = {}
     drift_bias: list[float] = []
-    for samples in doppler_by_epoch.values():
+    for (_absolute, system), samples in doppler_by_epoch.items():
         bias = _median(pair for _obs, pair in samples)
         if bias is None:
             continue
         drift_bias.append(bias)
-        doppler_residuals.extend(pair - bias for _obs, pair in samples)
+        for observation, pair in samples:
+            residual = pair - bias
+            doppler_residuals.append(residual)
+            doppler_by_system.setdefault(system, []).append(residual)
+
+    systems_report: dict[str, Any] = {}
+    for system in sorted(set(pseudo_by_system) | set(doppler_by_system)):
+        systems_report[system] = {
+            "psr_samples": len(pseudo_by_system.get(system, [])),
+            "psr_rms_m": _round(_rms(pseudo_by_system.get(system, []))),
+            "doppler_samples": len(doppler_by_system.get(system, [])),
+            "doppler_rms_mps": _round(_rms(doppler_by_system.get(system, []))),
+            "clock_bias_mean_m": _round(_mean(clocks_by_system.get(system, []))),
+            "clock_bias_std_m": _round(_std(clocks_by_system.get(system, []))),
+        }
 
     pseudo_rms = _rms(pseudo_final)
     doppler_rms = _rms(doppler_residuals)
     return {
         "geometry_source": geometry_source,
-        "satellite_clock_removed": satellite_clock_removed,
+        "satellite_clock_removed": bool(satellite_clock_removed and matched > 0),
         "epochs_used": len(used_epochs),
         "epochs_skipped": skipped_epochs,
         "matched_observations": matched,
         "psr_samples": len(pseudo_final),
         "psr_rms_m": _round(pseudo_rms),
-        "psr_rms_clock_only_m": _round(_rms(residual for _obs, residual in pseudo_clock)),
-        "psr_clock_bias_mean_m": _round(_mean(clock_bias_m)),
-        "psr_clock_bias_std_m": _round(_std(clock_bias_m)),
+        "psr_rms_clock_only_m": _round(_rms(clock_only_residuals)),
+        "psr_clock_bias_mean_m": _round(
+            _mean(value for values in clocks_by_system.values() for value in values)
+        ),
+        "psr_clock_bias_std_m": _round(_std(clocks.values())),
         "psr_pass": bool(pseudo_rms is not None and pseudo_rms <= PSR_RMS_TARGET_M),
         "doppler_samples": len(doppler_residuals),
         "doppler_rms_mps": _round(doppler_rms),
@@ -1473,6 +1639,7 @@ def compute_residuals(
         "doppler_pass": bool(
             doppler_rms is not None and doppler_rms <= DOPPLER_RMS_TARGET_MPS
         ),
+        "systems": systems_report,
     }
 
 

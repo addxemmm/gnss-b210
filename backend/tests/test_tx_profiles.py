@@ -12,7 +12,6 @@ import pytest
 
 from app.services import defaults, quick
 
-
 PROFILE_KEYS = {
     "fs",
     "cn0",
