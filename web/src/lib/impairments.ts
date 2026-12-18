@@ -17,6 +17,65 @@ export type ImpairmentControls = ImpairmentState & {
   setJammers: (v: string[]) => void
 }
 
+export type ImpairmentPresetId = 'urban_canyon' | 'dual_jammer' | 'two_ray' | 'clear'
+
+export type ImpairmentPreset = {
+  id: ImpairmentPresetId
+  label: string
+  /** Fields set by the chip; omitted fields keep their current value. */
+  patch: Partial<ImpairmentState>
+}
+
+export const IMPAIRMENT_PRESETS: ReadonlyArray<ImpairmentPreset> = [
+  {
+    id: 'urban_canyon',
+    label: '城市峡谷',
+    patch: {
+      elevCn0Model: 'hemisphere',
+      maskSectors: ['330:30:40', '150:210:40'],
+    },
+  },
+  {
+    id: 'dual_jammer',
+    label: '双阶干扰',
+    patch: {
+      jammers: ['band:0:12:85:110', 'band:0:22:135:160'],
+    },
+  },
+  {
+    id: 'two_ray',
+    label: '2-Ray 多径',
+    patch: {
+      multipath: '0.5:6:0.2',
+    },
+  },
+  {
+    id: 'clear',
+    label: '清空全部',
+    patch: {
+      elevCn0Model: 'off',
+      maskSectors: [],
+      multipath: '',
+      jammers: [],
+    },
+  },
+]
+
+/** Apply a one-click preset; chips merge their fields, `clear` resets all. */
+export function applyImpairmentPreset(
+  state: ImpairmentState,
+  id: ImpairmentPresetId,
+): ImpairmentState {
+  const preset = IMPAIRMENT_PRESETS.find((item) => item.id === id)
+  if (!preset) return state
+  return {
+    elevCn0Model: preset.patch.elevCn0Model ?? state.elevCn0Model,
+    maskSectors: [...(preset.patch.maskSectors ?? state.maskSectors)],
+    multipath: preset.patch.multipath ?? state.multipath,
+    jammers: [...(preset.patch.jammers ?? state.jammers)],
+  }
+}
+
 const NUM = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/
 
 function parseNum(token: string): number | null {

@@ -8,12 +8,13 @@ import { fmtRateMsps, QUICK_STATE_META } from '../lib/format'
 import { buildQuickPayload } from '../lib/quickPayload'
 import { describeSignalScope, isTxActive } from '../lib/signalScope'
 import { scenarioById } from '../lib/presets'
+import type { ParsedTrack } from '../lib/trackImport'
 import { useConsoleResources } from '../hooks/useConsoleResources'
 import { useQuickRunner } from '../hooks/useQuickRunner'
 import { DEFAULT_POINT, useRoutePlan } from '../hooks/useRoutePlan'
 import { useSimTime } from '../hooks/useSimTime'
 import { useTxSettings } from '../hooks/useTxSettings'
-import ConsoleMap, { type SceneMode } from '../components/console/ConsoleMap'
+import ConsoleMap, { type QueueSegment, type SceneMode } from '../components/console/ConsoleMap'
 import SignalPickerCard from '../components/console/SignalPickerCard'
 import ScenarioBar from '../components/console/ScenarioBar'
 import ConsoleDetailTabs from '../components/console/ConsoleDetailTabs'
@@ -139,6 +140,24 @@ export default function Console() {
       if (pts.length >= 2) void route.planRoute(pts)
     }
     message.success(`已套用「${scenario.label}」模板`)
+  }
+
+  const importTrack = (track: ParsedTrack) => {
+    const last = track.points[track.points.length - 1]
+    const segment: QueueSegment = {
+      id: `import_${Date.now()}`,
+      geometry: { type: 'LineString', coordinates: track.coordinates },
+      distance_m: track.distanceM,
+      duration_s: 0,
+      start: { lat: track.start.lat, lon: track.start.lon, alt: track.start.alt },
+      end: { lat: last.lat, lon: last.lon, alt: last.alt },
+    }
+    setScenarioId(null)
+    setMode('route')
+    route.setStaticPoint({ ...track.start })
+    route.setWaypoints([])
+    route.setPlan(null)
+    route.setQueue([segment])
   }
 
   const useTokyoCoords = () => {
@@ -379,6 +398,7 @@ export default function Console() {
           onUseTokyoCoords={useTokyoCoords}
           onOpenLoadRoute={route.openLoadRoute}
           onOpenSaveQueue={() => route.setSaveQueueOpen(true)}
+          onImportTrack={importTrack}
         />
 
         <LaunchDock

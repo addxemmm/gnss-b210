@@ -2288,3 +2288,41 @@ body,
   }
 }
 
+
+/* ---------- Route import + dual-RX comparison chips ---------- */
+
+.track-import-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+
+.impairment-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--border-subtle);
+}
+
+.impairment-presets .ant-btn {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+.dual-rx-compare {
+  margin-top: 2px;
+}
+
+.dual-rx-compare .ant-table {
+  font-size: 11.5px;
+}
+
+.dual-rx-compare .ant-table-cell {
+  padding: 4px 8px !important;
+  white-space: nowrap;
+}

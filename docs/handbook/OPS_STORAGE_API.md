@@ -68,6 +68,8 @@ GNSS_ROOT/
 | `GET` | `/bench/truth/{kind}/{id}?points=200` | **真值轨迹抽样**：`kind ∈ run\|job`，`points ≤ 300`，严格 id 白名单 + 根目录逃逸校验，`job` 自动兼容 `truth.csv` 与 `out/truth.csv`，返回 `points/total_rows/sha256_16` |
 | `GET` | `/bench/skyplot?kind=run\|job&id=...` | **星空图与频段视图（Phase 2）**：无参时优先读取当前活跃 `quick` 会话 `stream_dir` 或最新 `run` 的 `manifest.json`（含路径逃逸校验），返回 `satellites`（方位角/仰角/system/sv/cn0）、`rf_freq_hz`、`sample_rate_hz`、`atmosphere` |
 | `GET` | `/bench/dual-rx` | **双机对比与三曲线（`M17-1`）**：读取存储目录 `runs/`、`reports/`、`out/` 下最新 `dual_rx_*.json`（含路径逃逸保护），返回 `summary`（UB482/Mi 10/`underflows`/`source_stalls`）与 `≤300` 点抽样 `tracks{truth,ub482,phone}`；无产物时返回 200 空态 |
+| `POST` | `/tracks/import` | **轨迹导入（Wave 19）**：支持 GPX 1.1 / KML 2.2 / NMEA（`$G*GGA`/`$G*RMC`）自动识别（≤2 MB，超限 413、无效 422），返回 GeoJSON `LineString`、距离、起止点与高程范围 |
+| `GET` | `/tracks/dual-rx.kml` | **Dual-RX KML 导出（Wave 19）**：读取最新 `dual_rx` 产物导出带配色样式（Truth 绿 / UB482 蓝 / Mi 10 琥珀）的 Google Earth `.kml`（无产物返回 404） |
 | `GET/PUT` | `/quick/defaults` | 读写默认参数与 `signal_profiles` |
 | `GET/POST` | `/jobs` & `/jobs/{id}/{start,stop,artifacts/{name}}` | 离线/手动队列任务管理（同样校验并透传 `Multi L1`、`Multi Wideband`、`climb_m`、`outage_windows`、`iono_model`/`tropo_model` 与 `M15-2` 物理损伤参数）与产物下载 (`rf.iq`, `truth.csv`, `rf.sigmf-meta`, `manifest.json`) |
 | `WS` | `/ws/jobs/{id}` | 任务实时事件流 |

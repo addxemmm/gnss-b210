@@ -126,6 +126,9 @@ pub struct MsStep {
     /// impairments.  Exactly `1.0` when no impairment is configured, so the
     /// baseline samples are unaffected.
     pub amp_scale: f32,
+    /// Per-millisecond multipath enable gate from `--multipath-sv`.
+    /// Exactly `1.0` when no selector (or the `all` selector) is configured.
+    pub mp_scale: f32,
 }
 
 /// A fully planned satellite component.
@@ -303,6 +306,7 @@ pub(super) fn plan_channel(channel: &mut Channel, start: GpsTime, path: &RxPath,
                 dphase,
                 bit_sign,
                 amp_scale: 1.0,
+                mp_scale: 1.0,
             });
         }
         prev = Some((code_delay, carrier_delay, t_tx));
@@ -317,8 +321,7 @@ pub fn satellite_az_el(
     path: &RxPath,
     elapsed_s: f64,
 ) -> (f64, f64) {
-    let (lat, lon, alt) = path.lla_at(elapsed_s);
-    let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+    let (rx, (lat, lon, _alt)) = path.ecef_lla_at(elapsed_s);
     let t_rx = start_abs + elapsed_s;
     let g = if let Some(geph) = &channel.glonass_eph {
         solve_glonass_geometry(geph, rx, t_rx, (lat, lon))
@@ -365,8 +368,7 @@ pub(super) fn fill_geometry(
 ) {
     for (offset, slot) in out.iter_mut().enumerate() {
         let elapsed = (base + offset) as f64 * 1e-3;
-        let (lat, lon, alt) = path.lla_at(elapsed);
-        let rx = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+        let (rx, (lat, lon, alt)) = path.ecef_lla_at(elapsed);
         let t_rx = start_abs + elapsed;
         let g = if let Some(geph) = &channel.glonass_eph {
             solve_glonass_geometry(geph, rx, t_rx, (lat, lon))
@@ -435,8 +437,7 @@ pub fn truth_rows(
         if elapsed > duration + 1e-9 {
             break;
         }
-        let (lat, lon, alt) = path.lla_at(elapsed);
-        let ecef = gnss_core::coords::lla_to_ecef(lat, lon, alt);
+        let (ecef, (lat, lon, alt)) = path.ecef_lla_at(elapsed);
         let vel = path.velocity_enu(elapsed);
         let t = start.add_seconds(elapsed);
         let utc = gnss_core::time::format_utc(&t, leap_seconds);

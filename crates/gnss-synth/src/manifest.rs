@@ -132,11 +132,22 @@ pub(crate) fn write_manifest(path: &Path, inputs: &ManifestInputs<'_>) -> Result
             "min_elev_deg": s.min_elev_deg,
             "wrap_around": s.az1_deg > s.az2_deg
         })).collect::<Vec<_>>(),
-        "multipath": cfg.impairments.multipath.map(|m| json!({
+        "horizon_profile": cfg.impairments.horizon_profile.as_ref().map(|p| json!({
+            "source": p.source(),
+            "points": p.points().iter().map(|&(az_deg, min_elev_deg)| json!({
+                "az_deg": az_deg,
+                "min_elev_deg": min_elev_deg
+            })).collect::<Vec<_>>()
+        })),
+        "multipath": cfg.impairments.multipath.as_ref().map(|m| json!({
             "delay_chips": m.delay_chips,
             "atten_db": m.atten_db,
             "dopp_hz": m.dopp_hz,
-            "echo_gain_linear": m.gain_linear()
+            "echo_gain_linear": m.gain_linear(),
+            "selector": m.selector.spec_string(),
+            "selector_kind": m.selector.kind(),
+            "target_svs": m.selector.sv_labels(),
+            "max_elev_deg": m.selector.max_elev_deg()
         })),
         "jammers": cfg.impairments.jammers.iter().map(|j| json!({
             "kind": j.kind.as_str(),
@@ -151,6 +162,7 @@ pub(crate) fn write_manifest(path: &Path, inputs: &ManifestInputs<'_>) -> Result
             "prn": s.prn,
             "total_ms": s.total_ms,
             "masked_ms": s.masked_ms,
+            "multipath_ms": s.multipath_ms,
             "visible_fraction": if s.total_ms > 0 {
                 (s.total_ms - s.masked_ms) as f64 / s.total_ms as f64
             } else { 0.0 },
@@ -267,6 +279,15 @@ pub(crate) fn write_manifest(path: &Path, inputs: &ManifestInputs<'_>) -> Result
                 stats.clipped_samples as f64 / stats.samples as f64
             } else { 0.0 }
         },
+        "spoof_ramp": cfg.spoof_ramp.map(|r| json!({
+            "hold_s": r.hold_s,
+            "ramp_s": r.ramp_s,
+            "de_m": r.de_m,
+            "dn_m": r.dn_m,
+            "du_m": r.du_m,
+            "profile": "quintic_c2",
+            "formula": "s(u) = 6u^5 - 15u^4 + 10u^3, u = (t - hold_s)/ramp_s"
+        })),
         "impairments": impairment_json,
         "models": {
             "ephemeris": "broadcast (IS-GPS-200 Table 20-IV; GLONASS PZ-90 state vector with RK4)",
@@ -280,10 +301,17 @@ pub(crate) fn write_manifest(path: &Path, inputs: &ManifestInputs<'_>) -> Result
                 TropoModel::Off => "none (0 m)",
                 TropoModel::Saastamoinen => "Saastamoinen (standard atmosphere, 70% RH)",
             },
-            "multipath": match cfg.impairments.multipath {
+            "multipath": match &cfg.impairments.multipath {
                 Some(mp) => format!(
-                    "two-ray specular (delay {:.3} chips, {:.1} dB attenuation, {:.2} Hz echo Doppler)",
-                    mp.delay_chips, mp.atten_db, mp.dopp_hz
+                    "two-ray specular (delay {:.3} chips, {:.1} dB attenuation, {:.2} Hz echo Doppler, selector {})",
+                    mp.delay_chips, mp.atten_db, mp.dopp_hz, mp.selector.spec_string()
+                ),
+                None => "none".to_string(),
+            },
+            "horizon_profile": match &cfg.impairments.horizon_profile {
+                Some(profile) => format!(
+                    "piecewise-linear 360-deg skyline ({} vertices, wraps north)",
+                    profile.points().len()
                 ),
                 None => "none".to_string(),
             },

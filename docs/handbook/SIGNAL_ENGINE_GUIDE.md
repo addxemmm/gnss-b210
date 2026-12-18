@@ -49,6 +49,9 @@ $$\rho = r_{\text{geom}}(t_{\text{rx}}, t_{\text{tx}}) + \text{Sagnac} - c \cdot
 - **2-Ray 镜面多径（`--multipath DELAY_CHIPS:ATTEN_DB:DOPP_HZ`）**：叠加延迟 `DELAY_CHIPS` 码片、衰减 $10^{-\text{ATTEN\_DB}/20}$ 及缓变附加多普勒 `DOPP_HZ` 的直/反相干分量，引起可测 DLL 相关峰畸变。
 - **可控窄带 CW / 带限干扰（`--jammer cw|band:OFFSET_HZ:JSR_DB:START_S:END_S`，可重复）**：使用独立确定性 RNG（不扰动热噪声基线）在 `[START_S, END_S)` 内按相对合成信号总功率 `JSR_DB` 注入 CW 单音或宽带高斯干扰，并预先计入 AGC RMS 预算避免 `int16` 削波（`clipped_samples = 0`）。
 - **逐位等价保证**：默认全部关闭时与既有基线输出 `rf.iq` SHA-256 **100% 逐字节一致**（`HEAD` 隔离实测已验；`--jammer band:0:18:45:65` 在 GNSS-SDR 90 s 离线 A/B 中将窗内 C/N0 由 `44.0` 压低至 `36.4 dB-Hz` 且出窗即刻恢复）。
+- **逐星/仰角选择性多径（Wave 19 · `--multipath-sv G02,G07` 或 `elev<35`）**：经 `MsStep::mp_scale` 按目标星或仰角动态门控回波，避免全星共模被钟差吸收并在 `manifest.json` 记录 `multipath_ms`。
+- **360° 城市天际线遮蔽（Wave 19 · `--horizon-profile AZ:EL,...` 或 `@FILE`）**：跨 `360°→0°` 回绕分段线性插值仰角门限，与 `--mask-sector` 叠加。
+- **C² 平滑渐进位置牵引（Wave 19 · `--spoof-ramp hold_s:ramp_s:de_m:dn_m:du_m`）**：采用五次多项式 $s(u)=6u^5-15u^4+10u^3$（起止零速度/零加速度跳变）叠加 ENU 牵引位移，保持 `truth.csv` 24 列不变并写入 `manifest.json` `"spoof_ramp"`；90 s GNSS-SDR 离线实测 `--spoof-ramp 30:30:100:0:0` 平滑牵引 `+100.95 m`（RMS `1.26 m`）且全程不断锁。
 
 ---
 

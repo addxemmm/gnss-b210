@@ -20,7 +20,9 @@ import {
   UserOutlined,
 } from '@ant-design/icons'
 import type { MotionPreset } from '../../lib/api'
+import type { ParsedTrack } from '../../lib/trackImport'
 import type { QueueSegment, SceneMode, Waypoint } from './ConsoleMap'
+import TrackImportButton from './TrackImportButton'
 
 const { Text } = Typography
 
@@ -76,6 +78,7 @@ export type RoutePanelProps = {
   onRemoveWaypoint: (idx: number) => void
   onOpenLoadRoute: () => void
   onOpenSaveQueue: () => void
+  onImportTrack: (track: ParsedTrack, fileName: string) => void
 }
 
 export default function RoutePanel({
@@ -112,6 +115,7 @@ export default function RoutePanel({
   onRemoveWaypoint,
   onOpenLoadRoute,
   onOpenSaveQueue,
+  onImportTrack,
 }: RoutePanelProps) {
   const activePreset = presets.find((p) => p.id === preset)
 
@@ -130,6 +134,12 @@ export default function RoutePanel({
             >
               默认点
             </Button>
+          </Space>
+          <Space size={6} wrap className="track-import-row">
+            <TrackImportButton onImport={onImportTrack} />
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              导入后自动切到路径模式
+            </Text>
           </Space>
           <InputNumber
             size="small"
@@ -175,6 +185,12 @@ export default function RoutePanel({
 
   return (
     <div className="side-tab-body">
+      <Space size={6} wrap className="track-import-row">
+        <TrackImportButton onImport={onImportTrack} />
+        <Text type="secondary" style={{ fontSize: 11 }}>
+          GPX / KML / NMEA 将替换当前路径
+        </Text>
+      </Space>
       <div className="preset-grid">
         {presets.map((p) => {
           const meta = PRESET_META[p.id] ?? { label: p.name, icon: <CarOutlined /> }

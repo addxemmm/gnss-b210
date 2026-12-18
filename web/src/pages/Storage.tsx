@@ -24,6 +24,7 @@ import {
   ClearOutlined,
   DatabaseOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   EnvironmentOutlined,
   FileZipOutlined,
   FolderOutlined,
@@ -53,6 +54,8 @@ import {
   type TruthSample,
 } from '../lib/api'
 import { JOB_STATE_META, QUICK_STATE_META, formatBytes, formatTime } from '../lib/format'
+import { buildDualRxCompareRows, type DualRxCompareRow } from '../lib/dualRxCompare'
+import { buildDualRxKml } from '../lib/trackImport'
 
 const { Text } = Typography
 
@@ -263,6 +266,38 @@ export default function Storage() {
     }
   }
 
+  const exportDualKml = async () => {
+    if (!dualRx?.available || !dualRx.tracks) {
+      message.warning('尚无双机对比结果可导出')
+      return
+    }
+    try {
+      let kml: string | null = null
+      try {
+        const r = await fetch('/api/v1/tracks/dual-rx.kml', { cache: 'no-store' })
+        if (r.ok) {
+          const text = await r.text()
+          if (text.includes('<kml')) kml = text
+        }
+      } catch {
+        kml = null
+      }
+      if (!kml) kml = buildDualRxKml(dualRx)
+      const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'dual_rx_tracks.kml'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      message.success('已导出 dual_rx_tracks.kml')
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   const totals = report?.totals
   const disk = report?.disk
   const reclaimable = report?.plan?.freed_bytes ?? 0
@@ -294,6 +329,7 @@ export default function Storage() {
   const diskCritical = typeof disk?.free_gb === 'number' && disk.free_gb < minFreeGb
 
   const dualTruth = dualRx ? dualRxTruth(dualRx) : null
+  const dualRows = useMemo(() => (dualRx ? buildDualRxCompareRows(dualRx) : []), [dualRx])
   const dualUb = dualRx?.summary?.ub482
   const dualPhone = dualRx?.summary?.phone
   const ubP95 = firstNumeric(dualUb?.p95_horizontal_m, dualUb?.p95_m, dualUb?.p95)
@@ -571,12 +607,22 @@ export default function Storage() {
           </Space>
         }
         extra={
-          dualRx?.available ? (
-            <Text type="secondary" className="mono-num" style={{ fontSize: 11 }}>
-              {dualRx.run_id ? `${dualRx.run_id} · ` : ''}
-              {dualRx.generated_utc ? formatTime(dualRx.generated_utc) : '—'}
-            </Text>
-          ) : null
+          <Space size={8}>
+            {dualRx?.available ? (
+              <Text type="secondary" className="mono-num" style={{ fontSize: 11 }}>
+                {dualRx.run_id ? `${dualRx.run_id} · ` : ''}
+                {dualRx.generated_utc ? formatTime(dualRx.generated_utc) : '—'}
+              </Text>
+            ) : null}
+            <Button
+              size="small"
+              icon={<DownloadOutlined />}
+              disabled={!dualRx?.available || !dualRx?.tracks}
+              onClick={() => void exportDualKml()}
+            >
+              导出 KML
+            </Button>
+          </Space>
         }
       >
         {dualRx === null ? (
@@ -622,6 +668,65 @@ export default function Storage() {
             ) : (
               <Alert type="warning" showIcon message="双机结果缺少真值轨迹（truth track）" />
             )}
+            <Table<DualRxCompareRow>
+              className="dual-rx-compare"
+              size="small"
+              bordered
+              pagination={false}
+              rowKey="key"
+              dataSource={dualRows}
+              scroll={{ x: 'max-content' }}
+              columns={[
+                {
+                  title: '接收机',
+                  dataIndex: 'receiver',
+                  key: 'receiver',
+                  render: (v: string) => <Text strong>{v}</Text>,
+                },
+                {
+                  title: 'Fix',
+                  dataIndex: 'fix',
+                  key: 'fix',
+                  render: (v: string) => <span className="mono-num">{v}</span>,
+                },
+                {
+                  title: 'Used / Visible',
+                  dataIndex: 'usedVisible',
+                  key: 'usedVisible',
+                  render: (v: string) => <span className="mono-num">{v}</span>,
+                },
+                {
+                  title: 'C/N0 (dB-Hz)',
+                  dataIndex: 'cn0',
+                  key: 'cn0',
+                  render: (v: string) => <span className="mono-num">{v}</span>,
+                },
+                {
+                  title: 'P50 / P95 (m)',
+                  dataIndex: 'p50P95',
+                  key: 'p50P95',
+                  render: (v: string) => <span className="mono-num">{v}</span>,
+                },
+                {
+                  title: 'Max (m)',
+                  dataIndex: 'maxError',
+                  key: 'maxError',
+                  render: (v: string) => <span className="mono-num">{v}</span>,
+                },
+                {
+                  title: 'AGC (dB)',
+                  dataIndex: 'agc',
+                  key: 'agc',
+                  render: (v: string) => <span className="mono-num">{v}</span>,
+                },
+                {
+                  title: 'TX UF / Stalls',
+                  dataIndex: 'tx',
+                  key: 'tx',
+                  render: (v: string) => <span className="mono-num">{v}</span>,
+                },
+              ]}
+            />
           </Space>
         )}
       </Card>

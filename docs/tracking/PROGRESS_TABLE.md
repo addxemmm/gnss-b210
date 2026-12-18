@@ -2,7 +2,7 @@
 
 # GNSS-B210 开发 / 适配 / 验证进度总表
 
-> 最后更新：`2026-12-18` · 基线提交：`d9231e6` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
+> 最后更新：`2026-12-18` · 基线提交：`054aea6` · 浏览器总表：[PROGRESS_TABLE.html](PROGRESS_TABLE.html) · 任务卡：[BACKLOG.md](BACKLOG.md)
 
 ## 1. 关键指标汇总
 
@@ -17,8 +17,7 @@
 
 ## 2. 当前下一步优先事项（Next Up）
 
-- **[Wave 19 · P1] Wave 19 · 功能丰富度跃迁（逐星多径/360°地平线/渐进牵引 + GPX/KML/DSL + Web 工作台 + GNSScope 1.3.1，NO_TX 并行中）**：4 路并行扩展 --multipath-sv / --horizon-profile / --spoof-ramp、GPX/KML/NMEA 导入与 KML 导出 + Scenario Timeline DSL、Web 路线导入与预设及 GNSScope Java 模块化。
-- **[M15-3 · P1] Wave 20 · 屏蔽箱双机物理损伤对抗基准（UB482 vs Mi 10，Wave 19 收口后执行）**：电离层/对流层开关、城市峡谷与两级干扰 + 新版逐星多径/渐进牵引双机实测对比。
+- **[M15-3 · P1] Wave 20 · 屏蔽箱双机物理损伤对抗基准（UB482 vs Mi 10，需先恢复 COM5 与 Mi 10 ADB 授权）**：给 UB482 断电重启恢复 COM5 并授权 e03e3272 USB 调试（顺装 GNSScope 1.3.1），执行大气开关、城市峡谷、两级干扰与新版逐星多径/牵引实测。
 - **[M6 · P4] 双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）**：QZSS/GAL 独立新硬件与 L1+L5/副频真双发需第二台 SDR 或新接收机；未购置前暂缓。
 
 ## 3. 16 信号三维验证矩阵（静 / 动）
@@ -70,6 +69,7 @@
 
 | 日期 | 项目 | 模式 | 结果 |
 |---|---|---|---|
+| 2026-12-18 | Wave 19 · 功能丰富度跃迁 4 路并行（逐星多径/360°地平线/渐进牵引 + GPX/KML/DSL + Web 工作台 + GNSScope 1.3.1，t34–t37） | NO_TX 纯软件 + 隔离 90 s GNSS-SDR +  headless Chromium + Gradle release | ✅ Rust 新增 --multipath-sv / --horizon-profile / --spoof-ramp（322 passed，默认 SHA-256 逐位一致，GNSS-SDR +100.95 m 平滑牵引不断锁）；✅ Python/Backend 新增 track_io / scenario_dsl 与 POST /tracks/import + GET /tracks/dual-rx.kml（Python 235 passed / Backend 342 passed）；✅ Web 新增 GPX/KML/NMEA 导入、损伤预设与 Dual-RX 对比表/KML 导出（Web 117 passed）；✅ gnsscope 1.3.1 拆出 3 模块并构建签名 APK（e03e3272 待授权 USB 调试） |
 | 2026-12-18 | Wave 18 · 四路并行重构瘦身 + M16-3A/3B 实测全复算与 /bench/dual-rx 上线（herdr-omp-dispatch · t30–t33） | NO_TX 离线复算与全栈重构（基于 M16-3A/3B 实测采集包） | ✅ obs_quality.py 修复 RINEX 3.05 定列/星钟+ISB 与衍生 L2P 抑制，M16-3A 伪距残差降至 0.310 m / 多普勒 0.029 m/s（M16-3B 0.284 m），上传 dual_rx_latest.json 点亮 /bench/dual-rx（Python 176 passed）；✅ 移除 echarts 使 Web 产物体积降 38%（2.71→1.68 MB、api.ts/Jobs.tsx 拆分、Web 98 passed）；✅ plan.rs/lib.rs 拆分 SHA-256 逐位一致（Rust 312 passed、293.4 Msps 基准）；✅ quick.py 拆 5 模块 + ruff 0 警告（Backend 321 passed）+ sysfs usb3_5000m + phone_sidecar 单文件按需 adb pull (<1 s) |
 | 2026-12-04 | Wave 17 · M17-1 损伤 UI/API + /bench/dual-rx 三曲线叠绘 & M17-2 bench_suite.py（herdr-omp-dispatch · t1t + t1v + t1w） | NO_TX 纯软件（服务器隔离 pytest + Chromium + 本地 Vitest/Vite + full dry-run） | ✅ M17-1 后端透传 elev_cn0/mask_sectors/multipath/jammer + 422 校验并新增 GET /bench/dual-rx（Backend 316 passed）；前端折叠 ImpairmentsPanel + 3 曲线 TruthSpark + Storage Dual-RX 卡（Web 87 passed，0 TS 错误，index.js 125.64 kB）；✅ M17-2 bench_suite.py 默认 dry-run / --confirm-shielded-bench 安全锁 / 2连败止损 / HTML+MD+dual_rx_latest.json（Python 167 passed） |
 | 2026-12-04 | Phase 3 · M15-2 物理损伤引擎 + M16-1 GNSScope 1.3.0/sidecar + M16-2 UB482 残差评测（herdr-omp-dispatch · t1p + t1q + t1r） | NO_TX 纯软件 + Mi 10 ADB 装机自检 + 离线 GNSS-SDR/NMEA 回放 | ✅ M15-2 Rust 312 passed / clippy 0 警告，默认全 off SHA-256 逐位等价，90 s GNSS-SDR 18 dB 干扰窗压低 C/N0 至 36.4 dB-Hz 且出窗恢复 PASS；✅/🟡 M16-1 GNSScope 1.3.0 已装机 e03e3272，CLEAR_AIDING/tag/sidecar 13 passed 通过（实机 measurement 行待 M16-3 有信号窗口补采）；✅ M16-2 obs_quality.py + receiver_probe --bestvel（21 passed，Python 150 passed）及 m14_3b/3c 回放通过 |

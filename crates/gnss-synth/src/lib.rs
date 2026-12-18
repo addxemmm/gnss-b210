@@ -21,7 +21,8 @@ pub use crate::config::{
     WIDEBAND_OFFSET_HZ,
 };
 pub use crate::impairments::{
-    ElevCn0Model, Impairments, JammerKind, JammerSpec, MaskSector, MultipathConfig, SvImpairment,
+    ElevCn0Model, HorizonProfile, Impairments, JammerKind, JammerSpec, MaskSector, MultipathConfig,
+    MultipathSelector, SvId, SvImpairment,
 };
 use crate::plan::{
     build_beidou_b1c_channels, build_beidou_b2a_channels, build_beidou_b2b_channels,
@@ -32,6 +33,7 @@ use crate::plan::{
     truth_rows,
 };
 pub use crate::synth::OutageWindow;
+pub use crate::trajectory::SpoofRamp;
 
 pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSummary> {
     if cfg.duration <= 0.0 || !cfg.duration.is_finite() {
@@ -112,6 +114,10 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
             cfg.duration
         );
     }
+    if let Some(ramp) = &cfg.spoof_ramp {
+        ramp.validate()?;
+    }
+    let rx_path = cfg.rx.with_spoof_ramp(cfg.spoof_ramp);
 
     if cfg.beidou_b3i && !cfg.beidou {
         bail!("--beidou-b3i requires --beidou");
@@ -191,7 +197,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         match select_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.elevation_mask_deg,
             cfg.max_satellites,
             cfg.cn0_dbhz,
@@ -226,7 +232,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         gps_setups,
         &cfg.nav,
         cfg.start,
-        &cfg.rx,
+        &rx_path,
         cfg.duration,
         cfg.sample_rate,
         cfg.leap_seconds,
@@ -237,7 +243,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let qzss = build_qzss_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.leap_seconds,
@@ -260,7 +266,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let l1c = build_gps_l1c_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.leap_seconds,
@@ -282,7 +288,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let l5 = build_gps_l5_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.leap_seconds,
@@ -304,7 +310,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let l2c = build_gps_l2c_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.leap_seconds,
@@ -326,7 +332,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let gal = build_galileo_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.leap_seconds,
@@ -343,7 +349,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let gal = build_galileo_e5b_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.leap_seconds,
@@ -366,7 +372,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let gal = build_galileo_e5a_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.leap_seconds,
@@ -390,7 +396,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let bds = build_beidou_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.elevation_mask_deg,
@@ -412,7 +418,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let bds = build_beidou_b2i_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.elevation_mask_deg,
@@ -433,7 +439,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let bds = build_beidou_b2a_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.elevation_mask_deg,
@@ -454,7 +460,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let bds = build_beidou_b1c_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.leap_seconds,
@@ -476,7 +482,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let bds = build_beidou_b2b_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.leap_seconds,
@@ -498,7 +504,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let glo = build_glonass_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.leap_seconds,
@@ -520,7 +526,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         let glo = build_glonass_g2_channels(
             &cfg.nav,
             cfg.start,
-            &cfg.rx,
+            &rx_path,
             cfg.duration,
             cfg.sample_rate,
             cfg.leap_seconds,
@@ -561,7 +567,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
                 channel,
                 channel.carrier_hz - cfg.rf_freq,
                 cfg.start,
-                &cfg.rx,
+                &rx_path,
                 n_ms,
             );
         }
@@ -573,7 +579,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         &mut channels,
         &cfg.impairments,
         cfg.start.absolute(),
-        &cfg.rx,
+        &rx_path,
     );
 
     let samples_per_ms = spm_f.round() as u64;
@@ -585,7 +591,7 @@ pub fn run(cfg: &SimConfig, mut progress: impl FnMut(&str, f64)) -> Result<SimSu
         &channels,
         cfg.start,
         cfg.duration,
-        &cfg.rx,
+        &rx_path,
         0.1,
         cfg.leap_seconds,
     );

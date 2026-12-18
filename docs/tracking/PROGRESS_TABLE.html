@@ -197,8 +197,8 @@
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
       <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.3.0)</span>
-      <span class="chip">16 信号 · 基线 d9231e6</span>
-      <span class="chip">单测 Rust 312 / BE 321 / Py 176 / Web 98</span>
+      <span class="chip">16 信号 · 基线 054aea6</span>
+      <span class="chip">单测 Rust 322 / BE 342 / Py 235 / Web 117</span>
     </div>
   </header>
 
@@ -218,12 +218,8 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">Wave 19 · P1</span><span>Wave 19 · 功能丰富度跃迁（逐星多径/360°地平线/渐进牵引 + GPX/KML/DSL + Web 工作台 + GNSScope 1.3.1，NO_TX 并行中）</span></div>
-        <div class="ndet">4 路并行扩展 --multipath-sv / --horizon-profile / --spoof-ramp、GPX/KML/NMEA 导入与 KML 导出 + Scenario Timeline DSL、Web 路线导入与预设及 GNSScope Java 模块化。</div>
-      </div>
-      <div class="next-item">
-        <div class="ntop"><span class="tag part">M15-3 · P1</span><span>Wave 20 · 屏蔽箱双机物理损伤对抗基准（UB482 vs Mi 10，Wave 19 收口后执行）</span></div>
-        <div class="ndet">电离层/对流层开关、城市峡谷与两级干扰 + 新版逐星多径/渐进牵引双机实测对比。</div>
+        <div class="ntop"><span class="tag part">M15-3 · P1</span><span>Wave 20 · 屏蔽箱双机物理损伤对抗基准（UB482 vs Mi 10，需先恢复 COM5 与 Mi 10 ADB 授权）</span></div>
+        <div class="ndet">给 UB482 断电重启恢复 COM5 并授权 e03e3272 USB 调试（顺装 GNSScope 1.3.1），执行大气开关、城市峡谷、两级干扰与新版逐星多径/牵引实测。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M6 · P4</span><span>双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）</span></div>
@@ -610,6 +606,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-12-18</td>
+            <td class="left"><b>Wave 19 · 功能丰富度跃迁 4 路并行（逐星多径/360°地平线/渐进牵引 + GPX/KML/DSL + Web 工作台 + GNSScope 1.3.1，t34–t37）</b></td>
+            <td>NO_TX 纯软件 + 隔离 90 s GNSS-SDR +  headless Chromium + Gradle release</td>
+            <td class="note">✅ Rust 新增 --multipath-sv / --horizon-profile / --spoof-ramp（322 passed，默认 SHA-256 逐位一致，GNSS-SDR +100.95 m 平滑牵引不断锁）；✅ Python/Backend 新增 track_io / scenario_dsl 与 POST /tracks/import + GET /tracks/dual-rx.kml（Python 235 passed / Backend 342 passed）；✅ Web 新增 GPX/KML/NMEA 导入、损伤预设与 Dual-RX 对比表/KML 导出（Web 117 passed）；✅ gnsscope 1.3.1 拆出 3 模块并构建签名 APK（e03e3272 待授权 USB 调试）</td>
+          </tr>
           <tr>
             <td class="num">2026-12-18</td>
             <td class="left"><b>Wave 18 · 四路并行重构瘦身 + M16-3A/3B 实测全复算与 /bench/dual-rx 上线（herdr-omp-dispatch · t30–t33）</b></td>

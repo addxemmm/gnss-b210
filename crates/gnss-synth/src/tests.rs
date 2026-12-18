@@ -403,6 +403,7 @@ fn rejects_bad_sample_rate() {
         tropo_model: gnss_core::atmo::TropoModel::Off,
         outage_windows: Vec::new(),
         impairments: Impairments::default(),
+        spoof_ramp: None,
     };
     let err = run(&cfg, |_, _| {}).unwrap_err();
     assert!(err.to_string().contains("multiple of 1000"));
@@ -1253,6 +1254,7 @@ fn base_cfg(nav: RinexNav, start: GpsTime, start_utc: &str, out_dir: PathBuf) ->
         tropo_model: gnss_core::atmo::TropoModel::Off,
         outage_windows: Vec::new(),
         impairments: Impairments::default(),
+        spoof_ramp: None,
     }
 }
 
@@ -1742,6 +1744,11 @@ fn impairments_off_are_bit_identical_and_keep_manifest_keys() {
         manifest["impairments"]["jammers"].as_array().unwrap().len(),
         0
     );
+    assert_eq!(
+        manifest["impairments"]["horizon_profile"],
+        serde_json::Value::Null
+    );
+    assert_eq!(manifest["spoof_ramp"], serde_json::Value::Null);
     let _ = std::fs::remove_dir_all(&out_dir);
     let _ = std::fs::remove_file(&file_old);
     let _ = std::fs::remove_file(&file_new);
@@ -2110,4 +2117,414 @@ fn band_jammer_is_deterministic_and_windowed() {
     );
     let _ = std::fs::remove_file(&file_a);
     let _ = std::fs::remove_file(&file_b);
+}
+
+// ---------------------------------------------------------------- W19 advanced
+/// Geodetic site where the sample satellite sits at a mid-sky elevation.
+fn visible_site_for_sample() -> (f64, f64, f64) {
+    let (_, setup) = sample_setup();
+    let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+    let rx = gnss_core::coords::lla_to_ecef(31.2304, 121.4737, 10.0);
+    let g = solve_geometry(&setup.eph, rx, start.absolute(), (31.2304, 121.4737));
+    let (sat_lat, sat_lon, _) = gnss_core::coords::ecef_to_lla(g.sat_pos);
+    let lon = ((sat_lon + 30.0 + 180.0).rem_euclid(360.0)) - 180.0;
+    (sat_lat.clamp(-85.0, 85.0), lon, 0.0)
+}
+
+#[test]
+fn selective_multipath_targets_only_selected_svs() {
+    let (nav, setup) = sample_setup();
+    let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+    let path = RxPath::static_lla(31.2304, 121.4737, 10.0);
+    let fs = 2_046_000.0;
+    let duration = 0.002;
+    let mut setup2 = setup.clone();
+    setup2.prn = 2;
+    let mut channels = build_channels(
+        vec![setup, setup2],
+        &nav,
+        start,
+        &path,
+        duration,
+        fs,
+        18,
+        AtmoConfig::default(),
+    )
+    .unwrap();
+    assert_eq!(channels.len(), 2);
+    assert_eq!(channels[0].system, crate::plan::GnssSystem::Gps);
+    assert_eq!(channels[0].setup.prn, 1);
+    assert_eq!(channels[1].setup.prn, 2);
+
+    let mp = MultipathConfig::parse("0.5:0:0")
+        .unwrap()
+        .with_selector(MultipathSelector::parse("G02").unwrap());
+    let imp = Impairments {
+        multipath: Some(mp.clone()),
+        ..Impairments::default()
+    };
+    crate::impairments::apply_channel_impairments(&mut channels, &imp, start.absolute(), &path);
+    assert!(channels[0].steps.iter().all(|s| s.mp_scale == 0.0));
+    assert!(channels[1].steps.iter().all(|s| s.mp_scale == 1.0));
+
+    let spm = 2046usize;
+    let total = (duration * fs).round() as u64;
+    let render = |name: &str, ch: &[Channel], imp: &Impairments| -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("gnss_synth_w19_mp_{name}.bin"));
+        crate::synth::generate_iq_with_impairments(
+            &p,
+            ch,
+            total,
+            fs,
+            7,
+            3000.0,
+            &[],
+            false,
+            imp,
+            |_| {},
+        )
+        .unwrap();
+        p
+    };
+    let off = Impairments::default();
+    let non_targeted_base = render("non_base", &channels[..1], &off);
+    let non_targeted_mp = render("non_mp", &channels[..1], &imp);
+    assert_eq!(
+        std::fs::read(&non_targeted_base).unwrap(),
+        std::fs::read(&non_targeted_mp).unwrap(),
+        "non-targeted SV must be distortion-free"
+    );
+
+    let targeted_base = render("tgt_base", &channels[1..], &off);
+    let targeted_mp = render("tgt_mp", &channels[1..], &imp);
+    let base_pairs = iq_pairs(&targeted_base);
+    let mp_pairs = iq_pairs(&targeted_mp);
+    assert_ne!(base_pairs, mp_pairs);
+    let ch = &channels[1];
+    let st = &ch.steps[0];
+    let direct_base = correlate_shift(&base_pairs, ch, st, 0.0, 0.0, spm);
+    let direct_mp = correlate_shift(&mp_pairs, ch, st, 0.0, 0.0, spm);
+    assert!(
+        (direct_mp - direct_base).abs() > 0.03 * direct_base,
+        "targeted direct peak not distorted: {direct_mp} vs {direct_base}"
+    );
+    let early = correlate_shift(&mp_pairs, ch, st, -0.5, 0.0, spm);
+    let late = correlate_shift(&mp_pairs, ch, st, 0.5, 0.0, spm);
+    let asym_mp = ((early - late) / direct_mp).abs();
+    let base_early = correlate_shift(&base_pairs, ch, st, -0.5, 0.0, spm);
+    let base_late = correlate_shift(&base_pairs, ch, st, 0.5, 0.0, spm);
+    let asym_base = ((base_early - base_late) / direct_base).abs();
+    assert!(
+        asym_mp > 3.0 * asym_base + 0.05,
+        "no DLL bias: base {asym_base:.3}, mp {asym_mp:.3}"
+    );
+
+    // Elevation-threshold selector on a visible satellite:
+    // `elev<el+1` selects it, `elev<el-1` leaves its IQ bit-identical.
+    let (vlat, vlon, valt) = visible_site_for_sample();
+    let vis_path = RxPath::static_lla(vlat, vlon, valt);
+    let (nav_v, setup_v) = sample_setup();
+    let vis_channels = build_channels(
+        vec![setup_v],
+        &nav_v,
+        start,
+        &vis_path,
+        duration,
+        fs,
+        18,
+        AtmoConfig::default(),
+    )
+    .unwrap();
+    let (_, el) = crate::plan::satellite_az_el(&vis_channels[0], start.absolute(), &vis_path, 0.0);
+    assert!(el > 5.0 && el < 85.0, "unexpected test elevation {el}");
+    let mut upper = vis_channels.clone();
+    let mp_high = MultipathConfig::parse("0.5:0:0")
+        .unwrap()
+        .with_selector(MultipathSelector::parse(&format!("elev<{}", el + 1.0)).unwrap());
+    crate::impairments::apply_channel_impairments(
+        &mut upper,
+        &Impairments {
+            multipath: Some(mp_high),
+            ..Impairments::default()
+        },
+        start.absolute(),
+        &vis_path,
+    );
+    assert!(
+        upper[0].steps.iter().all(|s| s.mp_scale == 1.0),
+        "elev < el+1 must select the SV"
+    );
+
+    let mut lower = vis_channels.clone();
+    let mp_low = MultipathConfig::parse("0.5:0:0")
+        .unwrap()
+        .with_selector(MultipathSelector::parse(&format!("elev<{}", el - 1.0)).unwrap());
+    let low_imp = Impairments {
+        multipath: Some(mp_low),
+        ..Impairments::default()
+    };
+    crate::impairments::apply_channel_impairments(
+        &mut lower,
+        &low_imp,
+        start.absolute(),
+        &vis_path,
+    );
+    assert!(
+        lower[0].steps.iter().all(|s| s.mp_scale == 0.0),
+        "elev < el-1 must not select the SV"
+    );
+    let low_base = render("low_base", &lower[..1], &off);
+    let low_mp = render("low_mp", &lower[..1], &low_imp);
+    assert_eq!(
+        std::fs::read(&low_base).unwrap(),
+        std::fs::read(&low_mp).unwrap(),
+        "elevation-unselected SV must be distortion-free"
+    );
+
+    for p in [
+        non_targeted_base,
+        non_targeted_mp,
+        targeted_base,
+        targeted_mp,
+        low_base,
+        low_mp,
+    ] {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+#[test]
+fn multipath_selector_is_recorded_and_selects_channels_in_full_run() {
+    let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+    let out_base = std::env::temp_dir().join("gnss_synth_w19_mpfull_base");
+    let out_other = std::env::temp_dir().join("gnss_synth_w19_mpfull_other");
+    let out_match = std::env::temp_dir().join("gnss_synth_w19_mpfull_match");
+    let out_elev = std::env::temp_dir().join("gnss_synth_w19_mpfull_elev");
+    for d in [&out_base, &out_other, &out_match, &out_elev] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    let (nav, _) = sample_setup();
+    let cfg_base = base_cfg(nav, start, "2022-01-01T00:00:00Z", out_base.clone());
+    let base = run(&cfg_base, |_, _| {}).unwrap();
+    let base_iq = std::fs::read(&base.iq_path).unwrap();
+    let base_truth = std::fs::read(&base.truth_path).unwrap();
+
+    // G02 does not match the only satellite (PRN 1): rf.iq and truth.csv stay
+    // byte-identical, while the selector is recorded in the manifest.
+    let (nav2, _) = sample_setup();
+    let mut cfg_other = base_cfg(nav2, start, "2022-01-01T00:00:00Z", out_other.clone());
+    cfg_other.impairments.multipath = Some(
+        MultipathConfig::parse("0.5:0:0")
+            .unwrap()
+            .with_selector(MultipathSelector::parse("G02").unwrap()),
+    );
+    let other = run(&cfg_other, |_, _| {}).unwrap();
+    assert_eq!(std::fs::read(&other.iq_path).unwrap(), base_iq);
+    assert_eq!(std::fs::read(&other.truth_path).unwrap(), base_truth);
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&other.manifest_path).unwrap()).unwrap();
+    assert_eq!(manifest["impairments"]["multipath"]["selector"], "G02");
+    assert_eq!(
+        manifest["impairments"]["multipath"]["selector_kind"],
+        "sv_list"
+    );
+    assert_eq!(
+        manifest["impairments"]["multipath"]["target_svs"],
+        serde_json::json!(["G02"])
+    );
+
+    // G01 matches PRN 1 and distorts the signal.
+    let (nav3, _) = sample_setup();
+    let mut cfg_match = base_cfg(nav3, start, "2022-01-01T00:00:00Z", out_match.clone());
+    cfg_match.impairments.multipath = Some(
+        MultipathConfig::parse("0.5:0:0")
+            .unwrap()
+            .with_selector(MultipathSelector::parse("G01").unwrap()),
+    );
+    let matched = run(&cfg_match, |_, _| {}).unwrap();
+    assert_ne!(std::fs::read(&matched.iq_path).unwrap(), base_iq);
+    let manifest_m: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&matched.manifest_path).unwrap()).unwrap();
+    assert_eq!(manifest_m["impairments"]["multipath"]["selector"], "G01");
+
+    // Elevation selector: at the default site PRN 1 is at -54.9 deg, so
+    // `elev<0` selects it per millisecond and populates the SV summary.
+    let (nav4, _) = sample_setup();
+    let mut cfg_elev = base_cfg(nav4, start, "2022-01-01T00:00:00Z", out_elev.clone());
+    cfg_elev.impairments.multipath = Some(
+        MultipathConfig::parse("0.5:0:0")
+            .unwrap()
+            .with_selector(MultipathSelector::parse("elev<0").unwrap()),
+    );
+    let elev = run(&cfg_elev, |_, _| {}).unwrap();
+    let manifest_e: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&elev.manifest_path).unwrap()).unwrap();
+    assert_eq!(manifest_e["impairments"]["multipath"]["selector"], "elev<0");
+    assert_eq!(
+        manifest_e["impairments"]["multipath"]["selector_kind"],
+        "elev_below"
+    );
+    assert_eq!(manifest_e["impairments"]["multipath"]["max_elev_deg"], 0.0);
+    let svs = manifest_e["impairments"]["satellites"].as_array().unwrap();
+    assert_eq!(svs.len(), 1);
+    assert_eq!(svs[0]["multipath_ms"], 10);
+    assert_ne!(std::fs::read(&elev.iq_path).unwrap(), base_iq);
+
+    for d in [&out_base, &out_other, &out_match, &out_elev] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
+fn horizon_profile_masks_iq_and_is_recorded_in_manifest() {
+    let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+    let out_dir = std::env::temp_dir().join("gnss_synth_w19_horizon");
+    let _ = std::fs::remove_dir_all(&out_dir);
+    let (vlat, vlon, valt) = visible_site_for_sample();
+    let (nav, _) = sample_setup();
+    let mut cfg = base_cfg(nav, start, "2022-01-01T00:00:00Z", out_dir.clone());
+    cfg.rx = RxPath::static_lla(vlat, vlon, valt);
+    // A 90-degree skyline hides every satellite regardless of azimuth; the
+    // zero-elevation sector must not interfere (horizon is applied on top).
+    cfg.impairments.horizon_profile =
+        Some(HorizonProfile::parse("0:90,90:90,180:90,270:90").unwrap());
+    cfg.impairments.mask_sectors = vec![MaskSector::parse("0:360:0").unwrap()];
+    let summary = run(&cfg, |_, _| {}).unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&summary.manifest_path).unwrap()).unwrap();
+    let imp = &manifest["impairments"];
+    assert_eq!(
+        imp["horizon_profile"]["points"].as_array().unwrap().len(),
+        4
+    );
+    assert_eq!(imp["horizon_profile"]["points"][0]["az_deg"], 0.0);
+    assert_eq!(imp["horizon_profile"]["points"][0]["min_elev_deg"], 90.0);
+    let svs = imp["satellites"].as_array().unwrap();
+    assert_eq!(svs.len(), 1);
+    assert_eq!(svs[0]["total_ms"], 10);
+    assert_eq!(svs[0]["masked_ms"], 10);
+    assert_eq!(svs[0]["visible_fraction"], 0.0);
+    assert_eq!(svs[0]["mean_gain_db"], serde_json::Value::Null);
+    let pairs = iq_pairs(&summary.iq_path);
+    let rms = (pairs.iter().map(|(i, q)| i * i + q * q).sum::<f64>() / pairs.len() as f64).sqrt();
+    assert!(
+        rms < 6000.0,
+        "horizon-masked IQ must be noise only, rms {rms}"
+    );
+    let _ = std::fs::remove_dir_all(&out_dir);
+
+    // A skyline below the satellite elevation leaves it visible.
+    let (nav2, _) = sample_setup();
+    let mut cfg2 = base_cfg(nav2, start, "2022-01-01T00:00:00Z", out_dir.clone());
+    cfg2.rx = RxPath::static_lla(vlat, vlon, valt);
+    cfg2.impairments.horizon_profile = Some(HorizonProfile::parse("0:0").unwrap());
+    let summary2 = run(&cfg2, |_, _| {}).unwrap();
+    let manifest2: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&summary2.manifest_path).unwrap()).unwrap();
+    let svs2 = manifest2["impairments"]["satellites"].as_array().unwrap();
+    assert_eq!(svs2[0]["masked_ms"], 0);
+    assert_eq!(svs2[0]["visible_fraction"], 1.0);
+    let _ = std::fs::remove_dir_all(&out_dir);
+}
+
+#[test]
+fn spoof_ramp_shifts_truth_and_iq_only_after_hold() {
+    let start = from_gps_civil(2022, 1, 1, 0, 0, 18.0);
+    let fs = 2_046_000.0;
+    let duration = 0.2;
+    let out_base = std::env::temp_dir().join("gnss_synth_w19_spoof_base");
+    let out_ramp = std::env::temp_dir().join("gnss_synth_w19_spoof_ramp");
+    let _ = std::fs::remove_dir_all(&out_base);
+    let _ = std::fs::remove_dir_all(&out_ramp);
+
+    let (nav, _) = sample_setup();
+    let mut cfg_base = base_cfg(nav, start, "2022-01-01T00:00:00Z", out_base.clone());
+    cfg_base.duration = duration;
+    cfg_base.sample_rate = fs;
+    let base_summary = run(&cfg_base, |_, _| {}).unwrap();
+    let base_truth = std::fs::read_to_string(&base_summary.truth_path).unwrap();
+    let base_iq = std::fs::read(&base_summary.iq_path).unwrap();
+    let base_manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&base_summary.manifest_path).unwrap())
+            .unwrap();
+    assert!(base_manifest["spoof_ramp"].is_null());
+
+    let (nav2, _) = sample_setup();
+    let mut cfg_ramp = base_cfg(nav2, start, "2022-01-01T00:00:00Z", out_ramp.clone());
+    cfg_ramp.duration = duration;
+    cfg_ramp.sample_rate = fs;
+    // Hold 0.05 s, ramp 0.10 s, 100 m east.
+    cfg_ramp.spoof_ramp = Some(SpoofRamp::parse("0.05:0.1:100:0:0").unwrap());
+    let ramp_summary = run(&cfg_ramp, |_, _| {}).unwrap();
+    let ramp_truth = std::fs::read_to_string(&ramp_summary.truth_path).unwrap();
+    let ramp_iq = std::fs::read(&ramp_summary.iq_path).unwrap();
+    let ramp_manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&ramp_summary.manifest_path).unwrap())
+            .unwrap();
+    assert_eq!(ramp_manifest["spoof_ramp"]["hold_s"], 0.05);
+    assert_eq!(ramp_manifest["spoof_ramp"]["ramp_s"], 0.1);
+    assert_eq!(ramp_manifest["spoof_ramp"]["de_m"], 100.0);
+    assert_eq!(ramp_manifest["spoof_ramp"]["dn_m"], 0.0);
+    assert_eq!(ramp_manifest["spoof_ramp"]["du_m"], 0.0);
+    assert_eq!(ramp_manifest["spoof_ramp"]["profile"], "quintic_c2");
+
+    // truth.csv keeps its exact 24-column schema.
+    let header: Vec<&str> = base_truth.lines().next().unwrap().split(',').collect();
+    assert_eq!(header.len(), 24);
+    let ramp_header: Vec<&str> = ramp_truth.lines().next().unwrap().split(',').collect();
+    assert_eq!(ramp_header, header);
+    for line in ramp_truth.lines().skip(1) {
+        assert_eq!(line.split(',').count(), 24, "row shape: {line}");
+    }
+    let base_lines: Vec<&str> = base_truth.lines().collect();
+    let ramp_lines: Vec<&str> = ramp_truth.lines().collect();
+    assert_eq!(base_lines.len(), ramp_lines.len());
+    let rows_per_epoch = ramp_summary
+        .satellites
+        .iter()
+        .filter(|s| !s.is_pilot)
+        .count();
+    assert!(rows_per_epoch >= 1);
+    assert_eq!(base_lines.len(), 1 + 3 * rows_per_epoch);
+    // Epoch 0 (t=0): bit-identical to baseline (offset is exactly zero).
+    for i in 0..rows_per_epoch {
+        assert_eq!(
+            base_lines[1 + i],
+            ramp_lines[1 + i],
+            "t=0 truth row changed"
+        );
+    }
+    let fields = |line: &str| -> Vec<f64> {
+        line.split(',')
+            .skip(4)
+            .take(6)
+            .map(|v| v.parse().unwrap())
+            .collect()
+    };
+    // epoch 1 = t=0.1 (mid-ramp, 50 m east), epoch 2 = t=0.2 (100 m east)
+    for (epoch, expected_east) in [(1usize, 50.0), (2usize, 100.0)] {
+        let idx = 1 + epoch * rows_per_epoch;
+        let b = fields(base_lines[idx]);
+        let r = fields(ramp_lines[idx]);
+        // fields(0..3) = lat, lon, alt; fields(3..6) = ecef x, y, z.
+        let d = [r[3] - b[3], r[4] - b[4], r[5] - b[5]];
+        let enu = gnss_core::coords::ecef_to_enu(d, b[0], b[1]);
+        assert!(
+            (enu[0] - expected_east).abs() < 2.0,
+            "epoch {epoch} east offset {enu:?}"
+        );
+        assert!(enu[1].abs() < 2.0, "epoch {epoch} north offset {enu:?}");
+        assert!(enu[2].abs() < 2.0, "epoch {epoch} up offset {enu:?}");
+    }
+    // First 50 ms of IQ are bit-identical (hold); later samples differ.
+    let hold_bytes = 50 * 2046 * 4;
+    assert_eq!(
+        base_iq[..hold_bytes],
+        ramp_iq[..hold_bytes],
+        "hold period IQ must be bit-identical"
+    );
+    assert_ne!(base_iq, ramp_iq, "spoof ramp must change post-hold IQ");
+    let _ = std::fs::remove_dir_all(&out_base);
+    let _ = std::fs::remove_dir_all(&out_ramp);
 }

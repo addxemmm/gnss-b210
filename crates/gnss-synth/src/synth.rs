@@ -21,7 +21,7 @@ use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
 use anyhow::{anyhow, Context, Result};
 use gnss_core::galileo::{E1_ALPHA, E1_BETA};
 
-use crate::impairments::{Impairments, JammerKind, JammerSpec};
+use crate::impairments::{Impairments, JammerKind, JammerSpec, MultipathSelector};
 use crate::plan::{Channel, MsStep, Subcarrier};
 use crate::rng::Rng;
 
@@ -419,21 +419,27 @@ fn render_block(
                     }
                     accumulate_modulated(ib, qb, ch, step, amp, inv_spm);
 
-                    if let Some(mp) = impairments.multipath {
-                        let echo_amp =
-                            (ch.amplitude * mp.gain_linear() * step.amp_scale as f64) as f32;
-                        if echo_amp > 0.0 {
-                            // Delayed, attenuated and slowly drifting replica.
-                            // The code phase is shifted back by the echo delay
-                            // (the echo arrives later) while the chip advance is
-                            // unchanged; the extra Doppler rides on `dphase`.
-                            let mut echo = *step;
-                            echo.code0 =
-                                (step.code0 - mp.delay_chips).rem_euclid(ch.code_len as f64);
-                            echo.dphase = step.dphase + std::f64::consts::TAU * mp.dopp_hz * 1e-3;
-                            echo.phase0 = (step.phase0 + std::f64::consts::FRAC_PI_2)
-                                .rem_euclid(std::f64::consts::TAU);
-                            accumulate_modulated(ib, qb, ch, &echo, echo_amp, inv_spm);
+                    if let Some(mp) = &impairments.multipath {
+                        // `mp_scale` is 1.0 unless `--multipath-sv` selected a
+                        // subset of channels; `!= 0.0` keeps the baseline
+                        // arithmetic bit-identical for the default `all` case.
+                        if step.mp_scale != 0.0 {
+                            let echo_amp =
+                                (ch.amplitude * mp.gain_linear() * step.amp_scale as f64) as f32;
+                            if echo_amp > 0.0 {
+                                // Delayed, attenuated and slowly drifting replica.
+                                // The code phase is shifted back by the echo delay
+                                // (the echo arrives later) while the chip advance is
+                                // unchanged; the extra Doppler rides on `dphase`.
+                                let mut echo = *step;
+                                echo.code0 =
+                                    (step.code0 - mp.delay_chips).rem_euclid(ch.code_len as f64);
+                                echo.dphase =
+                                    step.dphase + std::f64::consts::TAU * mp.dopp_hz * 1e-3;
+                                echo.phase0 = (step.phase0 + std::f64::consts::FRAC_PI_2)
+                                    .rem_euclid(std::f64::consts::TAU);
+                                accumulate_modulated(ib, qb, ch, &echo, echo_amp, inv_spm);
+                            }
                         }
                     }
                 }
@@ -702,9 +708,28 @@ pub fn generate_iq_with_impairments(
     // the two-ray model and any jammer (worst case: every window open) add to
     // the power budget so int16 quantization does not saturate.
     let mut signal_power: f64 = channels.iter().map(|c| c.amplitude * c.amplitude).sum();
-    if let Some(mp) = impairments.multipath {
+    if let Some(mp) = &impairments.multipath {
         let echo = mp.gain_linear();
-        signal_power *= 1.0 + echo * echo;
+        match &mp.selector {
+            MultipathSelector::All => signal_power *= 1.0 + echo * echo,
+            _ => {
+                // Weight each channel by the fraction of milliseconds that
+                // actually carry the echo (set by apply_channel_impairments).
+                let targeted: f64 = channels
+                    .iter()
+                    .map(|c| {
+                        let total = c.steps.len();
+                        if total == 0 {
+                            0.0
+                        } else {
+                            let active = c.steps.iter().filter(|step| step.mp_scale != 0.0).count();
+                            c.amplitude * c.amplitude * (active as f64 / total as f64)
+                        }
+                    })
+                    .sum();
+                signal_power += targeted * echo * echo;
+            }
+        }
     }
     let jammer_power = impairments.worst_case_jammer_power(signal_power);
     let in_phase_var = if jammer_power > 0.0 {

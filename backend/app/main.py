@@ -8,8 +8,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .api.ephemeris import router as ephemeris_router
 from .api.bench import router as bench_router
+from .api.ephemeris import router as ephemeris_router
 from .api.geocode import router as geocode_router
 from .api.gnss import router as gnss_router
 from .api.jobs import router as jobs_router
@@ -18,6 +18,7 @@ from .api.quick import router as quick_router
 from .api.routes import router as routes_router
 from .api.storage import router as storage_router
 from .api.time import router as time_router
+from .api.tracks import router as tracks_router
 from .api.trajectory import router as trajectory_router
 from .config import settings
 from .paths import store
@@ -35,6 +36,7 @@ app.include_router(trajectory_router)
 app.include_router(quick_router)
 app.include_router(storage_router)
 app.include_router(time_router)
+app.include_router(tracks_router)
 
 app.add_middleware(
     CORSMiddleware,

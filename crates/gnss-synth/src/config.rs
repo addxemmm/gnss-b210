@@ -8,7 +8,7 @@ use gnss_core::time::GpsTime;
 
 use crate::impairments::Impairments;
 use crate::synth::OutageWindow;
-use crate::trajectory::RxPath;
+use crate::trajectory::{RxPath, SpoofRamp};
 
 /// Wideband B1I + L1/E1 composite capture centre (Hz).
 pub const WIDEBAND_CENTRE_HZ: f64 = 1_568_259_000.0;
@@ -94,6 +94,8 @@ pub struct SimConfig {
     pub outage_windows: Vec<OutageWindow>,
     /// Optional physical-channel and RF impairments (all off by default).
     pub impairments: Impairments,
+    /// Optional C² ENU spoofing/pull-in ramp (off by default).
+    pub spoof_ramp: Option<SpoofRamp>,
 }
 
 /// Summary of a completed run.

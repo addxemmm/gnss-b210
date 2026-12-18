@@ -11,7 +11,10 @@ use gnss_core::atmo::{IonoModel, TropoModel};
 use gnss_core::rinex::RinexNav;
 use gnss_core::time::{format_utc, utc_str_to_gps};
 use gnss_synth::trajectory::RxPath;
-use gnss_synth::{ElevCn0Model, Impairments, JammerSpec, MaskSector, MultipathConfig, SimConfig};
+use gnss_synth::{
+    ElevCn0Model, HorizonProfile, Impairments, JammerSpec, MaskSector, MultipathConfig,
+    MultipathSelector, SimConfig, SpoofRamp,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 enum IonoChoice {
@@ -266,6 +269,25 @@ struct Args {
     #[arg(long, value_name = "DELAY_CHIPS:ATTEN_DB:DOPP_HZ")]
     multipath: Option<String>,
 
+    /// Restrict two-ray multipath to selected SVs (`G02,G07,C12,E05`) or
+    /// elevation (`elev<35`); requires --multipath
+    #[arg(long = "multipath-sv", value_name = "SPEC")]
+    multipath_sv: Option<String>,
+
+    /// 360-degree piecewise-linear horizon skyline `AZ:EL,AZ:EL,...` or
+    /// `@FILE` with one `az,el` / `az:el` pair per line
+    #[arg(long = "horizon-profile", value_name = "SPEC")]
+    horizon_profile: Option<String>,
+
+    /// Smooth C² ENU position pull-in / spoofing ramp
+    /// `HOLD_S:RAMP_S:DE_M:DN_M:DU_M`
+    #[arg(
+        long = "spoof-ramp",
+        value_name = "HOLD_S:RAMP_S:DE_M:DN_M:DU_M",
+        allow_hyphen_values = true
+    )]
+    spoof_ramp: Option<String>,
+
     /// Repeatable jammer `cw|band:OFFSET_HZ:JSR_DB:START_S:END_S`
     #[arg(long = "jammer", value_name = "cw|band:OFFSET_HZ:JSR_DB:START_S:END_S")]
     jammer: Vec<String>,
@@ -296,10 +318,22 @@ fn parse_impairments(args: &Args) -> Result<Impairments> {
         .iter()
         .map(|spec| MaskSector::parse(spec))
         .collect::<Result<Vec<_>>>()?;
-    let multipath = args
+    let mut multipath = args
         .multipath
         .as_deref()
         .map(MultipathConfig::parse)
+        .transpose()?;
+    if let Some(spec) = args.multipath_sv.as_deref() {
+        let Some(mp) = multipath.take() else {
+            bail!("--multipath-sv '{spec}' requires --multipath");
+        };
+        let selector = MultipathSelector::parse(spec)?;
+        multipath = Some(mp.with_selector(selector));
+    }
+    let horizon_profile = args
+        .horizon_profile
+        .as_deref()
+        .map(HorizonProfile::parse)
         .transpose()?;
     let jammers = args
         .jammer
@@ -309,6 +343,7 @@ fn parse_impairments(args: &Args) -> Result<Impairments> {
     Ok(Impairments {
         elev_cn0_model: args.elev_cn0_model.into(),
         mask_sectors,
+        horizon_profile,
         multipath,
         jammers,
     })
@@ -358,6 +393,9 @@ fn validate_selection(args: &Args) -> Result<()> {
     }
     for spec in &args.outage {
         parse_outage_window(spec)?;
+    }
+    if let Some(spec) = args.spoof_ramp.as_deref() {
+        SpoofRamp::parse(spec)?;
     }
     let impairments = parse_impairments(args)?;
     impairments.validate(args.fs)?;
@@ -615,6 +653,11 @@ fn main() -> Result<()> {
         tropo_model: args.tropo.into(),
         outage_windows,
         impairments: parse_impairments(&args)?,
+        spoof_ramp: args
+            .spoof_ramp
+            .as_deref()
+            .map(SpoofRamp::parse)
+            .transpose()?,
     };
 
     let mut last_bucket = -1i32;
@@ -1177,5 +1220,69 @@ mod tests {
             "bogus"
         ])
         .is_err());
+    }
+
+    #[test]
+    fn advanced_impairment_options_parse_and_validate() {
+        // --multipath-sv extends --multipath and requires it.
+        assert!(validate_selection(&args(&["--multipath-sv", "G02"])).is_err());
+        let a = args(&[
+            "--multipath",
+            "1.5:6:0.5",
+            "--multipath-sv",
+            "G02,G07,C12,E05",
+            "--horizon-profile",
+            "300:30,60:10,180:20",
+            "--spoof-ramp",
+            "30:30:100:0:0",
+        ]);
+        assert!(validate_selection(&a).is_ok());
+        let imp = parse_impairments(&a).unwrap();
+        let mp = imp.multipath.as_ref().unwrap();
+        assert_eq!(mp.selector.kind(), "sv_list");
+        assert_eq!(mp.selector.spec_string(), "G02,G07,C12,E05");
+        let hp = imp.horizon_profile.as_ref().unwrap();
+        assert!((hp.elevation_at(0.0) - 20.0).abs() < 1e-12);
+        assert!(imp.needs_epoch_gains());
+        let ramp = SpoofRamp::parse(a.spoof_ramp.as_deref().unwrap()).unwrap();
+        assert_eq!(ramp.hold_s, 30.0);
+        assert_eq!(ramp.ramp_s, 30.0);
+        assert_eq!(ramp.de_m, 100.0);
+
+        let elev = args(&["--multipath", "1.5:6:0.5", "--multipath-sv", "elev<35"]);
+        assert!(validate_selection(&elev).is_ok());
+        assert_eq!(
+            parse_impairments(&elev)
+                .unwrap()
+                .multipath
+                .unwrap()
+                .selector,
+            MultipathSelector::ElevBelow(35.0)
+        );
+
+        // Defaults remain off.
+        let default_a = args(&[]);
+        assert!(default_a.multipath_sv.is_none());
+        assert!(default_a.horizon_profile.is_none());
+        assert!(default_a.spoof_ramp.is_none());
+        assert!(parse_impairments(&default_a).unwrap().is_off());
+
+        for bad in [
+            vec!["--multipath", "1.5:6:0.5", "--multipath-sv", "X02"],
+            vec!["--multipath", "1.5:6:0.5", "--multipath-sv", "elev<91"],
+            vec!["--horizon-profile", "0:10,361:20"],
+            vec!["--horizon-profile", "0:91"],
+            vec!["--horizon-profile", "360:10,0:20"],
+            vec!["--spoof-ramp", "0:0:100:0:0"],
+            vec!["--spoof-ramp", "-1:10:100:0:0"],
+            vec!["--spoof-ramp", "0:10:NaN:0:0"],
+            vec!["--spoof-ramp", "0:10:100:0"],
+        ] {
+            let a = args(&bad);
+            assert!(
+                validate_selection(&a).is_err(),
+                "{bad:?} should be rejected"
+            );
+        }
     }
 }

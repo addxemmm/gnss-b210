@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons'
 import type { MotionPreset, QuickStatus, SdrDriverSpec } from '../../lib/api'
 import type { DriverInfo } from '../../hooks/useConsoleResources'
+import type { ParsedTrack } from '../../lib/trackImport'
 import { DEFAULT_POINT } from '../../hooks/useRoutePlan'
 import type { RoutePlanApi } from '../../hooks/useRoutePlan'
 import type { SimTimeApi } from '../../hooks/useSimTime'
@@ -37,6 +38,7 @@ export type ConsoleDetailTabsProps = {
   onUseTokyoCoords: () => void
   onOpenLoadRoute: () => void
   onOpenSaveQueue: () => void
+  onImportTrack: (track: ParsedTrack, fileName: string) => void
 }
 
 /** Right-hand parameter tabs: point/motion, simulation time, RF tuning. */
@@ -58,6 +60,7 @@ export default function ConsoleDetailTabs({
   onUseTokyoCoords,
   onOpenLoadRoute,
   onOpenSaveQueue,
+  onImportTrack,
 }: ConsoleDetailTabsProps) {
   return (
     <Card
@@ -113,6 +116,7 @@ export default function ConsoleDetailTabs({
                 onRemoveWaypoint={route.removeWaypoint}
                 onOpenLoadRoute={onOpenLoadRoute}
                 onOpenSaveQueue={onOpenSaveQueue}
+                onImportTrack={onImportTrack}
               />
             ),
           },

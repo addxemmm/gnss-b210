@@ -13,11 +13,14 @@ import {
 import { ExperimentOutlined, PlusOutlined, QuestionCircleOutlined } from '@ant-design/icons'
 import type { ElevCn0Model } from '../../lib/api'
 import {
+  IMPAIRMENT_PRESETS,
+  applyImpairmentPreset,
   splitList,
   validateJammer,
   validateMaskSector,
   validateMultipath,
   type ImpairmentControls,
+  type ImpairmentPresetId,
 } from '../../lib/impairments'
 
 const { Text } = Typography
@@ -60,6 +63,19 @@ export default function ImpairmentsPanel({
   const [jammerError, setJammerError] = useState<string | null>(null)
 
   const multipathError = multipath.trim() ? validateMultipath(multipath) : null
+
+  const applyPreset = (id: ImpairmentPresetId) => {
+    const next = applyImpairmentPreset(
+      { elevCn0Model, maskSectors, multipath, jammers },
+      id,
+    )
+    setElevCn0Model(next.elevCn0Model)
+    setMaskSectors(next.maskSectors)
+    setMultipath(next.multipath)
+    setJammers(next.jammers)
+    setMaskError(null)
+    setJammerError(null)
+  }
 
   const addMask = () => {
     const items = splitList(maskDraft)
@@ -127,6 +143,23 @@ export default function ImpairmentsPanel({
           ),
           children: (
             <div className="impairment-box">
+              <div className="impairment-presets">
+                <Text type="secondary" style={{ fontSize: 11.5 }}>
+                  快速预设
+                </Text>
+                <Space size={4} wrap>
+                  {IMPAIRMENT_PRESETS.map((preset) => (
+                    <Button
+                      key={preset.id}
+                      size="small"
+                      disabled={running}
+                      onClick={() => applyPreset(preset.id)}
+                    >
+                      {preset.label}
+                    </Button>
+                  ))}
+                </Space>
+              </div>
               <div className="impairment-row">
                 <Space size={4} style={{ width: 96 }}>
                   <Text type="secondary" style={{ fontSize: 11.5 }}>
