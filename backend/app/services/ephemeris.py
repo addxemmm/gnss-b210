@@ -7,7 +7,7 @@ import shutil
 import urllib.error
 import urllib.request
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import UploadFile
@@ -38,7 +38,7 @@ def _record_epoch(line: str) -> datetime | None:
         yy, mo, dd, hh, mi, ss = (int(x) for x in m2.groups())
         year = 2000 + yy if yy < 80 else 1900 + yy
         try:
-            return datetime(year, mo, dd, hh, mi, ss, tzinfo=timezone.utc)
+            return datetime(year, mo, dd, hh, mi, ss, tzinfo=UTC)
         except ValueError:
             return None
     m3 = re.match(
@@ -48,7 +48,7 @@ def _record_epoch(line: str) -> datetime | None:
     if m3:
         y, mo, dd, hh, mi, ss = (int(x) for x in m3.groups())
         try:
-            return datetime(y, mo, dd, hh, mi, ss, tzinfo=timezone.utc)
+            return datetime(y, mo, dd, hh, mi, ss, tzinfo=UTC)
         except ValueError:
             return None
     return None
@@ -134,7 +134,7 @@ def save_bytes(raw: bytes, filename: str) -> dict:
         "filename": filename,
         "path": str(path),
         "sha256": _sha256(path),
-        "uploaded_at": datetime.now(timezone.utc).isoformat(),
+        "uploaded_at": datetime.now(UTC).isoformat(),
         **info,
     }
     atomic_write_json(d / "meta.json", meta)
@@ -143,7 +143,7 @@ def save_bytes(raw: bytes, filename: str) -> dict:
 
 def fetch_latest() -> dict:
     """Download the current UTC day's mixed broadcast navigation file (BKG)."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     year = now.year
     doy = now.timetuple().tm_yday
     base = f"https://igs.bkg.bund.de/root_ftp/IGS/BRDC/{year}/{doy:03d}"

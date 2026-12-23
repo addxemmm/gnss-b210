@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter
 
@@ -22,7 +22,7 @@ def save_route(req: RouteSaveRequest) -> dict:
     route_id = "r_" + uuid.uuid4().hex[:10]
     doc = {
         "id": route_id,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         **req.model_dump(),
     }
     atomic_write_json(routes_dir() / f"{route_id}.json", doc)

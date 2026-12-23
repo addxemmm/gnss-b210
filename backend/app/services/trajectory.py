@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..motion_models import TrajectoryRequest
@@ -72,7 +72,7 @@ def save_trajectory(req: TrajectoryRequest, hold_s: float = 0.0) -> dict:
         "duration_s": resp.duration_s + hold_s,
         "hold_s": hold_s,
         "warnings": resp.warnings,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "profile": req.profile.model_dump(),
     }
     atomic_write_json(traj_dir() / f"{tid}.json", meta)

@@ -5,6 +5,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from ..services import ephemeris
 
 router = APIRouter(prefix="/api/v1/ephemeris", tags=["ephemeris"])
+_UPLOAD_FILE = File(...)
 
 
 @router.get("")
@@ -13,7 +14,7 @@ def list_all() -> dict:
 
 
 @router.post("/upload")
-async def upload(file: UploadFile = File(...)) -> dict:
+async def upload(file: UploadFile = _UPLOAD_FILE) -> dict:
     try:
         return await ephemeris.save_upload(file)
     except ValueError as exc:

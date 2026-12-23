@@ -67,7 +67,10 @@ SIGNAL_PROFILES: dict[str, dict] = {
         "bds_max_sat": 10,
         "mcr_hz": 40_000_000,
         "modulation": "BOC(1,1) / CBOC",
-        "note": "E1-B/E1-C；5.0 Msps / gal_max_sat=12（避开 UB482 2019 固件忽略 E16/E32）；UB482 静态 3.3 m PASS / 动态收敛后 P95 1.31 m；手机全 PASS",
+        "note": (
+            "E1-B/E1-C；5.0 Msps / gal_max_sat=12（避开 UB482 2019 固件忽略 E16/E32）；"
+            "UB482 静态 3.3 m PASS / 动态收敛后 P95 1.31 m；手机全 PASS"
+        ),
     },
     "Galileo E5a": {
         "fs": 20_460_000.0,

@@ -89,7 +89,11 @@ _DRIVER_LIST: tuple[SdrDriverSpec, ...] = (
         requires_fpga_md5=False,
         serial_whitelist=False,
         supports_mcr=False,
-        notes="Half-duplex 8-bit SDR; conditional HackrfSink is available with -DGNSS_TX_ENABLE_HACKRF=ON and libhackrf, but no physical unit is verified here, so status stays planned.",
+        notes=(
+            "Half-duplex 8-bit SDR; conditional HackrfSink is available with "
+            "-DGNSS_TX_ENABLE_HACKRF=ON and libhackrf, but no physical unit is "
+            "verified here, so status stays planned."
+        ),
     ),
     SdrDriverSpec(
         id="bladerf",

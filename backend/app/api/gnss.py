@@ -79,9 +79,20 @@ SIGNALS = [
     {"system": "Multi", "signal": "L1 (GPS+GAL+QZSS)", "band": "L1/E1", "freq_mhz": 1575.42,
      "modulation": "BPSK(1) + CBOC", "min_fs_msps": 2.5, "status": "implemented",
      "note": "单 B210 1575.42 MHz 同频合路 GPS L1 C/A + Galileo E1 + QZSS L1 C/A"},
-    {"system": "Multi", "signal": "Wideband (BDS+GPS+GAL)", "band": "B1/L1/E1", "freq_mhz": 1568.259,
-     "modulation": "BPSK(2) + BPSK(1) + CBOC（宽带）", "min_fs_msps": 20.46, "status": "implemented",
-     "note": "单 B210 56 MHz 采样带内数字合路：B1I 1561.098（-7.161 MHz）+ GPS L1/GAL E1 1575.42（+7.161 MHz），中心 1568.259 MHz；20.46/25 Msps · MCR 40.92/50 MHz；需 /dev/shm ≥ 13 GB"},
+    {
+        "system": "Multi",
+        "signal": "Wideband (BDS+GPS+GAL)",
+        "band": "B1/L1/E1",
+        "freq_mhz": 1568.259,
+        "modulation": "BPSK(2) + BPSK(1) + CBOC（宽带）",
+        "min_fs_msps": 20.46,
+        "status": "implemented",
+        "note": (
+            "单 B210 56 MHz 采样带内数字合路："
+            "B1I 1561.098（-7.161 MHz）+ GPS L1/GAL E1 1575.42（+7.161 MHz），"
+            "中心 1568.259 MHz；20.46/25 Msps · MCR 40.92/50 MHz；需 /dev/shm ≥ 13 GB"
+        ),
+    },
     {"system": "QZSS", "signal": "L2/L5", "band": "L2/L5", "freq_mhz": 1227.60,
      "modulation": "BPSK(1)/BPSK(10)", "min_fs_msps": 2.046, "status": "planned",
      "note": "QZSS L2C/L5"},
