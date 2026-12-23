@@ -108,6 +108,38 @@ flowchart LR
 
 ---
 
+## 测试环境与已知限制
+
+### 验证测试环境
+
+以下矩阵与实测结论均基于以下参考实验台架得出（不同主机、衰减链或接收机固件的表现可能存在差异）：
+
+| 类别 | 配置说明 |
+|---|---|
+| **SDR 发射端** | 1× USRP B210 mini（BlackSDR 定制 FPGA、USB 3.0 `5000M`、内置 TCXO 无 GPSDO、双 TX 共享本振、最大瞬时带宽 `56 MHz`） |
+| **主机与射频链路** | Ubuntu 24.04 Linux（24 核 x86_64、UHD 4.6.0、`/dev/shm` tmpfs ≥ 13 GB、CPU 核隔离）；射频屏蔽箱 + `≥40 dB` 固定衰减器 + DC Block（零空口辐射；常规增益 `85 dB`，宽带长跑 `89.75 dB`） |
+| **软件接收机** | GNSS-SDR 0.0.19（离线 IQ 文件级验收，覆盖 11/16 信号） |
+| **高精度硬件板卡** | Unicore UB482（`R3.00Build20655` 2019 固件、主射频口 `ANT1`；主验收板） |
+| **消费级手机** | Xiaomi Mi 10（Android 13 + 配套 [GNSScope](https://github.com/addxemmm/gnsscope) 实时采集与轻量旁路探针） |
+
+> 详细参数、增益扫频曲线与操作红线见 [`docs/handbook/HARDWARE_AND_SAFETY.md`](docs/handbook/HARDWARE_AND_SAFETY.md)。
+
+### 已知限制与硬件边界
+
+1. **单台 B210 共享发射本振（Shared TX LO / 56 MHz 带宽）**：`TX0` 与 `TX1` 共用同一颗 AD9361 本振，无法同时发射跨频段组合（如 `L1 1575.42 MHz + L5 1176.45 MHz` 相距 `398.97 MHz`，或 `L1+L2C`、`B1I+B2I/B3I`）。真双频同步发射需两台 B210 共用外部 `10 MHz + 1 PPS` 或双子板 USRP X310（规划里程碑 `M6`）。
+2. **新一代信号与副频接收机覆盖边界**：
+   - `GPS L1C`、`BeiDou B1C / B2a / B2b` 已通过自研编解码与相关峰回环自检（`SELF-CHECK ONLY`），但现有设备无接收链或授权，暂未完成真实接收机闭环（待 PocketSDR / UM980）；
+   - `GPS L2C`、`Galileo E5b`、`BeiDou B2I / B3I`、`GLONASS G2` 均已通过 GNSS-SDR 离线验证，但单台 B210 无法为 UB482 提供主频同时伴随；
+   - `GPS L5`、`Galileo E5a`、`BeiDou B2a` 在手机端需主频辅助才能捕获；
+   - `QZSS L1 C/A` 已在东京 `Multi L1 (GPS+GAL+QZSS)` 合播下通过 UB482 静/动验证，但 UB482 与 Mi 10 均无 QZSS 单系统独立定位能力。
+3. **接收机固件与商业 HAL 限制**：
+   - UB482 2019 固件忽略 2019 年后入轨的 Galileo 新 PRN（如 `E16/E32`）且要求 ≥5 颗有效星出解（默认已调优至 `5.0 Msps / gal_max_sat=12`）；纯 `Galileo E1` 遮挡重捕受 I/NAV 30 s 页面周期下限约束（实测 `29–44 s`）；
+   - Xiaomi Mi 10 商业高通 HAL 存在短时 GPS 冷启动受限情况；Wave 20 中 `GNSScope 1.3.1` 出现 0 Fix / 0 原始测量事件回归（单文件拉取 `0.066 s` 正常），仍在排查中。
+4. **时钟基准与高采样率流式裕量**：参考台架 B210 未安装 GPSDO 或外部 `10 MHz + 1 PPS`，计量级授时/频偏实验需外接高稳基准；`20.46 / 25 Msps` 持续流依赖 USB 3.0 `5000M`、CPU 核隔离与 `≥13 GB` 空闲 `/dev/shm`（未配置内核 `isolcpus` 时 `1000 s+` 极限长跑可能偶发 1–2 次 underflow）。
+5. **SDR 驱动实现范围**：目前仅 `uhd`（USRP B210）完成全栈硬件实测；`hackrf` 仅提供条件编译实现（`-DGNSS_TX_ENABLE_HACKRF=ON`）且未经过实机验收；`bladerf` / `pluto` / `limesdr` / `uhd_x310` 目前仅作为规划中的能力声明。
+
+---
+
 ## 快速开始
 
 ### 1. 构建全部组件

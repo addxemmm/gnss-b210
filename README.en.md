@@ -108,6 +108,38 @@ Legend: `✅` Pass · `🟡` Partial or limited by single-B210 shared TX LO · `
 
 ---
 
+## Test Environment & Known Limitations
+
+### Reference Test Bench
+
+All validation results in the matrix above were collected on the following reference setup (results may vary with different hosts, attenuation chains, or receiver firmware):
+
+| Category | Configuration |
+|---|---|
+| **SDR Transmitter** | 1× USRP B210 mini (BlackSDR custom FPGA, USB 3.0 `5000M`, internal TCXO without GPSDO, shared dual-TX LO, `56 MHz` max instantaneous bandwidth) |
+| **Host & RF Path** | Ubuntu 24.04 Linux (24-core x86_64, UHD 4.6.0, `/dev/shm` tmpfs ≥ 13 GB, CPU core pinning); RF shielded box + `≥40 dB` fixed attenuation + DC Block (zero open-air radiation; `85 dB` nominal gain, `89.75 dB` for wideband) |
+| **Software Receiver** | GNSS-SDR 0.0.19 (offline file-level validation, 11/16 signals) |
+| **Survey-Grade Board** | Unicore UB482 (`R3.00Build20655` 2019 firmware, primary RF port `ANT1`; primary hardware DUT) |
+| **Android Handset** | Xiaomi Mi 10 (Android 13 + companion [GNSScope](https://github.com/addxemmm/gnsscope) logger & lightweight sidecar probe) |
+
+> See [`docs/handbook/HARDWARE_AND_SAFETY.en.md`](docs/handbook/HARDWARE_AND_SAFETY.en.md) for detailed RF rules, gain sweeps, and empirical notes.
+
+### Known Limitations & Hardware Boundaries
+
+1. **Single-B210 Shared TX LO (`56 MHz` Max Bandwidth)**: `TX0` and `TX1` share one AD9361 TX LO, so cross-band simultaneous emission is physically impossible (e.g., `L1 1575.42 MHz + L5 1176.45 MHz` are `398.97 MHz` apart, and `L1+L2C` / `B1I+B2I/B3I` likewise cannot be co-transmitted). True dual-band TX requires two B210 units locked to a common `10 MHz + 1 PPS` reference or a dual-daughterboard USRP X310 (planned milestone `M6`).
+2. **Next-Gen & Secondary-Band Receiver Coverage**:
+   - `GPS L1C` and `BeiDou B1C / B2a / B2b` pass clean-room encode/decode and correlation loopback self-checks (`SELF-CHECK ONLY`), but lack compatible receiver chains/licenses on the current bench (pending PocketSDR / UM980);
+   - `GPS L2C`, `Galileo E5b`, `BeiDou B2I / B3I`, and `GLONASS G2` pass offline GNSS-SDR validation, yet a single B210 cannot provide primary-band aiding alongside them for UB482;
+   - `GPS L5`, `Galileo E5a`, and `BeiDou B2a` require simultaneous primary-band aiding on the handset;
+   - `QZSS L1 C/A` passes UB482 static and dynamic tests in Tokyo `Multi L1 (GPS+GAL+QZSS)` co-channel mode, but neither hardware receiver obtains a standalone QZSS-only fix.
+3. **Receiver Firmware & Commercial HAL Quirks**:
+   - UB482's 2019 firmware ignores newer Galileo PRNs (e.g., `E16/E32`) and requires ≥5 valid SVs for PVT (default profile tuned to `5.0 Msps / gal_max_sat=12`); Galileo-only outage reacquisition is bounded by the 30 s I/NAV page period (`29–44 s` measured);
+   - The Mi 10 commercial Qualcomm HAL exhibits short-capture GPS cold-start limitations; in Wave 20, `GNSScope 1.3.1` showed 0 fixes / 0 raw measurement events (while `0.066 s` single-file pulls worked normally) and remains under investigation.
+4. **Reference Clock & High-Rate Streaming Headroom**: The reference B210 has no GPSDO or external `10 MHz + 1 PPS` input, so metrology-grade timing or frequency-offset tests need an external reference. Continuous `20.46 / 25 Msps` streaming requires USB 3.0 `5000M`, CPU pinning, and `≥13 GB` free `/dev/shm` (without kernel `isolcpus`, `1000 s+` marathon runs may still see 1–2 rare underflows).
+5. **SDR Driver Scope**: Only `uhd` (USRP B210) is verified on physical hardware. `hackrf` is conditionally compiled (`-DGNSS_TX_ENABLE_HACKRF=ON`) without physical-unit sign-off yet, and `bladerf` / `pluto` / `limesdr` / `uhd_x310` are currently planned capability entries.
+
+---
+
 ## Quick Start
 
 ### 1. Build All Components
