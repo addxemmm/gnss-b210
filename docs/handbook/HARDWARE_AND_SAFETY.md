@@ -1,5 +1,7 @@
 # 硬件事实、设备连接与安全规范 (`HARDWARE_AND_SAFETY.md`)
 
+**简体中文** · [English](HARDWARE_AND_SAFETY.en.md)
+
 > 更新：2026-12-03（纳入 Wave 12 收口成果：`M12-1` 在线调增益与 `85→50 dB` 线性标定、`M12-2` 20.46 Msps 宽带动态与 GAL 900 s / 遮挡满贯、`M12-3` 台架体检 API 与 `M12-4` 全栈门禁）
 
 ---

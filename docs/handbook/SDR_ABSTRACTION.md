@@ -1,5 +1,7 @@
 # SDR 发射抽象层与多设备能力说明
 
+**简体中文** · [English](SDR_ABSTRACTION.en.md)
+
 本文档定义 `gnss-b210` 平台在 **C++ 发射器（`cpp/gnss-tx`）** 与 **Python 控制面（`backend/`）** 中的 SDR 驱动抽象契约、安全门禁边界，以及现役设备（USRP B210）与后续规划 SDR 硬件的能力对比与物理约束。
 
 ---

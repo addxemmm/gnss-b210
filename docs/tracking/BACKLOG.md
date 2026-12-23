@@ -1,6 +1,6 @@
 # 可执行开发与验证任务卡 (`BACKLOG.md`)
 
-> **当前硬件资产边界（2026-12-03 · 基线 `df5c26b` · Wave 12 收口 / Wave 13 立项）**：聚焦 **1× USRP B210 mini (`serial=2548123`, 单 TX LO / 56 MHz 瞬时带宽，与接收机同处屏蔽箱)** + **Unicore UB482 (`COM5 @ 115200` / TCP `5001` · `R3.00Build20655` 2019 固件 · 主验证板)** + **Xiaomi Mi 10 (`e03e3272` · 历史全场景已结项，当前任 `phone_sidecar.py` 轻量 RF 旁路探针)**。第二台 SDR / PocketSDR / UM980 未购置接入前，原 `M6` 长期保留；`iPhone SE 2` 与 Mi 10 支持重合，不单独纳管。
+> **当前硬件资产边界（2026-12-23 · 基线 `a64bc5d` · Wave 19–20 归档 & 双语开源发布）**：聚焦 **1× USRP B210 mini (`serial=2548123`, 单 TX LO / 56 MHz 瞬时带宽，与接收机同处屏蔽箱)** + **Unicore UB482 (`COM5 @ 115200` / TCP `5001` · `R3.00Build20655` 2019 固件 · 主验证板)** + **Xiaomi Mi 10 (`e03e3272` · 历史全场景已结项，当前任 `phone_sidecar.py` 轻量 RF 旁路探针 · `GNSScope 1.3.1`)**。第二台 SDR / PocketSDR / UM980 未购置接入前，原 `M6` 长期保留；`iPhone SE 2` 与 Mi 10 支持重合，不单独纳管。
 >
 > ### 🔁 任意 Agent 收尾强制同步协议（Done-Means-Documented & Synced）
 > **不论使用 Antigravity / oh-my-pi (`omp`) / OpenCode / DeepSeek / Claude Code / Codex，每完成一项功能开发、Bug 修复或真机实测，收尾前必须同步完成以下 5 步，否则不算完成**（改动与技术手册同步映射见 [`../AGENT_GUIDE.md`](../AGENT_GUIDE.md)）：
@@ -54,7 +54,7 @@
 9. **`[M16-3 · P1 · ✅ 已完成 2026-12-18 · 授权屏蔽箱双机实测 + Wave 18 复算]`** **小米 10 `GNSScope 1.3.0` 宽带全 3D Fix + 原始观测/AGC + UB482 `#OBSVMA`/`#BESTVELA` 残差与 `/bench/dual-rx` 上线**：`M16-3A`（20.46M 宽带）Mi 10 冷启动 `36.3 s` 3D Fix、`used=19/27`（首试 `26/28`）、三大星历全解、`131` 测量历元、`agc=-15.77 dB`，UB482 `3D 2.59 m`、`v_h_rms=0.018 m/s`、修复星钟/ISB 后伪距 **`0.310 m`** / 多普勒 **`0.0290 m/s`**；`M16-3B`（10 m/s 动态牵引）UB482 `P95=3.393 m / psr=0.284 m`、Mi 10 `P95=8.469 m` 并上传真实 `dual_rx_latest.json` 点亮 `/bench/dual-rx`。
 10. **`[Wave 18 · P0 · ✅ 已完成 2026-12-18 · NO_TX]`** **代码质量与架构瘦身 4 路收口**：移除 `echarts` 缩减 Web 体积 `38%`（`2.71 → 1.68 MB`、Vitest **98**）、拆解 `plan.rs`/`lib.rs`（`rf.iq` SHA-256 逐位一致，Rust **312** / `bench_wideband_throughput` `14.34×`）、拆分 `quick.py` 并清零 `ruff`（Backend **321**）+ 加固 `usb3_5000m`、升级 `phone_sidecar.py` 单会话按需 `adb pull`（`<1 s`，Python **176**）。
 11. **`[Wave 19 · P1 · ✅ 已完成 2026-12-18 · NO_TX]`** **功能丰富度跃迁 4 路并行收口**：Rust 引擎新增 `--multipath-sv`、`--horizon-profile`（360° 回绕）、C² 平滑 `--spoof-ramp`（默认 SHA-256 逐位一致，90 s GNSS-SDR `+100.95 m` 牵引不断锁，Rust **`322 passed`**）；Python/Backend 新增 `track_io.py`、`scenario_dsl.py` 与 `POST /tracks/import` + `GET /tracks/dual-rx.kml`（Python **`235 passed`** / Backend **`342 passed`**）；Web 新增离线 GPX/KML/NMEA 导入、损伤一键预设、Dual-RX 对比表与 KML 导出（Web **`117 passed`**）；`gnsscope 1.3.1` 拆出 3 个模块并签名构建 APK（ADB 安装待 `e03e3272` 授权）。
-12. **`[M15-3 · P1 · 🟡 Wave 20 下一阶段 · 需先恢复硬件连接再授权真发]`** **Wave 20 · 屏蔽箱双机物理损伤对抗基准（大气/城市峡谷/两级干扰 + 新版逐星多径/牵引实测）**（前置硬件动作：给 UB482 断电重启恢复 `COM5`，并在小米 10 `e03e3272` 屏幕点击「允许 USB 调试」后安装 `GNSScope-1.3.1.apk`）。
+12. **`[M15-3 · P1 · 🟡 PARTIAL 已实测归档 2026-12-18]`** **Wave 20 · 屏蔽箱双机物理损伤对抗基准（`M15-3A/B/C` + `W20-4 --spoof-ramp`）**：4 轮授权真发全部 `uf=0 / stalls=0 / NO_TX`，UB482 定量数据完整 PASS（大气 A/B 伪距 `0.236 → 0.154 m`、`#BESTVELA 0.014 m/s`；城市峡谷滚降 `−2.66 dB`；两级干扰 `+12/+22 dB` 192/192 不断锁；`C² --spoof-ramp 75:45:120:0:0` 平滑牵引 `+121.98 m`、峰值 `4.999 m/s`、`#BESTVELA 0.010 m/s`）；**遗留待办**：排查 Mi 10 (`GNSScope 1.3.1`) 全 4 轮 `0 fix / 0 measurement`（`MEASURE status=1` 无事件，`eph=false`；单文件 pull `0.066 s` 已验），以及修复 `obs_quality.py --rinex` `_wrap_tk` 仅回绕 1 周的问题。
 13. **`[M6 · P4 · 远期硬件扩展，未购置前暂缓]`** 双 LO / 第二台 SDR + UM980 / 10 MHz GPSDO / 程控衰减器。
 
 #### Wave 13 收口摘要（`M13-1 ✅` · `M13-2 ✅` · `M13-3 🟡 PARTIAL` · `M13-4 ✅` · 基线 `e86b855`）

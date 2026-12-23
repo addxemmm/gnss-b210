@@ -4,6 +4,26 @@
 
 ---
 
+## -0.08 2026-12-18 Wave 20 屏蔽箱双机物理损伤与 C² 牵引实测（`M15-3A/B/C` + `W20-4`，PARTIAL）
+
+> **边界与安全核验**：开测前 `python python/bench_preflight.py` **9/9 OK**，服务端 `/api/v1/bench/preflight` `ok: true`；4 轮授权屏蔽箱真发全部 `underflows=0 / source_stalls=0`、收尾确认 `NO_TX`、`/dev/shm/w20_spoof` 已清理，FPGA MD5 恒为 `f8a3511c7a2a5d13ed07a494b49c874e`。UB482 定量数据 4/4 完整，Mi 10 (`GNSScope 1.3.1`) 全 4 轮无 Fix / 0 `measurement` 历元，故综合定级 **PARTIAL**。原始报告位于本地 `out/omp/w20_rf_bench_report.md`（不入库）。
+
+### -0.08.1 4 轮实测总表
+
+| 轮次 | 配置 | UB482 关键结果 | Mi 10 (`e03e3272` · `GNSScope 1.3.1`) | 判定 |
+|---|---|---|---|---|
+| **Run 1 · `M15-3A`** 大气 A/B | `Multi L1`、`5 Msps`、`gain=85`、`120 s`、`off/off` vs `klobuchar/saastamoinen` | 两臂均 `uf=0`；`final 3D` **`15.48 m` vs `15.60 m` PASS**（`Up −14.88 → +15.41 m`）；`#BESTVELA` `v_h RMS = 0.014 m/s` PASS；`#OBSVMA` truth-geom 伪距 **`0.236 → 0.154 m` PASS**，多普勒 `0.031 / 0.033 m/s` PASS | C/N0 中位 `44.8 dB-Hz`、max `47.8/45.9`，`fix=0 / used=0 / meas=0`；单文件 `adb pull` **`0.066 s`**（422 KB） | 🟡 UB482 PASS / Mi 10 阻塞 |
+| **Run 2 · `M15-3B`** 城市峡谷 | `hemisphere` + `mask_sectors=["330:30:40","150:210:40"]`、`120 s` | `uf=0`；平均 C/N0 滚降 **`−2.66 dB`**（`43.01 → 40.35 dB-Hz`）；`final 3D` **`6.42 m` PASS**；truth-geom 伪距 `1.089 m`（略超 `1.0 m` 门禁）；扇区仅遮蔽未被 UB482 跟踪的 GAL `E7`（GPS `masked_ms=0`） | C/N0 中位 `43.0`（`−1.8 dB`），`fix=0 / meas=0` | 🟡 C/N0 滚降已现 / 扇区未击中 GPS |
+| **Run 3 · `M15-3C`** 两级带限干扰 | `band:0:12:85:110`、`band:0:22:135:160`、`220 s` | `uf=0`；`+12 dB` C/N0 **`−1.76 dB`**、`+22 dB` **`−7.37 dB`**（min `33.45`）且出窗立即恢复；**192/192 历元零丢锁**（`reacq=0.0 s`）；truth-geom 伪距 **`0.348 m` PASS**、多普勒 `0.073 m/s` PASS、`#BESTVELA 0.027 m/s` | C/N0 相位对齐下降 **`−2.61 / −8.08 dB`** 并恢复，`fix=0 / meas=0`（`agc_db` 不可测） | 🟡 干扰衰减验证 / 需更高 JSR 压失锁 |
+| **Run 4 · `W20-4`** C² 平滑牵引 | `--spoof-ramp 75:45:120:0:0`、`5 Msps`、`gain=85`、`180 s` | `uf=0`、`startup_timeouts=4`；**152/152 GGA 连续不断锁**；末点 **`E +121.98 / N −0.23 / U −6.06 m`**（真值 `+120 m`），东向 RMS **`1.91 m`**，峰值地速 **`4.999 m/s`**（真值 `5.0 m/s`），`#BESTVELA v_h RMS = 0.010 m/s` PASS | C/N0 中位 `45.0`、max `46.3`，`fix=0 / used=0 / meas=0` | 🟡 UB482 完美跟踪 / Mi 10 阻塞 |
+
+### -0.08.2 待排查问题
+
+1. **Mi 10 `GNSScope 1.3.1` 零 Fix / 零测量历元**：logcat 显示 `GNSS measurements capability=1` 且 `MEASURE status=1`，但全程无 `MEASURE event`/`MEASURE_RAW`，观察卫星 `eph=false`（`alm=true`）；对比 2026-12-04 `1.3.0` 曾正常采出 `131` 历元与 `agc=-15.77 dB`，需排查 `1.3.1` 安装/HAL 缓存状态或重启复测。
+2. **`obs_quality.py --rinex` 跨周回绕伪影**：星历库 `nav.rnx` 为 GPS 周 `2446`，实时仿真重对齐至周 `2449`，`_wrap_tk` 仅回绕 1 周导致 `--rinex` 几何残差失真（1.1–2.6 km）；同期 `--truth` 几何残差均正常亚米级 PASS（`0.154–0.348 m`）。
+
+---
+
 ## -0.07 2026-12-18 Wave 16 `M16-3A/3B` 屏蔽箱双机实测与 Wave 18 残差修复/架构瘦身
 
 ### -0.07.1 `M16-3A`：宽带 `20.46 Msps`（`B1I+L1+E1`）双机同步全 Fix + 原始测量/AGC + 消钟差伪距残差

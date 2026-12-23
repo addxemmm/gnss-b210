@@ -1,5 +1,7 @@
 # 核心技术手册与实现思维指南 (`SIGNAL_ENGINE_GUIDE.md`)
 
+**简体中文** · [English](SIGNAL_ENGINE_GUIDE.en.md)
+
 > 本手册沉淀了本平台从 0 到 16 个 GNSS 信号跑通真实软件/硬件接收机的核心数学原理、工程实现套路与真机排坑心法，供后续人类开发者和自动化 Agent（如 OpenCode + DeepSeek）在新增信号、修改编码或排查接收机无解问题时直接遵循。
 
 ---

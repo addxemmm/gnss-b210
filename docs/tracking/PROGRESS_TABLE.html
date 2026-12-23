@@ -184,7 +184,7 @@
   <header class="hero">
     <div>
       <h1>GNSS-B210 开发 / 适配 / 验证总表</h1>
-      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 2026-12-18</p>
+      <p>SSOT 自动生成（<code>docs/tracking/status.json</code> → <code>python/render_progress.py</code>）· 最后更新 2026-12-23</p>
       <div class="hero-links">
         <a href="BACKLOG.md">任务卡 BACKLOG</a>
         <a href="../testing/EVIDENCE_LOG.md">实测证据 EVIDENCE_LOG</a>
@@ -196,8 +196,8 @@
       <span class="chip">USRP B210 mini (serial 2548123 · USB 3.0 5000M · BlackSDR FPGA)</span>
       <span class="chip">GNSS-SDR 0.0.19 (file-level)</span>
       <span class="chip">UB482 R3.00Build20655 (COM5 @ 115200 / 192.168.100.237 · MASK=0)</span>
-      <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.3.0)</span>
-      <span class="chip">16 信号 · 基线 054aea6</span>
+      <span class="chip">Xiaomi Mi 10 (e03e3272 · Android 13 / MIUI V140 · GNSScope 1.3.1)</span>
+      <span class="chip">16 信号 · 基线 a64bc5d</span>
       <span class="chip">单测 Rust 322 / BE 342 / Py 235 / Web 117</span>
     </div>
   </header>
@@ -218,8 +218,8 @@
     </div>
     <div class="next-grid">
       <div class="next-item">
-        <div class="ntop"><span class="tag part">M15-3 · P1</span><span>Wave 20 · 屏蔽箱双机物理损伤对抗基准（UB482 vs Mi 10，需先恢复 COM5 与 Mi 10 ADB 授权）</span></div>
-        <div class="ndet">给 UB482 断电重启恢复 COM5 并授权 e03e3272 USB 调试（顺装 GNSScope 1.3.1），执行大气开关、城市峡谷、两级干扰与新版逐星多径/牵引实测。</div>
+        <div class="ntop"><span class="tag part">M15-3 · P1</span><span>排查 Mi 10 GNSScope 1.3.1 零 Fix/零测量与 obs_quality.py 多周 _wrap_tk</span></div>
+        <div class="ndet">Wave 20 UB482 4/4 定量数据已归档；后续排查 e03e3272 上 GNSScope 1.3.1 MEASURE status=1 但无事件/eph=false 问题，并修复 obs_quality.py --rinex 跨周 &gt;1 周时的几何对齐。</div>
       </div>
       <div class="next-item">
         <div class="ntop"><span class="tag part">M6 · P4</span><span>双 LO / 第二台 SDR / PocketSDR / UM980（远期硬件）</span></div>
@@ -563,7 +563,7 @@
           </tr>
           <tr>
             <td class="num"><b>M15</b> · P1</td>
-            <td class="left"><b>Wave 15 · 物理层仿真深化（电离层/对流层 + 城市峡谷/2-Ray 多径/可控干扰）</b><br><span class="next">2026-12-04 M15-1 ✅（Rust 300 passed，GNSS-SDR 4/4 PASS 末 10% 3D 收敛至 1.57/0.63 m）+ M15-2 ✅（impairments.rs 仰角滚降/方位扇区/2-Ray 多径/定时 CW 与带限干扰，默认逐位一致，Rust 312 passed，GNSS-SDR 18 dB 干扰 A/B PASS 且 clipped=0）；M15-3 待屏蔽箱双机实测。</span></td>
+            <td class="left"><b>Wave 15 · 物理层仿真深化（电离层/对流层 + 城市峡谷/2-Ray 多径/可控干扰）</b><br><span class="next">2026-12-04 M15-1 ✅（Rust 300 passed，GNSS-SDR 4/4 PASS 末 10% 3D 收敛至 1.57/0.63 m）+ M15-2 ✅（impairments.rs 仰角滚降/方位扇区/2-Ray 多径/定时 CW 与带限干扰，默认逐位一致，Rust 312 passed，GNSS-SDR 18 dB 干扰 A/B PASS 且 clipped=0）；2026-12-18 Wave 20 M15-3A/B/C + W20-4 屏蔽箱实测 🟡 PARTIAL（4 轮全部 uf=0/stalls=0/NO_TX；UB482 大气 A/B 0.236→0.154 m、峡谷滚降 −2.66 dB、干扰 +12/+22 dB 192/192 不断锁、C² 牵引 +121.98 m / 4.999 m/s / #BESTVELA 0.010 m/s；Mi 10 1.3.1 单文件 pull 0.066 s 但 4 轮均 0 fix/0 meas 待排查）。</span></td>
             <td class="note">M15-1 Klobuchar + Saastamoinen（GNSS-SDR 偏移收敛 &lt;=10m）；M15-2 方位扇区遮挡/多径/定时 CW 与带限干扰；M15-3 UB482 vs Mi 10 屏蔽箱物理损伤对照基准</td>
             <td><span class="tag part">🟡</span></td>
           </tr>
@@ -606,6 +606,18 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td class="num">2026-12-23</td>
+            <td class="left"><b>开源发布 · 中英双语独立文档体系、OSS 规范文件与 GitHub Actions CI</b></td>
+            <td>NO_TX 文档 + CI/开源配置</td>
+            <td class="note">✅ 新增/重写 README/USAGE/INDEX 与 6 本核心手册中英独立双语文件（*.md / *.en.md）+ 双向语言切换；✅ 新增 MIT LICENSE、CONTRIBUTING/SECURITY/CHANGELOG 双语版、Issue/PR 模板与 .github/workflows/ci.yml；✅ 同步 Wave 20 M15-3 实测证据并准备切换 GitHub Public 仓库</td>
+          </tr>
+          <tr>
+            <td class="num">2026-12-18</td>
+            <td class="left"><b>Wave 20 · M15-3A/B/C 物理损伤与 W20-4 C² 牵引屏蔽箱实测</b></td>
+            <td>授权屏蔽箱真发（5.0 Msps · gain 85 dB）</td>
+            <td class="note">🟡 PARTIAL（4 轮全部 uf=0/stalls=0/NO_TX，FPGA MD5 未变）：UB482 大气 A/B 伪距 0.236→0.154 m / #BESTVELA 0.014 m/s；峡谷滚降 −2.66 dB（扇区未击中 GPS）；干扰 +12/+22 dB C/N0 −1.76/−7.37 dB 且 192/192 不断锁；W20-4 C² 牵引 +121.98 m / 4.999 m/s / #BESTVELA 0.010 m/s；Mi 10 GNSScope 1.3.1 单文件 pull 0.066 s 但 4 轮均 0 fix / 0 measurement（待排查），obs_quality --rinex 跨周 _wrap_tk 仅 1 周</td>
+          </tr>
           <tr>
             <td class="num">2026-12-18</td>
             <td class="left"><b>Wave 19 · 功能丰富度跃迁 4 路并行（逐星多径/360°地平线/渐进牵引 + GPX/KML/DSL + Web 工作台 + GNSScope 1.3.1，t34–t37）</b></td>

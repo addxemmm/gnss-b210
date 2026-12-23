@@ -1,5 +1,7 @@
 # 测试与验证标准操作规程 (`VALIDATION_SOP.md`)
 
+**简体中文** · [English](VALIDATION_SOP.en.md)
+
 > 更新：2026-12-03。本 SOP 覆盖三条接收验证链：**GNSS-SDR（文件级）**、**Xiaomi Mi 10（历史验收 + 轻量旁路 `phone_sidecar.py`）**、**Unicore UB482（串口 `COM5` / TCP `5001` 主验收板）**，全栈门禁脚本为 `./scripts/check_all.sh`。
 
 ---

@@ -1,5 +1,7 @@
 # 构建部署、存储体系 v2 与 API 速查 (`OPS_STORAGE_API.md`)
 
+**简体中文** · [English](OPS_STORAGE_API.en.md)
+
 > 更新：2026-12-03（整合自原 `BUILD.md`、`DEPLOY.md`、`STORAGE.md`、`API.md`，纳入 Wave 12 在线调增益 `/quick/gain`、`/bench/preflight`、`/bench/truth` 与 `scripts/check_all.sh`）
 
 ---
